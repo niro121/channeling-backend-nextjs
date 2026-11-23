@@ -48,13 +48,16 @@ function mapServiceRecord(
   users?: {
     createdUser: AuthUserSummary | null;
     updatedUser: AuthUserSummary | null;
-  }
+  },
+  staffCount = 0
 ): StaffGradeServiceRecord {
   return {
     id: record.id,
     code: record.code,
     name: record.name,
     gradeLevelId: record.gradeLevelId,
+    inUse: staffCount > 0,
+    staffCount,
     createdAt: toIsoString(record.createdAt),
     updatedAt: toIsoString(record.updatedAt),
     createdBy: record.createdBy,
@@ -62,6 +65,65 @@ function mapServiceRecord(
     createdUser: users?.createdUser ?? null,
     updatedUser: users?.updatedUser ?? null
   };
+}
+
+function formatInUseMessage(name: string, staffCount: number): string {
+  return `"${name}" is assigned to ${staffCount} staff member(s) and cannot be modified or deleted.`;
+}
+
+/** Soft ref: Staff.employmentDetails.employment.staffGrade stores StaffGrade.id. */
+async function countStaffUsingGrade(gradeId: string): Promise<number> {
+  return prisma.staff.count({
+    where: {
+      employmentDetails: {
+        is: {
+          employment: {
+            is: {
+              staffGrade: gradeId
+            }
+          }
+        }
+      }
+    }
+  });
+}
+
+async function loadStaffCountByGradeId(
+  gradeIds: string[]
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  if (!gradeIds.length) return counts;
+
+  const staffRows = await prisma.staff.findMany({
+    where: {
+      employmentDetails: {
+        is: {
+          employment: {
+            is: {
+              staffGrade: { in: gradeIds }
+            }
+          }
+        }
+      }
+    },
+    select: {
+      employmentDetails: {
+        select: {
+          employment: {
+            select: { staffGrade: true }
+          }
+        }
+      }
+    }
+  });
+
+  for (const row of staffRows) {
+    const gradeId = row.employmentDetails?.employment?.staffGrade;
+    if (!gradeId) continue;
+    counts.set(gradeId, (counts.get(gradeId) ?? 0) + 1);
+  }
+
+  return counts;
 }
 
 function buildWhere(
@@ -110,13 +172,20 @@ export async function getStaffGradeList(
     });
 
     const withUsers = await resolveAuthUsers(records);
+    const staffCounts = await loadStaffCountByGradeId(
+      records.map((record) => record.id)
+    );
     return {
       success: true,
       data: withUsers.map((record) =>
-        mapServiceRecord(record, {
-          createdUser: record.createdUser,
-          updatedUser: record.updatedUser
-        })
+        mapServiceRecord(
+          record,
+          {
+            createdUser: record.createdUser,
+            updatedUser: record.updatedUser
+          },
+          staffCounts.get(record.id) ?? 0
+        )
       )
     };
   } catch (error: any) {
@@ -147,12 +216,17 @@ export async function getStaffGradeById(id: string): Promise<{
     }
 
     const [withUsers] = await resolveAuthUsers([record]);
+    const staffCount = await countStaffUsingGrade(id);
     return {
       success: true,
-      data: mapServiceRecord(withUsers, {
-        createdUser: withUsers.createdUser,
-        updatedUser: withUsers.updatedUser
-      })
+      data: mapServiceRecord(
+        withUsers,
+        {
+          createdUser: withUsers.createdUser,
+          updatedUser: withUsers.updatedUser
+        },
+        staffCount
+      )
     };
   } catch (error: any) {
     console.error('getStaffGradeById error:', error);
@@ -272,10 +346,18 @@ export async function updateStaffGrade(
 
     const existing = await prisma.staffGrade.findUnique({
       where: { id },
-      select: { id: true }
+      select: { id: true, name: true }
     });
     if (!existing) {
       return { success: false, error: { message: 'Staff grade not found' } };
+    }
+
+    const staffCount = await countStaffUsingGrade(id);
+    if (staffCount > 0) {
+      return {
+        success: false,
+        error: { message: formatInUseMessage(existing.name, staffCount) }
+      };
     }
 
     const parsed = staffGradePayloadSchema.safeParse(payload);
@@ -314,10 +396,14 @@ export async function updateStaffGrade(
     const [withUsers] = await resolveAuthUsers([updated]);
     return {
       success: true,
-      data: mapServiceRecord(withUsers, {
-        createdUser: withUsers.createdUser,
-        updatedUser: withUsers.updatedUser
-      })
+      data: mapServiceRecord(
+        withUsers,
+        {
+          createdUser: withUsers.createdUser,
+          updatedUser: withUsers.updatedUser
+        },
+        0
+      )
     };
   } catch (error: any) {
     console.error('updateStaffGrade error:', error);
@@ -348,10 +434,18 @@ export async function deleteStaffGrade(id: string): Promise<{
 
     const existing = await prisma.staffGrade.findUnique({
       where: { id },
-      select: { id: true }
+      select: { id: true, name: true }
     });
     if (!existing) {
       return { success: false, error: { message: 'Staff grade not found' } };
+    }
+
+    const staffCount = await countStaffUsingGrade(id);
+    if (staffCount > 0) {
+      return {
+        success: false,
+        error: { message: formatInUseMessage(existing.name, staffCount) }
+      };
     }
 
     await prisma.staffGrade.delete({ where: { id } });

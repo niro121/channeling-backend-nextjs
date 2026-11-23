@@ -30,6 +30,8 @@ export function mapStaffGradeToUiRecord(
     code: record.code,
     name: record.name,
     gradeLevelId: record.gradeLevelId,
+    inUse: record.inUse,
+    staffCount: record.staffCount,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     createdByUser: {
