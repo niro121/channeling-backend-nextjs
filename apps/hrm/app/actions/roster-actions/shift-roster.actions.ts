@@ -10,6 +10,7 @@ import {
   copyPreviousMonthRoster,
   copyPreviousWeekRoster,
   deleteShiftRosterStaffAllocations,
+  countPendingHolidayDutiesForPublish,
   fillNewRosterDraft,
   fillOldRosterDraft,
   getShiftRosterStaffHistory,
@@ -345,6 +346,40 @@ export async function autoAssignRosterDraftAction(data: {
       data: null,
       errors: {
         message: error.message ?? 'Failed to auto-assign draft cells'
+      }
+    };
+  }
+}
+
+export async function checkPublishRosterPendingHolidaysAction(
+  data: RosterWorkflowPayload
+) {
+  await requirePermission('shift-roster', 'edit');
+  try {
+    const result = await countPendingHolidayDutiesForPublish(data);
+    if (!result.success || !result.data) {
+      return {
+        isError: true,
+        data: null as {
+          pendingHolidayCount: number;
+          hasDraftPeriod: boolean;
+        } | null,
+        errors: {
+          message: result.error?.message ?? 'Failed to check pending holiday duties'
+        }
+      };
+    }
+    return { isError: false, data: result.data, errors: {} };
+  } catch (error: any) {
+    console.error('checkPublishRosterPendingHolidaysAction error:', error);
+    return {
+      isError: true,
+      data: null as {
+        pendingHolidayCount: number;
+        hasDraftPeriod: boolean;
+      } | null,
+      errors: {
+        message: error.message ?? 'Failed to check pending holiday duties'
       }
     };
   }

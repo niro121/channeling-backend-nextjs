@@ -458,7 +458,8 @@ export async function loadRoster(
         staffId: true,
         department: true,
         unit: true,
-        roster: true
+        roster: true,
+        dutyRoomId: true
       }
     });
     const assignedIdSet = new Set(staffWithAssignments.map((s) => s.id));
@@ -469,7 +470,7 @@ export async function loadRoster(
     );
     const orgSnapshotByStaff = new Map<
       string,
-      { department: string; unit: string; roster: string }
+      { department: string; unit: string; roster: string; dutyRoomId: string }
     >();
     for (const row of rangeAllocMeta) {
       if (!allocOnlyIdSet.has(row.staffId) || orgSnapshotByStaff.has(row.staffId)) {
@@ -478,7 +479,8 @@ export async function loadRoster(
       orgSnapshotByStaff.set(row.staffId, {
         department: row.department ?? '',
         unit: row.unit ?? '',
-        roster: row.roster ?? ''
+        roster: row.roster ?? '',
+        dutyRoomId: row.dutyRoomId ?? ''
       });
     }
 
@@ -494,13 +496,25 @@ export async function loadRoster(
       .filter((s) => allocOnlyIdSet.has(s.id))
       .map((s) => {
         const snap = orgSnapshotByStaff.get(s.id);
+        const employment = (s.employmentDetails as {
+          employment?: {
+            department?: string | null;
+            unit?: string | null;
+            staffDesignation?: string | null;
+          };
+        } | null)?.employment;
         return {
           ...s,
           shiftAssignments: [
             {
-              department: snap?.department ?? '',
-              unit: snap?.unit ?? '',
-              designation: ''
+              department:
+                snap?.department || employment?.department || '',
+              unit:
+                snap?.unit ||
+                snap?.dutyRoomId ||
+                employment?.unit ||
+                '',
+              designation: employment?.staffDesignation || ''
             }
           ]
         };
@@ -650,13 +664,23 @@ export async function loadRoster(
 
     const rows: RosterStaffRow[] = pagedStaff.map((staff) => {
       const assignment = staff.shiftAssignments[0];
+      const employment = (staff.employmentDetails as {
+        employment?: {
+          department?: string | null;
+          unit?: string | null;
+          staffDesignation?: string | null;
+        };
+      } | null)?.employment;
       const dept = resolveOrgLabel(
-        assignment?.department,
+        assignment?.department || employment?.department || '',
         departmentNameById
       );
-      const unit = resolveOrgLabel(assignment?.unit, unitNameById);
+      const unit = resolveOrgLabel(
+        assignment?.unit || employment?.unit || '',
+        unitNameById
+      );
       const designation = resolveOrgLabel(
-        assignment?.designation,
+        assignment?.designation || employment?.staffDesignation || '',
         designationNameById
       );
 
@@ -1634,6 +1658,62 @@ export async function fillNewRosterDraft(
   }
 }
 
+export async function countPendingHolidayDutiesForPublish(
+  input: z.infer<typeof workflowRangeSchema>
+): Promise<{
+  success: boolean;
+  data?: { pendingHolidayCount: number; hasDraftPeriod: boolean };
+  error?: { message?: string };
+}> {
+  try {
+    const parsed = workflowRangeSchema.safeParse(input);
+    if (!parsed.success) {
+      return { success: false, error: { message: 'Invalid roster range' } };
+    }
+    const range = normalizeRangeInput(parsed.data);
+    const rosters = await prisma.shiftRoster.findMany({
+      where: {
+        fromDate: range.fromDate,
+        toDate: range.toDate,
+        ...(range.department ? { department: range.department } : {}),
+        ...(range.unit ? { unit: range.unit } : {}),
+        ...(range.roster ? { roster: range.roster } : {})
+      },
+      select: { id: true, status: true }
+    });
+    const draftIds = rosters
+      .filter((row) => row.status === 'draft')
+      .map((row) => row.id);
+    if (draftIds.length === 0) {
+      return {
+        success: true,
+        data: { pendingHolidayCount: 0, hasDraftPeriod: false }
+      };
+    }
+    const draftAllocations = await prisma.rosterAllocation.findMany({
+      where: { shiftRosterId: { in: draftIds } },
+      select: { holidayId: true, status: true }
+    });
+    const pendingHolidayCount = draftAllocations.filter(
+      (row) =>
+        Boolean(row.holidayId) &&
+        (row.status === 'pending_approval' || row.status === 'draft')
+    ).length;
+    return {
+      success: true,
+      data: { pendingHolidayCount, hasDraftPeriod: true }
+    };
+  } catch (error: any) {
+    console.error('countPendingHolidayDutiesForPublish error:', error);
+    return {
+      success: false,
+      error: {
+        message: error.message || 'Failed to check pending holiday duties'
+      }
+    };
+  }
+}
+
 export async function publishRoster(
   input: z.infer<typeof workflowRangeSchema>,
   user?: AuditUser
@@ -1645,6 +1725,7 @@ export async function publishRoster(
     message?: string;
     softWarnings?: string[];
     requiresAck?: boolean;
+    issues?: Record<string, string[]>;
   };
 }> {
   try {
@@ -1675,27 +1756,11 @@ export async function publishRoster(
 
     const draftIds = rosters.filter((r) => r.status === 'draft').map((r) => r.id);
     if (draftIds.length > 0) {
-      // Public holiday duties must be Approved before period publish (Rejected stay out).
-      const unapprovedHoliday = await prisma.rosterAllocation.count({
-        where: {
-          shiftRosterId: { in: draftIds },
-          holidayId: { not: null },
-          status: { in: ['pending_approval', 'draft'] }
-        }
-      });
-      if (unapprovedHoliday > 0) {
-        return {
-          success: false,
-          error: {
-            message: `${unapprovedHoliday} public holiday duty(ies) are still Pending Approval. Approve them on Public Holiday Shifts before publishing this roster.`
-          }
-        };
-      }
-
-      // INT-R4 — block publish when any staff exceeds Manage Roster day limit.
+      // Load once — filter holidayId in JS (Prisma Mongo null/ObjectId filters are unreliable).
       const draftAllocations = await prisma.rosterAllocation.findMany({
         where: { shiftRosterId: { in: draftIds } },
         select: {
+          id: true,
           staffId: true,
           staffName: true,
           staffCode: true,
@@ -1705,6 +1770,26 @@ export async function publishRoster(
           status: true
         }
       });
+
+      const unapprovedHoliday = draftAllocations.filter(
+        (row) =>
+          Boolean(row.holidayId) &&
+          (row.status === 'pending_approval' || row.status === 'draft')
+      ).length;
+      if (unapprovedHoliday > 0) {
+        return {
+          success: false,
+          error: {
+            message: `${unapprovedHoliday} public holiday duty(ies) are still Pending Approval. Approve them on Public Holiday Shifts before publishing this roster.`,
+            issues: {
+              pendingHolidayCount: [String(unapprovedHoliday)],
+              pendingHolidayBlock: ['true']
+            }
+          }
+        };
+      }
+
+      // INT-R4 — block publish when any staff exceeds Manage Roster day limit.
       const counts = new Map<
         string,
         { staffId: string; staffLabel: string; date: Date; roster: string; count: number }
@@ -1785,18 +1870,31 @@ export async function publishRoster(
           updatedBy: auditUser?.id
         }
       });
-      // Non-holiday cells + Approved holiday cells → published. Rejected PH stay rejected.
-      await prisma.rosterAllocation.updateMany({
-        where: {
-          shiftRosterId: { in: draftIds },
-          status: { notIn: ['published', 'rejected', 'amended'] },
-          OR: [{ holidayId: null }, { status: 'approved' }]
-        },
-        data: {
-          status: 'published',
-          updatedBy: auditUser?.id
-        }
-      });
+
+      // Split updates — avoid Mongo null/OR holidayId filters.
+      const publishableIds = draftAllocations
+        .filter((row) => {
+          if (
+            row.status === 'published' ||
+            row.status === 'rejected' ||
+            row.status === 'amended'
+          ) {
+            return false;
+          }
+          if (row.holidayId) return row.status === 'approved';
+          return true;
+        })
+        .map((row) => row.id);
+
+      if (publishableIds.length > 0) {
+        await prisma.rosterAllocation.updateMany({
+          where: { id: { in: publishableIds } },
+          data: {
+            status: 'published',
+            updatedBy: auditUser?.id
+          }
+        });
+      }
     }
 
     const allocationCount = await prisma.rosterAllocation.count({

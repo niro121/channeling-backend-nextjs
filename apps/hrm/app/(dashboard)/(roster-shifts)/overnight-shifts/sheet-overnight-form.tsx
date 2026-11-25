@@ -259,6 +259,8 @@ export default function SheetOvernightForm({
   const pendingAckRef = useRef(false);
   const isEdit = mode === 'edit';
   const identityLocked = isEdit;
+  const isLocked =
+    record?.status === 'published' || record?.status === 'amended';
 
   const shiftTypeOptions = useMemo(
     () => formOptions.shiftTypes.map(({ id, name }) => ({ id, name })),
@@ -434,6 +436,13 @@ export default function SheetOvernightForm({
                   />
 
                   <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
+                    {isLocked ? (
+                      <p className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2.5 text-sm text-orange-800">
+                        This date is published. Direct changes are rejected —
+                        use Roster Amendments instead.
+                      </p>
+                    ) : null}
+
                     <div className={fieldStyleClasses.parentDiv}>
                       <Label className={fieldStyleClasses.labelClassName}>
                         Staff Member *
@@ -444,8 +453,8 @@ export default function SheetOvernightForm({
                         options={formOptions.staff}
                         value={formik.values.staffId}
                         defaultValue=""
-                        clearable={!identityLocked}
-                        disabled={identityLocked}
+                        clearable={!identityLocked && !isLocked}
+                        disabled={identityLocked || isLocked}
                         triggerClassName="w-full max-w-none font-normal!"
                         popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
                         onChange={(value) => {
@@ -501,7 +510,7 @@ export default function SheetOvernightForm({
                       }
                       required
                       options={shiftTypeOptions}
-                      disabled={identityLocked}
+                      disabled={identityLocked || isLocked}
                       styleClasses={fieldStyleClasses}
                     />
                     <CustomSelectField
@@ -512,6 +521,7 @@ export default function SheetOvernightForm({
                         formik.setFieldValue('allocationId', value)
                       }
                       required
+                      disabled={isLocked}
                       options={OVERNIGHT_ALLOCATION_OPTIONS}
                       styleClasses={fieldStyleClasses}
                     />
@@ -533,6 +543,7 @@ export default function SheetOvernightForm({
                       }}
                       onBlur={formik.handleBlur}
                       required
+                      disabled={isLocked}
                       styleClasses={fieldStyleClasses}
                     />
                     <CustomFormField
@@ -555,6 +566,7 @@ export default function SheetOvernightForm({
                       }
                       onBlur={formik.handleBlur}
                       required
+                      disabled={isLocked}
                       styleClasses={fieldStyleClasses}
                     />
                     <CustomFormField
@@ -576,7 +588,7 @@ export default function SheetOvernightForm({
                       onChange={formik.handleChange}
                       onBlur={formik.handleBlur}
                       required={false}
-                      disabled={hoursDisabled}
+                      disabled={hoursDisabled || isLocked}
                       min={0}
                       styleClasses={fieldStyleClasses}
                     />
@@ -588,7 +600,7 @@ export default function SheetOvernightForm({
                       onChange={formik.handleChange}
                       onBlur={formik.handleBlur}
                       required={false}
-                      disabled={hoursDisabled}
+                      disabled={hoursDisabled || isLocked}
                       min={0}
                       styleClasses={fieldStyleClasses}
                     />
@@ -600,7 +612,7 @@ export default function SheetOvernightForm({
                       onChange={formik.handleChange}
                       onBlur={formik.handleBlur}
                       required={false}
-                      disabled={hoursDisabled}
+                      disabled={hoursDisabled || isLocked}
                       min={0}
                       styleClasses={fieldStyleClasses}
                     />
@@ -612,6 +624,7 @@ export default function SheetOvernightForm({
                       onChange={formik.handleChange}
                       onBlur={formik.handleBlur}
                       required={false}
+                      disabled={isLocked}
                       min={0}
                       styleClasses={fieldStyleClasses}
                     />
@@ -623,6 +636,7 @@ export default function SheetOvernightForm({
                       onChange={formik.handleChange}
                       onBlur={formik.handleBlur}
                       required={false}
+                      disabled={isLocked}
                       min={0}
                       styleClasses={fieldStyleClasses}
                     />
@@ -660,6 +674,7 @@ export default function SheetOvernightForm({
                       onCheckedChange={(checked) =>
                         formik.setFieldValue('autoSplit', checked)
                       }
+                      disabled={isLocked}
                       className="shrink-0"
                     />
                   </div>
@@ -682,6 +697,7 @@ export default function SheetOvernightForm({
                       onCheckedChange={(checked) =>
                         formik.setFieldValue('sendToPayroll', checked)
                       }
+                      disabled={isLocked}
                       className="shrink-0"
                     />
                   </div>
@@ -694,6 +710,7 @@ export default function SheetOvernightForm({
                     onChange={formik.handleChange}
                     onBlur={formik.handleBlur}
                     required={false}
+                    disabled={isLocked}
                     styleClasses={fieldStyleClasses}
                   />
 
@@ -734,7 +751,11 @@ export default function SheetOvernightForm({
                   <Button
                     type="submit"
                     size="sm"
-                    disabled={loading || Boolean(conflictPreview?.blocksSave)}
+                    disabled={
+                      loading ||
+                      isLocked ||
+                      Boolean(conflictPreview?.blocksSave)
+                    }
                     className={buttonStyles.save}
                   >
                     {loading

@@ -220,6 +220,7 @@ export default function SectionRosterGrid({
   const { has } = usePermissions();
   const { openAdd, openEdit } = useShiftRosterUi();
   const canEdit = has('shift-roster', 'edit');
+  const periodPublished = Boolean(periodAudit?.publishedLabel);
   const [pageSize, setPageSize] = useState(10);
   const [pageIndex, setPageIndex] = useState(0);
   const [exporting, setExporting] = useState<'print' | 'excel' | 'pdf' | null>(
@@ -661,7 +662,7 @@ export default function SectionRosterGrid({
           >
             Monthly View
           </Button>
-          {canEdit ? (
+          {canEdit && !periodPublished ? (
             <Button
               type="button"
               size="sm"
@@ -908,7 +909,7 @@ export default function SectionRosterGrid({
                                   void handleCellDrop(e, row, dayIso)
                                 }
                               >
-                                {canEdit ? (
+                                {canEdit && !periodPublished ? (
                                   <button
                                     type="button"
                                     className={
@@ -968,10 +969,10 @@ export default function SectionRosterGrid({
                                   const isLeave =
                                     leaveOverrides[shift.allocationId] ??
                                     shift.isLeave;
-                                  const canDrag =
-                                    canEdit &&
-                                    shift.status !== 'published' &&
-                                    shift.status !== 'amended';
+                                  const cellLocked =
+                                    shift.status === 'published' ||
+                                    shift.status === 'amended';
+                                  const canDrag = canEdit && !cellLocked;
                                   return (
                                     <ShiftChip
                                       key={shift.allocationId}
@@ -986,16 +987,34 @@ export default function SectionRosterGrid({
                                         })
                                       }
                                       onDragEnd={handleChipDragEnd}
-                                      onLeaveToggle={() =>
+                                      onLeaveToggle={() => {
+                                        if (cellLocked) {
+                                          toast({
+                                            variant: 'destructive',
+                                            title: 'Locked cell',
+                                            description:
+                                              'Published or amended duties cannot be changed here. Use Roster Amendments.'
+                                          });
+                                          return;
+                                        }
                                         void toggleLeave(
                                           shift.allocationId,
                                           isLeave
-                                        )
-                                      }
+                                        );
+                                      }}
                                       onClick={
                                         canEdit
                                           ? () => {
                                               if (suppressClickRef.current) {
+                                                return;
+                                              }
+                                              if (cellLocked) {
+                                                toast({
+                                                  variant: 'destructive',
+                                                  title: 'Locked cell',
+                                                  description:
+                                                    'Published or amended duties cannot be edited here. Use Roster Amendments.'
+                                                });
                                                 return;
                                               }
                                               openEdit({
@@ -1009,7 +1028,7 @@ export default function SectionRosterGrid({
                                     />
                                   );
                                 })}
-                                {canEdit ? (
+                                {canEdit && !periodPublished ? (
                                   <button
                                     type="button"
                                     className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-primary/80 hover:bg-primary/5 hover:text-primary"

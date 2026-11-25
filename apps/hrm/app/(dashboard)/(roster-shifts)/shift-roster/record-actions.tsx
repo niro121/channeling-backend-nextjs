@@ -33,7 +33,10 @@ export default function RosterRecordActions({
     () => dayIsos.flatMap((d) => record.shifts[d] ?? []),
     [dayIsos, record.shifts]
   );
-  const draftCount = cells.filter((cell) => cell.status === 'draft').length;
+  const editableCells = cells.filter(
+    (cell) => cell.status !== 'published' && cell.status !== 'amended'
+  );
+  const draftCount = editableCells.length;
   const lockedCount = cells.length - draftCount;
   const hasAllocations = cells.length > 0;
   const onlyLocked = hasAllocations && draftCount === 0;
@@ -42,17 +45,28 @@ export default function RosterRecordActions({
   const toDate = dayIsos[dayIsos.length - 1] ?? '';
 
   const handleEdit = () => {
-    const dateIso = dayIsos.find((d) => (record.shifts[d] ?? []).length > 0);
-    if (!dateIso) {
+    for (const dateIso of dayIsos) {
+      const shift = (record.shifts[dateIso] ?? []).find(
+        (cell) => cell.status !== 'published' && cell.status !== 'amended'
+      );
+      if (shift) {
+        openEdit({ row: record, dateIso, shift });
+        return;
+      }
+    }
+    if (onlyLocked) {
       toast({
-        title: 'No shift allocated this week',
-        description: 'Use Allocate Shift or click an empty day cell.'
+        variant: 'destructive',
+        title: 'Locked cells',
+        description:
+          'All duties this week are published or amended. Use Roster Amendments.'
       });
       return;
     }
-    const shift = record.shifts[dateIso]?.[0];
-    if (!shift) return;
-    openEdit({ row: record, dateIso, shift });
+    toast({
+      title: 'No shift allocated this week',
+      description: 'Use Allocate Shift or click an empty day cell.'
+    });
   };
 
   const deleteDescription = !hasAllocations
@@ -76,7 +90,7 @@ export default function RosterRecordActions({
         >
           <Eye className="h-3.5 w-3.5" />
         </Button>
-        {canEdit ? (
+        {canEdit && !onlyLocked ? (
           <Button
             type="button"
             size="icon"
@@ -88,7 +102,7 @@ export default function RosterRecordActions({
             <Pencil className="h-3.5 w-3.5" />
           </Button>
         ) : null}
-        {canDelete ? (
+        {canDelete && !onlyLocked ? (
           <Button
             type="button"
             size="icon"

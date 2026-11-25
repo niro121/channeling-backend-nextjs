@@ -247,7 +247,7 @@ Reuse `CommonManagerHeader`:
 | Fill Old Roster | Outline | **Live** — copy previous published pattern into empty cells / new range |
 | Create Fixed Roster | Outline + sparkles icon | **Live (Option B)** — dialog: roster + date range (+ optional dept/unit) → same Fixed Auto Assign engine as Fill New; soft warn + Continue |
 | Save Draft | Outline + disk icon | **Live** — period + draft cells; published dates guarded |
-| Publish Roster | Primary green + send icon | **Live** — confirm dialog first (full period lock + amendments + PH Approved gate); then period/cells → published |
+| Publish Roster | Primary green + send icon | **Live** — Pending PH pre-check (block dialog + link to `/public-holiday-shifts`); then confirm (full period lock); publish only Approved PH + non-PH drafts. Published period: hide Allocate/Add; lock chip edit/leave/drag |
 
 Gate write buttons with `usePermissions().has('shift-roster', 'edit')`.
 
@@ -754,12 +754,13 @@ Backend: `services/roster-services/night-shift.service.ts`, `app/actions/roster-
 | Sheet | Opens from | Notes |
 |-------|------------|--------|
 | Add Night Shift | Header | No selected-row requirement |
-| Edit Night Shift | Row pencil | Prefill from live record; Edit/Delete on all statuses |
+| Edit Night Shift | Row pencil | Prefill from live record; published/amended → form locked (use Roster Amendments) |
 | Change History | Row clock | Timeline like Shift Types; Cancel only |
 
 Field behaviour (locked):
 
-- **Start / End** auto from Night Shift Type (disabled). Hours / OT / allowances editable; consecutive nights **read-only** (computed in service).
+- **Start / End** auto from Night Shift Type (disabled). Hours / OT / allowances editable on draft; consecutive nights **read-only** (computed in service).
+- **Published / Amended lock (Duty-parity):** banner + fields / Save disabled; delete warns to use Roster Amendments (server rejects).
 - **Send to Payroll** toggle maps to the Payroll Ready Yes/No badge.
 - Status: **Draft / Published / Amended** (from allocation; not a separate approval dropdown).
 - **Edit only:** note card links to the same cell on Duty Roster (`?dutyDate&staffId&allocationId`) to change **duty place / department** — Night does not own a department picker.
@@ -825,13 +826,14 @@ Backend: `services/roster-services/overnight-shift.service.ts`, `app/actions/ros
 | Sheet | Opens from | Notes |
 |-------|------------|--------|
 | Add Overnight Shift | Header | No selected-row requirement |
-| Edit Overnight Shift | Row pencil | Prefill sample; Edit/Delete on all statuses |
+| Edit Overnight Shift | Row pencil | Prefill from live record; published/amended → form locked (use Roster Amendments) |
 | Change History | Row clock | Timeline like Night Shifts; Cancel only |
 
 Field behaviour (locked):
 
-- Start/End **dates** required and editable. Start/End **times** auto from Overnight Shift Type (**disabled** in UI; **server always uses ShiftType times**). Shift type also prefills allowance.
-- **Auto Split Hours at Midnight** on: Day 1 / Day 2 / Total auto and disabled. Off: those three editable. OT and Allowance stay editable.
+- Start/End **dates** required and editable on draft. Start/End **times** auto from Overnight Shift Type (**disabled** in UI; **server always uses ShiftType times**). Shift type also prefills allowance.
+- **Auto Split Hours at Midnight** on: Day 1 / Day 2 / Total auto and disabled. Off: those three editable. OT and Allowance stay editable on draft.
+- **Published / Amended lock (Duty-parity):** banner + fields / Save disabled; delete warns to use Roster Amendments (server rejects).
 - Attendance allocation: **Shift Start Date** / **Shift End Date** / **Split Across Both Days** (default start).
 - **Send to Payroll** maps to Payroll Ready.
 - Status: **Draft / Pending Approval / Published / Amended** (from allocation; read-only in edit).
@@ -900,7 +902,7 @@ Key files under `app/(dashboard)/(roster-shifts)/public-holiday-shifts/`:
 |-------|------------|--------|
 | Add Holiday Shift | Header | No selected-row requirement |
 | Bulk Assign Holiday Duty | Header | Hides Staff; banner with selected count |
-| Edit Holiday Shift | Row pencil | Prefill sample; Edit/Delete on all statuses |
+| Edit Holiday Shift | Row pencil | Prefill from live record; published/amended → form locked (use Roster Amendments) |
 | Change History | Row clock | Timeline like Overnight; Cancel only |
 
 Field behaviour (locked):
@@ -914,7 +916,7 @@ Field behaviour (locked):
 - **Bulk Assign:** requires ≥1 selected register rows; unique `staffIds` from selection; one create per staff via `bulkCreatePublicHolidayShifts`. Soft leave/weekly-off preflight + Continue; hard skip same shift type / day limit; working-dept switch applies per staff (or one shared place when off). Toast created + skipped counts.
 - Filter **Approval Status** uses **Selector** (constant list).
 - Pay Rate: **1.50x / 2.00x / 2.50x**. Grant Lieu Leave maps to Lieu Leave Yes/No. Send to Payroll is **form only**.
-- Status: **Pending Approval** (default) / **Approved** / **Rejected**. **Published** / **Amended** are read-only (set by Publish Roster / Roster Amendments). Soft warn + Continue when other duties already exist that day.
+- Status: **Pending Approval** (default) / **Approved** / **Rejected**. **Published** / **Amended** are system-only (set by Publish Roster / Roster Amendments) and **lock the whole form** (Duty-parity banner + Save disabled; delete → Amendments). Soft warn + Continue when other duties already exist that day.
 
 Sticky sheet header. Save calls create/update/bulk actions.
 
@@ -1328,7 +1330,7 @@ Phase 0: Static UI (done)
 | Route `(roster-shifts)/night-shifts` — sheets only |
 | List: header, 4 cards, filters, `CommonDataTable` + Created/Updated |
 | Table-only Print/PDF/Excel; consecutive nights > 3 red badge + banner |
-| Add / Edit / History sheets; History Cancel-only; Edit/Delete on all statuses |
+| Add / Edit / History sheets; History Cancel-only; published/amended form lock (Duty-parity) |
 | Map `/night-shifts` → `shift-roster`; sidebar + breadcrumb (sidebar stays expanded) |
 | `night-shifts.visited` activity on list |
 

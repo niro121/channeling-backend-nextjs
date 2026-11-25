@@ -26,6 +26,8 @@ export default function NightShiftRecordActions({
 
   const canEdit = has('shift-roster', 'edit');
   const canDelete = has('shift-roster', 'delete');
+  const isLocked =
+    record.status === 'published' || record.status === 'amended';
 
   const handleDelete = async () => {
     try {
@@ -106,7 +108,11 @@ export default function NightShiftRecordActions({
         handleVisibilityChange={setOpen}
         loading={loading}
         title="Delete night shift?"
-        description={`This will remove the night duty for ${record.staffName} (${record.staffCode}).`}
+        description={
+          isLocked
+            ? `This date is published. Use a roster amendment before removing ${record.staffName} (${record.staffCode}).`
+            : `This will remove the night duty for ${record.staffName} (${record.staffCode}).`
+        }
         handleContinue={() => {
           void handleDelete();
         }}

@@ -1,10 +1,12 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { format, parseISO, isValid } from 'date-fns';
 import { Save, Send, Sparkles } from 'lucide-react';
 import {
+  checkPublishRosterPendingHolidaysAction,
   fillNewRosterDraftAction,
   fillOldRosterDraftAction,
   publishRosterAction
@@ -76,6 +78,8 @@ export function ShiftRosterHeaderActions({
   const [fillIntroLoading, setFillIntroLoading] = useState(false);
   const [publishIntroOpen, setPublishIntroOpen] = useState(false);
   const [publishIntroLoading, setPublishIntroLoading] = useState(false);
+  const [publishBlockOpen, setPublishBlockOpen] = useState(false);
+  const [pendingHolidayCount, setPendingHolidayCount] = useState(0);
   const [createFixedOpen, setCreateFixedOpen] = useState(false);
   const [createFixedLoading, setCreateFixedLoading] = useState(false);
   const pendingActionRef = useRef<SoftAckAction | null>(null);
@@ -93,6 +97,43 @@ export function ShiftRosterHeaderActions({
     currentFilters.fromDate,
     currentFilters.toDate
   );
+
+  const publicHolidayPendingHref = (() => {
+    const params = new URLSearchParams();
+    params.set('status', 'pending_approval');
+    if (currentFilters.fromDate) params.set('fromDate', currentFilters.fromDate);
+    if (currentFilters.toDate) params.set('toDate', currentFilters.toDate);
+    return `/public-holiday-shifts?${params.toString()}`;
+  })();
+
+  const openPublishFlow = async () => {
+    setPublishIntroLoading(true);
+    try {
+      const check = await checkPublishRosterPendingHolidaysAction(
+        currentFilters
+      );
+      if (check.isError) {
+        toast({
+          variant: 'destructive',
+          title: 'Error',
+          description:
+            (typeof check.errors.message === 'string'
+              ? check.errors.message
+              : undefined) ?? 'Could not check public holiday duties.'
+        });
+        return;
+      }
+      const pending = check.data?.pendingHolidayCount ?? 0;
+      if (pending > 0) {
+        setPendingHolidayCount(pending);
+        setPublishBlockOpen(true);
+        return;
+      }
+      setPublishIntroOpen(true);
+    } finally {
+      setPublishIntroLoading(false);
+    }
+  };
 
   const runWorkflow = async (
     action: SoftAckAction,
@@ -123,6 +164,20 @@ export function ShiftRosterHeaderActions({
         string,
         string | string[] | boolean | undefined
       >;
+
+      const pendingBlock =
+        errorMap.pendingHolidayBlock === 'true' ||
+        (Array.isArray(errorMap.pendingHolidayBlock) &&
+          errorMap.pendingHolidayBlock[0] === 'true');
+      if (action === 'publish' && pendingBlock) {
+        const countRaw = Array.isArray(errorMap.pendingHolidayCount)
+          ? errorMap.pendingHolidayCount[0]
+          : errorMap.pendingHolidayCount;
+        const count = Number.parseInt(String(countRaw ?? '0'), 10) || 0;
+        setPendingHolidayCount(count);
+        setPublishBlockOpen(true);
+        return;
+      }
 
       if (errorMap.requiresAck) {
         const softWarnings = Array.isArray(errorMap.softWarnings)
@@ -264,12 +319,61 @@ export function ShiftRosterHeaderActions({
           type="button"
           size="sm"
           className="h-9 gap-1.5"
-          onClick={() => setPublishIntroOpen(true)}
+          disabled={publishIntroLoading}
+          onClick={() => void openPublishFlow()}
         >
           <Send className="h-4 w-4" />
-          Publish Roster
+          {publishIntroLoading ? 'Checking…' : 'Publish Roster'}
         </Button>
       </div>
+
+      <AlertDialog
+        open={publishBlockOpen}
+        onOpenChange={setPublishBlockOpen}
+      >
+        <AlertDialogContent className="sm:max-w-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Cannot publish — pending holiday duties
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingHolidayCount} public holiday duty
+              {pendingHolidayCount === 1 ? '' : 'ies'} in{' '}
+              <span className="font-semibold text-foreground">{rangeLabel}</span>{' '}
+              {pendingHolidayCount === 1 ? 'is' : 'are'} still{' '}
+              <span className="font-semibold text-foreground">
+                Pending Approval
+              </span>
+              . Approve {pendingHolidayCount === 1 ? 'it' : 'them'} before
+              publishing this roster.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-3 text-sm text-foreground">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-destructive">
+              Required before publish
+            </p>
+            <p>
+              Open Public Holiday Shifts, set each pending duty to{' '}
+              <span className="font-semibold">Approved</span>, then return here
+              and publish again.
+            </p>
+            <p className="mt-3">
+              <Link
+                href={publicHolidayPendingHref}
+                className="font-semibold text-primary underline underline-offset-2 hover:text-primary/80"
+                onClick={() => setPublishBlockOpen(false)}
+              >
+                Open Public Holiday Shifts (Pending Approval)
+              </Link>
+            </p>
+          </div>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel>Close</AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         open={publishIntroOpen}
