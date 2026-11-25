@@ -37,7 +37,6 @@ import {
   SALARY_PAYMENT_METHOD_OPTIONS
 } from '@/types/staff-employment-options';
 import { INSTITUTION_OPTIONS } from '@/types/institution';
-import { STAFF_CATEGORY_OPTIONS } from '@/types/staff-category';
 import {
   getStaffEmploymentRosterShiftSummaryAction,
   updateStaffEmploymentAction,
@@ -208,6 +207,7 @@ export default function FormEmployment({
     departments: [],
     designations: [],
     grades: [],
+    categories: [],
     rosters: []
   },
   onRegisterActions,
@@ -277,6 +277,14 @@ export default function FormEmployment({
     () =>
       withOrphanOption(formOptions.grades, resolvedInitialValues.staffGrade),
     [formOptions.grades, resolvedInitialValues.staffGrade]
+  );
+  const categoryOptions = useMemo(
+    () =>
+      withOrphanOption(
+        formOptions.categories,
+        resolvedInitialValues.staffCategory
+      ),
+    [formOptions.categories, resolvedInitialValues.staffCategory]
   );
 
   const persistEmployment = async (
@@ -611,10 +619,7 @@ export default function FormEmployment({
                   <CustomSelectField
                     id="staffCategory"
                     placeholder="Staff Category"
-                    options={STAFF_CATEGORY_OPTIONS.map((o) => ({
-                      id: o.id,
-                      name: o.name
-                    }))}
+                    options={categoryOptions}
                     value={formik.values.staffCategory}
                     onChange={(v) => formik.setFieldValue('staffCategory', v)}
                     required={false}

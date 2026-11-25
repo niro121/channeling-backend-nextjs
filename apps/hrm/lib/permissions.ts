@@ -54,6 +54,7 @@ export const ROUTE_TO_RESOURCE: Record<string, string> = {
   '/holiday-calendar': 'holiday-calendar',
   '/designations': 'designations',
   '/staff-grades': 'staff-grades',
+  '/staff-categories': 'staff-categories',
   '/staff-specialities': 'staff-specialities',
   '/change-staff': 'change-staff',
   '/manage-rosters': 'manage-rosters',

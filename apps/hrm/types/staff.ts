@@ -317,6 +317,7 @@ export type StaffEmploymentFormOptions = {
   departments: StaffEmploymentSelectOption[];
   designations: StaffEmploymentSelectOption[];
   grades: StaffEmploymentSelectOption[];
+  categories: StaffEmploymentSelectOption[];
   /** id = ManageRoster.code */
   rosters: StaffEmploymentRosterOption[];
 };

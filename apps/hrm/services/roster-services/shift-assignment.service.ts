@@ -20,7 +20,7 @@ import {
   type ShiftAssignmentSummary
 } from '@/types/roster';
 import { getInstitutionName, INSTITUTION_OPTIONS } from '@/types/institution';
-import { STAFF_CATEGORY_OPTIONS } from '@/types/staff-category';
+import { getStaffCategoryOptions } from '@/services/hr-admin-services/staff-category.service';
 import { EMPLOYEE_STATUS_OPTIONS } from '@/types/staff-employment-options';
 import { getDepartmentOptions } from '@/services/organization-services/department.service';
 import { getRoomOptions } from '@/services/organization-services/room.service';
@@ -607,13 +607,19 @@ export async function getShiftAssignmentFilterOptions(): Promise<{
   error?: { message?: string };
 }> {
   try {
-    const [departmentRes, roomRes, designationRes, staffGradeRes] =
-      await Promise.all([
-        getDepartmentOptions(),
-        getRoomOptions(),
-        getDesignationOptions(),
-        getStaffGradeOptions()
-      ]);
+    const [
+      departmentRes,
+      roomRes,
+      designationRes,
+      staffGradeRes,
+      staffCategoryRes
+    ] = await Promise.all([
+      getDepartmentOptions(),
+      getRoomOptions(),
+      getDesignationOptions(),
+      getStaffGradeOptions(),
+      getStaffCategoryOptions()
+    ]);
 
     return {
       success: true,
@@ -625,10 +631,7 @@ export async function getShiftAssignmentFilterOptions(): Promise<{
         departments: departmentRes.data ?? [],
         units: roomRes.data ?? [],
         designations: designationRes.data ?? [],
-        staffCategories: STAFF_CATEGORY_OPTIONS.map((item) => ({
-          id: item.id,
-          name: item.name
-        })),
+        staffCategories: staffCategoryRes.data ?? [],
         staffGrades: staffGradeRes.data ?? [],
         employeeStatuses: EMPLOYEE_STATUS_OPTIONS.map((item) => ({
           id: item.id,

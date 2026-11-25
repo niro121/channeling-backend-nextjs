@@ -799,6 +799,23 @@ model StaffGrade {
   @@index([gradeLevelId])
 }
 
+/// Employment staff category master (Medical, Nursing, …).
+/// Soft-referenced from Staff.employmentDetails.employment.staffCategory.
+model StaffCategory {
+  id          String @id @default(auto()) @map("_id") @db.ObjectId
+  code        String @unique // SC-n
+  name        String @unique
+  description String @default("")
+  status      Int    @default(1) // 0 = Inactive, 1 = Active
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+
+  @@index([status])
+}
+
 model StaffSpecialityCategory {
   id          String @id @default(auto()) @map("_id") @db.ObjectId
   code        String @unique // SSC-n
