@@ -799,11 +799,29 @@ model StaffGrade {
   @@index([gradeLevelId])
 }
 
+model StaffSpecialityCategory {
+  id          String @id @default(auto()) @map("_id") @db.ObjectId
+  code        String @unique // SSC-n
+  name        String @unique
+  description String @default("")
+  status      Int    @default(1) // 0 = Inactive, 1 = Active
+
+  specialities StaffSpeciality[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+
+  @@index([status])
+}
+
 model StaffSpeciality {
   id          String @id @default(auto()) @map("_id") @db.ObjectId
   code        String @unique // SSP-n
   name        String @unique
-  categoryId  String // clinical | nursing | admin
+  categoryId  String @db.ObjectId
+  category    StaffSpecialityCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   description String @default("")
   status      Int    @default(1) // 0 = Inactive, 1 = Active
   sortOrder   Int    @default(0)

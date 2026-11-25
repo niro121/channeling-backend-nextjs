@@ -4,32 +4,24 @@ import { useMemo } from 'react';
 import { Plus, Search } from 'lucide-react';
 import { Button, Input, useToast } from '@archmage/ui';
 import { cn } from '@/lib/utils';
-import {
-  STAFF_SPECIALITY_CATEGORY_LABELS,
-  STAFF_SPECIALITY_STATUS_OPTIONS,
-  type StaffSpecialityCategoryId
-} from '@/types/staff-speciality';
+import { STAFF_SPECIALITY_STATUS_OPTIONS } from '@/types/staff-speciality';
 import { useStaffSpecialityUi } from './staff-speciality-ui-context';
 
 export default function SectionStaffSpecialityList() {
   const { toast } = useToast();
   const {
-    records,
-    selectedId,
-    setSelectedId,
-    startNewStaffSpeciality,
-    search,
-    setSearch
+    specialityRecords,
+    selectedSpecialityId,
+    setSelectedSpecialityId,
+    startNewSpeciality,
+    specialitySearch,
+    setSpecialitySearch
   } = useStaffSpecialityUi();
 
   const filteredRecords = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return records.filter((record) => {
+    const query = specialitySearch.trim().toLowerCase();
+    return specialityRecords.filter((record) => {
       if (!query) return true;
-      const categoryLabel =
-        STAFF_SPECIALITY_CATEGORY_LABELS[
-          record.categoryId as StaffSpecialityCategoryId
-        ] ?? record.categoryId;
       const statusLabel =
         STAFF_SPECIALITY_STATUS_OPTIONS.find(
           (option) => option.id === String(record.status)
@@ -37,14 +29,14 @@ export default function SectionStaffSpecialityList() {
       return (
         record.name.toLowerCase().includes(query) ||
         record.code.toLowerCase().includes(query) ||
-        categoryLabel.toLowerCase().includes(query) ||
+        record.categoryName.toLowerCase().includes(query) ||
         statusLabel.toLowerCase().includes(query)
       );
     });
-  }, [records, search]);
+  }, [specialityRecords, specialitySearch]);
 
   const handleAdd = () => {
-    startNewStaffSpeciality();
+    startNewSpeciality();
     toast({
       title: 'Add new staff speciality',
       description:
@@ -73,8 +65,8 @@ export default function SectionStaffSpecialityList() {
         <div className="relative w-full">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            value={specialitySearch}
+            onChange={(e) => setSpecialitySearch(e.target.value)}
             placeholder="Search speciality..."
             className="w-full rounded-md border-primary/15 pl-9"
             aria-label="Search staff specialities"
@@ -90,11 +82,7 @@ export default function SectionStaffSpecialityList() {
         ) : (
           <ul className="flex flex-col gap-2">
             {filteredRecords.map((record) => {
-              const isSelected = selectedId === record.id;
-              const categoryLabel =
-                STAFF_SPECIALITY_CATEGORY_LABELS[
-                  record.categoryId as StaffSpecialityCategoryId
-                ] ?? record.categoryId;
+              const isSelected = selectedSpecialityId === record.id;
               const statusLabel =
                 STAFF_SPECIALITY_STATUS_OPTIONS.find(
                   (option) => option.id === String(record.status)
@@ -104,7 +92,7 @@ export default function SectionStaffSpecialityList() {
                 <li key={record.id}>
                   <button
                     type="button"
-                    onClick={() => setSelectedId(record.id)}
+                    onClick={() => setSelectedSpecialityId(record.id)}
                     className={cn(
                       'w-full rounded-md border px-3 py-2.5 text-left transition-colors',
                       isSelected
@@ -118,7 +106,10 @@ export default function SectionStaffSpecialityList() {
                           {record.name}
                         </p>
                         <p className="mt-1 text-xs text-muted-foreground">
-                          {categoryLabel} · {statusLabel}
+                          {record.categoryName || '—'} · {statusLabel}
+                          {record.inUse
+                            ? ` · ${record.staffCount} staff`
+                            : ''}
                         </p>
                       </div>
                       <span className="shrink-0 text-xs text-muted-foreground">

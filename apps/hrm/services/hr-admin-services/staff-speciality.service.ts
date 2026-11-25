@@ -10,7 +10,6 @@ import {
 } from '@/lib/helpers/resolve-auth-users.helper';
 import { generateRecordCode } from '@/lib/conventions/record-code-generator';
 import {
-  STAFF_SPECIALITY_CATEGORIES,
   STAFF_SPECIALITY_CODE_PREFIX,
   type GetStaffSpecialityParams,
   type StaffSpecialityOption,
@@ -18,13 +17,18 @@ import {
   type StaffSpecialityServiceRecord
 } from '@/types/staff-speciality';
 
+const objectIdSchema = z
+  .string()
+  .trim()
+  .regex(/^[a-f\d]{24}$/i, 'Select a valid category');
+
 const staffSpecialityPayloadSchema = z.object({
   name: z
     .string()
     .min(1, 'Name is required')
     .max(150, 'Must be less than 150 characters')
     .transform((value) => value.trim()),
-  categoryId: z.enum(STAFF_SPECIALITY_CATEGORIES),
+  categoryId: objectIdSchema,
   description: z
     .string()
     .max(200, 'Must be less than 200 characters')
@@ -60,6 +64,7 @@ function mapServiceRecord(
     updatedAt: Date;
     createdBy: string | null;
     updatedBy: string | null;
+    category?: { name: string } | null;
   },
   users?: {
     createdUser: AuthUserSummary | null;
@@ -72,16 +77,18 @@ function mapServiceRecord(
     code: record.code,
     name: record.name,
     categoryId: record.categoryId,
+    categoryName: record.category?.name ?? '',
     description: record.description,
     status: record.status,
     sortOrder: record.sortOrder,
+    inUse: staffCount > 0,
+    staffCount,
     createdAt: toIsoString(record.createdAt),
     updatedAt: toIsoString(record.updatedAt),
     createdBy: record.createdBy,
     updatedBy: record.updatedBy,
     createdUser: users?.createdUser ?? null,
-    updatedUser: users?.updatedUser ?? null,
-    staffCount
+    updatedUser: users?.updatedUser ?? null
   };
 }
 
@@ -96,7 +103,12 @@ function buildWhere(
     and.push({
       OR: [
         { name: { contains: search, mode: Prisma.QueryMode.insensitive } },
-        { code: { contains: search, mode: Prisma.QueryMode.insensitive } }
+        { code: { contains: search, mode: Prisma.QueryMode.insensitive } },
+        {
+          category: {
+            name: { contains: search, mode: Prisma.QueryMode.insensitive }
+          }
+        }
       ]
     });
   }
@@ -127,7 +139,10 @@ const staffSpecialitySelect = {
   createdAt: true,
   updatedAt: true,
   createdBy: true,
-  updatedBy: true
+  updatedBy: true,
+  category: {
+    select: { name: true }
+  }
 } as const;
 
 async function countStaffUsingSpeciality(specialityId: string): Promise<number> {
@@ -140,6 +155,59 @@ async function countStaffUsingSpeciality(specialityId: string): Promise<number> 
       }
     }
   });
+}
+
+/** Soft ref: Staff.hrDetails.specialityIds stores StaffSpeciality.id values. */
+async function loadStaffCountBySpecialityId(
+  specialityIds: string[]
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  if (!specialityIds.length) return counts;
+
+  const idSet = new Set(specialityIds);
+  const staffRows = await prisma.staff.findMany({
+    where: {
+      hrDetails: {
+        is: {
+          specialityIds: { hasSome: specialityIds }
+        }
+      }
+    },
+    select: {
+      hrDetails: {
+        select: { specialityIds: true }
+      }
+    }
+  });
+
+  for (const row of staffRows) {
+    for (const specialityId of row.hrDetails?.specialityIds ?? []) {
+      if (!idSet.has(specialityId)) continue;
+      counts.set(specialityId, (counts.get(specialityId) ?? 0) + 1);
+    }
+  }
+
+  return counts;
+}
+
+async function assertCategoryExists(
+  categoryId: string,
+  options?: { requireActive?: boolean }
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  const category = await prisma.staffSpecialityCategory.findUnique({
+    where: { id: categoryId },
+    select: { id: true, status: true, name: true }
+  });
+  if (!category) {
+    return { ok: false, message: 'Selected category was not found.' };
+  }
+  if ((options?.requireActive ?? true) && category.status !== 1) {
+    return {
+      ok: false,
+      message: `"${category.name}" is inactive. Choose an active category.`
+    };
+  }
+  return { ok: true };
 }
 
 export async function getStaffSpecialityList(
@@ -157,6 +225,9 @@ export async function getStaffSpecialityList(
     });
 
     const withUsers = await resolveAuthUsers(records);
+    const staffCounts = await loadStaffCountBySpecialityId(
+      records.map((record) => record.id)
+    );
     return {
       success: true,
       data: withUsers.map((record) =>
@@ -166,7 +237,7 @@ export async function getStaffSpecialityList(
             createdUser: record.createdUser,
             updatedUser: record.updatedUser
           },
-          0
+          staffCounts.get(record.id) ?? 0
         )
       )
     };
@@ -286,6 +357,17 @@ export async function createStaffSpeciality(
       };
     }
 
+    const categoryCheck = await assertCategoryExists(parsed.data.categoryId);
+    if (!categoryCheck.ok) {
+      return {
+        success: false,
+        error: {
+          message: categoryCheck.message,
+          issues: { categoryId: [categoryCheck.message] }
+        }
+      };
+    }
+
     const duplicate = await findDuplicateName(parsed.data.name);
     if (duplicate) {
       return {
@@ -368,7 +450,7 @@ export async function updateStaffSpeciality(
 
     const existing = await prisma.staffSpeciality.findUnique({
       where: { id },
-      select: { id: true }
+      select: { id: true, categoryId: true }
     });
     if (!existing) {
       return { success: false, error: { message: 'Staff speciality not found' } };
@@ -381,6 +463,20 @@ export async function updateStaffSpeciality(
         error: {
           message: 'Validation failed',
           issues: parsed.error.flatten().fieldErrors as Record<string, string[]>
+        }
+      };
+    }
+
+    const categoryChanged = parsed.data.categoryId !== existing.categoryId;
+    const categoryCheck = await assertCategoryExists(parsed.data.categoryId, {
+      requireActive: categoryChanged
+    });
+    if (!categoryCheck.ok) {
+      return {
+        success: false,
+        error: {
+          message: categoryCheck.message,
+          issues: { categoryId: [categoryCheck.message] }
         }
       };
     }
