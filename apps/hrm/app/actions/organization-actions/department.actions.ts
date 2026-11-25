@@ -77,7 +77,14 @@ export async function getDepartmentListAction(
  */
 export async function getDepartmentOptionsAction(): Promise<{
   isError: boolean;
-  data: Array<{ id: string; name: string }> | null;
+  data: Array<{
+    id: string;
+    name: string;
+    departmentName: string;
+    institutionId: number;
+    institutionName: string;
+    institutionCode: string;
+  }> | null;
   errors: Record<string, unknown>;
 }> {
   try {

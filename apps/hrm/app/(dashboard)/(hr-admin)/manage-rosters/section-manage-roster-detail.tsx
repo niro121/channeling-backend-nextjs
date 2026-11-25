@@ -105,16 +105,36 @@ export default function SectionManageRosterDetail() {
   }, [isNew, selectedRecord]);
 
   const departmentComboboxOptions = useMemo(() => {
-    const options = [...departmentOptions];
+    const formatOption = (
+      opt: (typeof departmentOptions)[number]
+    ): (typeof departmentOptions)[number] => {
+      const departmentName = opt.departmentName?.trim() || opt.name;
+      const institutionName = opt.institutionName?.trim() || '';
+      return {
+        ...opt,
+        departmentName,
+        name: institutionName
+          ? `${departmentName} - ${institutionName}`
+          : departmentName
+      };
+    };
+
+    const options = departmentOptions.map(formatOption);
     const currentId = selectedRecord?.departmentId?.trim();
     if (
       currentId &&
       !options.some((item) => item.id === currentId)
     ) {
-      options.unshift({
-        id: currentId,
-        name: selectedRecord?.departmentName || currentId
-      });
+      options.unshift(
+        formatOption({
+          id: currentId,
+          name: selectedRecord?.departmentName || currentId,
+          departmentName: selectedRecord?.departmentName || currentId,
+          institutionId: selectedRecord?.institutionId ?? undefined,
+          institutionName: selectedRecord?.institutionName,
+          institutionCode: selectedRecord?.institutionCode
+        })
+      );
     }
     return options;
   }, [departmentOptions, selectedRecord]);
@@ -255,9 +275,21 @@ export default function SectionManageRosterDetail() {
               (opt) => opt.id === formik.values.departmentId
             );
             const departmentLabel =
-              selectedDept?.name ||
+              selectedDept?.departmentName ||
               selectedRecord?.departmentName ||
+              selectedDept?.name ||
               formik.values.departmentId;
+            const institutionName =
+              selectedDept?.institutionName ||
+              selectedRecord?.institutionName ||
+              '';
+            const institutionCode =
+              selectedDept?.institutionCode ||
+              selectedRecord?.institutionCode ||
+              '';
+            const institutionLabel =
+              institutionName ||
+              (institutionCode ? `Institution ${institutionCode}` : '');
             const assignedStaff =
               selectedRecord && !isNew ? selectedRecord.assignedStaffCount : 0;
             const activeShifts =
@@ -359,6 +391,11 @@ export default function SectionManageRosterDetail() {
                           {formik.errors.departmentId}
                         </p>
                       ) : null}
+                      {!formik.errors.departmentId && institutionLabel ? (
+                        <p className="text-xs text-muted-foreground">
+                          Institution: {institutionLabel}
+                        </p>
+                      ) : null}
                     </div>
 
                     <CustomFormField
@@ -446,8 +483,11 @@ export default function SectionManageRosterDetail() {
                       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                         Linked dept.
                       </p>
-                      <p className="mt-1 text-lg font-semibold text-foreground">
+                      <p className="mt-1 text-lg font-semibold leading-snug text-foreground">
                         {departmentLabel || '—'}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {institutionLabel || 'Institution not set'}
                       </p>
                     </div>
                     <button
