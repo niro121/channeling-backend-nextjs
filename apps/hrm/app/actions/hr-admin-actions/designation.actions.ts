@@ -31,6 +31,9 @@ function stripAuditFields<T extends Record<string, unknown>>(data: T): T {
   delete (payload as any).createdByUser;
   delete (payload as any).updatedByUser;
   delete (payload as any).staffCount;
+  delete (payload as any).vacancyRequestCount;
+  delete (payload as any).jobPostCount;
+  delete (payload as any).inUse;
   return payload;
 }
 

@@ -104,6 +104,7 @@ type StaffEmploymentInfo {
   employeeStatus   String?
   staffCategory    String?
   staffGrade       String?
+  /// Soft ref: Designation.id (service in-use guards; no Prisma relation on embedded type).
   staffDesignation String?
   /// Current basic salary snapshot (LKR). History lives in StaffEmploymentChange (field = basic).
   basic            Float?
@@ -773,8 +774,9 @@ model Designation {
   id          String  @id @default(auto()) @map("_id") @db.ObjectId
   code        String  @unique // DES-n
   name        String  @unique
-  categoryId  String // clinical | non-clinical
-  description String  @default("")
+  /// Optional clinical type: clinical | non-clinical | "" (not StaffCategory).
+  clinicalType String @default("")
+  description  String @default("")
 
   vacancyRequests VacancyRequest[]
   jobPosts        JobPost[]
@@ -784,7 +786,7 @@ model Designation {
   createdBy String?  @db.ObjectId
   updatedBy String?  @db.ObjectId
 
-  @@index([categoryId])
+  @@index([clinicalType])
 }
 
 model StaffGrade {
@@ -1608,7 +1610,7 @@ model VacancyRequest {
 
   /// Place delete guard: paired with assertDepartmentDeletable (service UX).
   department  Department  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
-  designation Designation @relation(fields: [designationId], references: [id])
+  designation Designation @relation(fields: [designationId], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1680,7 +1682,7 @@ model JobPost {
   /// Denormalized count; Wave 4+ keeps in sync with Application.
   applicationsCount Int @default(0)
 
-  designation  Designation   @relation(fields: [designationId], references: [id])
+  designation  Designation   @relation(fields: [designationId], references: [id], onDelete: Restrict)
   /// Place delete guard: paired with assertDepartmentDeletable (service UX).
   department   Department?   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   applications Application[]
