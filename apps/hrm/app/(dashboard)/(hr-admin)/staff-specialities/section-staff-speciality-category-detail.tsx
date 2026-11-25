@@ -101,7 +101,7 @@ export default function SectionStaffSpecialityCategoryDetail() {
     if (!isNewCategory && selectedRecord?.inUse) {
       toast({
         variant: 'destructive',
-        title: 'Cannot update',
+        title: 'Error',
         description: 'This category is in use and cannot be modified.'
       });
       return;
@@ -138,13 +138,13 @@ export default function SectionStaffSpecialityCategoryDetail() {
         }
         toast({
           variant: 'destructive',
-          title: 'Save failed',
+          title: 'Error',
           description:
             (typeof (errors as any)?.message === 'string' &&
               (errors as any).message) ||
             (typeof (errors as any)?.name?.[0] === 'string' &&
               (errors as any).name[0]) ||
-            'Unable to save category.'
+            'Category save unsuccessful.'
         });
         return;
       }
@@ -153,11 +153,11 @@ export default function SectionStaffSpecialityCategoryDetail() {
       setSelectedCategoryId(result.data.id);
       toast({
         variant: 'success',
-        title: 'Saved',
+        title: 'Success',
         description:
           isNewCategory || !selectedRecord
-            ? 'Category created.'
-            : 'Category updated.'
+            ? 'Category was created successfully.'
+            : 'Category was updated successfully.'
       });
       router.refresh();
     } finally {
@@ -170,7 +170,7 @@ export default function SectionStaffSpecialityCategoryDetail() {
     if (selectedRecord.inUse) {
       toast({
         variant: 'destructive',
-        title: 'Cannot delete',
+        title: 'Error',
         description: 'This category is in use and cannot be deleted.'
       });
       setDeleteOpen(false);
@@ -185,10 +185,10 @@ export default function SectionStaffSpecialityCategoryDetail() {
       if (result.isError) {
         toast({
           variant: 'destructive',
-          title: 'Cannot delete',
+          title: 'Error',
           description:
             (result.errors as { message?: string })?.message ??
-            'Unable to delete category.'
+            'Category deletion unsuccessful.'
         });
         setDeleteOpen(false);
         return;
@@ -197,7 +197,11 @@ export default function SectionStaffSpecialityCategoryDetail() {
       setDeleteOpen(false);
       setSelectedCategoryId(null);
       setIsNewCategory(false);
-      toast({ title: 'Deleted', description: 'Category removed.' });
+      toast({
+        variant: 'success',
+        title: 'Success',
+        description: 'Category was deleted successfully.'
+      });
       router.refresh();
     } finally {
       setSaving(false);

@@ -295,7 +295,7 @@ export default function SectionHolidayDetail() {
               disabled={saving}
             >
               <SaveIcon className="h-4 w-4" />
-              Save
+              {isNew ? 'Save' : 'Update'}
             </Button>
           </div>
         )}

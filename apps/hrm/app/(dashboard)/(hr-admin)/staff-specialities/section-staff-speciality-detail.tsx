@@ -167,7 +167,7 @@ export default function SectionStaffSpecialityDetail() {
         }
         toast({
           variant: 'destructive',
-          title: 'Save failed',
+          title: 'Error',
           description:
             (typeof (errors as any)?.message === 'string' &&
               (errors as any).message) ||
@@ -175,7 +175,7 @@ export default function SectionStaffSpecialityDetail() {
               (errors as any).name[0]) ||
             (typeof (errors as any)?.categoryId?.[0] === 'string' &&
               (errors as any).categoryId[0]) ||
-            'Unable to save staff speciality.'
+            'Staff speciality save unsuccessful.'
         });
         return;
       }
@@ -184,11 +184,11 @@ export default function SectionStaffSpecialityDetail() {
       setSelectedSpecialityId(result.data.id);
       toast({
         variant: 'success',
-        title: 'Saved',
+        title: 'Success',
         description:
           isNewSpeciality || !selectedRecord
-            ? 'Staff speciality created.'
-            : 'Staff speciality updated.'
+            ? 'Staff speciality was created successfully.'
+            : 'Staff speciality was updated successfully.'
       });
       router.refresh();
     } finally {
@@ -201,7 +201,7 @@ export default function SectionStaffSpecialityDetail() {
     if (selectedRecord.inUse) {
       toast({
         variant: 'destructive',
-        title: 'Cannot delete',
+        title: 'Error',
         description:
           'This speciality is assigned to staff and cannot be deleted.'
       });
@@ -215,10 +215,10 @@ export default function SectionStaffSpecialityDetail() {
       if (result.isError) {
         toast({
           variant: 'destructive',
-          title: 'Cannot delete',
+          title: 'Error',
           description:
             (result.errors as { message?: string })?.message ??
-            'Unable to delete staff speciality.'
+            'Staff speciality deletion unsuccessful.'
         });
         setDeleteOpen(false);
         return;
@@ -227,7 +227,11 @@ export default function SectionStaffSpecialityDetail() {
       setDeleteOpen(false);
       setSelectedSpecialityId(null);
       setIsNewSpeciality(false);
-      toast({ title: 'Deleted', description: 'Staff speciality removed.' });
+      toast({
+        variant: 'success',
+        title: 'Success',
+        description: 'Staff speciality was deleted successfully.'
+      });
       router.refresh();
     } finally {
       setSaving(false);
