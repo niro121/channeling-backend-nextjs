@@ -445,15 +445,76 @@ export async function loadRoster(
       staffGradeMaster.map((row) => [row.id, row.name])
     );
 
-    // Filter: only staff with active shift assignments
+    // Staff with active standing assignments (planning board baseline).
     let staffWithAssignments = allStaff.filter(
       (s) => s.shiftAssignments.length > 0
     );
 
+    // Also include staff who have duties in range without a covering assignment
+    // (e.g. public-holiday / ad-hoc allocate).
+    const rangeAllocMeta = await prisma.rosterAllocation.findMany({
+      where: { date: { gte: fromUtc, lte: toUtc } },
+      select: {
+        staffId: true,
+        department: true,
+        unit: true,
+        roster: true
+      }
+    });
+    const assignedIdSet = new Set(staffWithAssignments.map((s) => s.id));
+    const allocOnlyIdSet = new Set(
+      rangeAllocMeta
+        .map((row) => row.staffId)
+        .filter((id) => !assignedIdSet.has(id))
+    );
+    const orgSnapshotByStaff = new Map<
+      string,
+      { department: string; unit: string; roster: string }
+    >();
+    for (const row of rangeAllocMeta) {
+      if (!allocOnlyIdSet.has(row.staffId) || orgSnapshotByStaff.has(row.staffId)) {
+        continue;
+      }
+      orgSnapshotByStaff.set(row.staffId, {
+        department: row.department ?? '',
+        unit: row.unit ?? '',
+        roster: row.roster ?? ''
+      });
+    }
+
+    type GridStaff = (typeof allStaff)[number] & {
+      shiftAssignments: Array<{
+        department: string;
+        unit: string;
+        designation: string;
+      }>;
+    };
+
+    let allocationOnlyStaff: GridStaff[] = allStaff
+      .filter((s) => allocOnlyIdSet.has(s.id))
+      .map((s) => {
+        const snap = orgSnapshotByStaff.get(s.id);
+        return {
+          ...s,
+          shiftAssignments: [
+            {
+              department: snap?.department ?? '',
+              unit: snap?.unit ?? '',
+              designation: ''
+            }
+          ]
+        };
+      });
+
+    let gridStaff: GridStaff[] = [
+      ...staffWithAssignments,
+      ...allocationOnlyStaff
+    ];
+
     // Apply department / unit / designation / grade / roster filters
     if (params.department) {
       const deptFilter = params.department.trim();
-      staffWithAssignments = staffWithAssignments.filter((s) =>
+      gridStaff = gridStaff.filter((s) =>
         matchesOrgFilter(
           s.shiftAssignments[0]?.department,
           deptFilter,
@@ -463,7 +524,7 @@ export async function loadRoster(
     }
     if (params.unit) {
       const unitFilter = params.unit.trim();
-      staffWithAssignments = staffWithAssignments.filter((s) =>
+      gridStaff = gridStaff.filter((s) =>
         matchesOrgFilter(
           s.shiftAssignments[0]?.unit,
           unitFilter,
@@ -473,7 +534,7 @@ export async function loadRoster(
     }
     if (params.designation) {
       const designationFilter = params.designation.trim();
-      staffWithAssignments = staffWithAssignments.filter((s) =>
+      gridStaff = gridStaff.filter((s) =>
         matchesOrgFilter(
           s.shiftAssignments[0]?.designation,
           designationFilter,
@@ -483,7 +544,7 @@ export async function loadRoster(
     }
     if (params.staffGrade) {
       const gradeFilter = params.staffGrade.trim();
-      staffWithAssignments = staffWithAssignments.filter((s) => {
+      gridStaff = gridStaff.filter((s) => {
         const employment = (s.employmentDetails as any)?.employment;
         return matchesOrgFilter(
           employment?.staffGrade,
@@ -493,17 +554,26 @@ export async function loadRoster(
       });
     }
 
-    // Also filter by employment-level roster if requested (code match, case-insensitive)
+    // Employment roster — and allocation roster for assignment-less rows
     if (params.roster) {
       const rosterKey = params.roster.trim().toUpperCase();
-      staffWithAssignments = staffWithAssignments.filter((s) => {
+      gridStaff = gridStaff.filter((s) => {
         const employment = (s.employmentDetails as any)?.employment;
-        return (employment?.roster ?? '').trim().toUpperCase() === rosterKey;
+        const employmentRoster = (employment?.roster ?? '')
+          .trim()
+          .toUpperCase();
+        if (employmentRoster === rosterKey) return true;
+        const snap = orgSnapshotByStaff.get(s.id);
+        return (snap?.roster ?? '').trim().toUpperCase() === rosterKey;
       });
     }
 
-    const totalRecords = staffWithAssignments.length;
-    const pagedStaff = staffWithAssignments.slice(skip, skip + pageSize);
+    gridStaff = [...gridStaff].sort((a, b) =>
+      (a.code ?? '').localeCompare(b.code ?? '')
+    );
+
+    const totalRecords = gridStaff.length;
+    const pagedStaff = gridStaff.slice(skip, skip + pageSize);
     const staffIds = pagedStaff.map((s) => s.id);
 
     // 3. Load allocations for these staff in date range
@@ -525,6 +595,7 @@ export async function loadRoster(
             comments: true,
             allocationSource: true,
             staffShiftAssignmentId: true,
+            holidayId: true,
             dutyLocationDepartmentId: true,
             dutyZoneId: true,
             dutyRoomId: true,
@@ -636,6 +707,7 @@ export async function loadRoster(
             timeRange: st?.timeRange ?? '—',
             isLeave: alloc.isLeave,
             hasApprovedLeave,
+            holidayId: alloc.holidayId ?? null,
             hours: alloc.hours,
             otHours: alloc.otHours,
             status: alloc.status as RosterAllocationStatus,
@@ -1603,10 +1675,35 @@ export async function publishRoster(
 
     const draftIds = rosters.filter((r) => r.status === 'draft').map((r) => r.id);
     if (draftIds.length > 0) {
+      // Public holiday duties must be Approved before period publish (Rejected stay out).
+      const unapprovedHoliday = await prisma.rosterAllocation.count({
+        where: {
+          shiftRosterId: { in: draftIds },
+          holidayId: { not: null },
+          status: { in: ['pending_approval', 'draft'] }
+        }
+      });
+      if (unapprovedHoliday > 0) {
+        return {
+          success: false,
+          error: {
+            message: `${unapprovedHoliday} public holiday duty(ies) are still Pending Approval. Approve them on Public Holiday Shifts before publishing this roster.`
+          }
+        };
+      }
+
       // INT-R4 — block publish when any staff exceeds Manage Roster day limit.
       const draftAllocations = await prisma.rosterAllocation.findMany({
         where: { shiftRosterId: { in: draftIds } },
-        select: { staffId: true, staffName: true, staffCode: true, date: true, roster: true }
+        select: {
+          staffId: true,
+          staffName: true,
+          staffCode: true,
+          date: true,
+          roster: true,
+          holidayId: true,
+          status: true
+        }
       });
       const counts = new Map<
         string,
@@ -1688,10 +1785,12 @@ export async function publishRoster(
           updatedBy: auditUser?.id
         }
       });
+      // Non-holiday cells + Approved holiday cells → published. Rejected PH stay rejected.
       await prisma.rosterAllocation.updateMany({
         where: {
           shiftRosterId: { in: draftIds },
-          status: { not: 'published' }
+          status: { notIn: ['published', 'rejected', 'amended'] },
+          OR: [{ holidayId: null }, { status: 'approved' }]
         },
         data: {
           status: 'published',

@@ -177,6 +177,7 @@ export default function SheetRosterStaffView({
                     {duties.map(({ dateIso, shift }) => {
                       const leaveHint =
                         shift.isLeave || shift.hasApprovedLeave;
+                      const phHint = Boolean(shift.holidayId) && !leaveHint;
                       return (
                         <li
                           key={shift.allocationId}
@@ -184,7 +185,9 @@ export default function SheetRosterStaffView({
                             'rounded-md border px-3 py-2.5',
                             leaveHint
                               ? 'border-dashed border-amber-300 bg-amber-50/80'
-                              : 'border-border bg-background'
+                              : phHint
+                                ? 'border-dashed border-rose-300 bg-rose-50/80 dark:border-rose-500/40 dark:bg-rose-950/20'
+                                : 'border-border bg-background'
                           )}
                         >
                           <div className="flex flex-wrap items-start justify-between gap-2">
@@ -198,6 +201,11 @@ export default function SheetRosterStaffView({
                                   {' '}
                                   · {shift.timeRange}
                                 </span>
+                                {phHint ? (
+                                  <span className="ml-1.5 text-[10px] font-bold uppercase tracking-wide text-rose-800">
+                                    PH
+                                  </span>
+                                ) : null}
                               </p>
                             </div>
                             <Badge

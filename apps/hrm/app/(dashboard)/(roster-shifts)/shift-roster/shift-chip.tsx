@@ -18,6 +18,9 @@ const DEFAULT_CHIP = 'border-border bg-muted/40 text-foreground';
  */
 const LEAVE_CHIP =
   'border-dashed border-amber-300 bg-amber-50 text-amber-950';
+/** Rose when allocation is a gazetted public-holiday duty. */
+const PH_CHIP =
+  'border-dashed border-rose-300 bg-rose-50 text-rose-950 dark:border-rose-500/40 dark:bg-rose-950/30 dark:text-rose-100';
 
 type ShiftChipProps = {
   shift: ShiftCell;
@@ -38,10 +41,13 @@ export function ShiftChip({
   onDragStart,
   onDragEnd
 }: ShiftChipProps) {
+  const isPublicHoliday = Boolean(shift.holidayId);
   const chipStyle =
     shift.isLeave || shift.hasApprovedLeave
       ? LEAVE_CHIP
-      : (CHIP_STYLES[shift.code] ?? DEFAULT_CHIP);
+      : isPublicHoliday
+        ? PH_CHIP
+        : (CHIP_STYLES[shift.code] ?? DEFAULT_CHIP);
 
   return (
     <div
@@ -70,7 +76,14 @@ export function ShiftChip({
         draggable && 'cursor-grab active:cursor-grabbing'
       )}
     >
-      <p className="text-xs font-semibold leading-tight">{shift.label}</p>
+      <div className="flex items-start justify-between gap-1">
+        <p className="text-xs font-semibold leading-tight">{shift.label}</p>
+        {isPublicHoliday && !(shift.isLeave || shift.hasApprovedLeave) ? (
+          <span className="shrink-0 rounded px-1 text-[9px] font-bold uppercase tracking-wide text-rose-800 dark:text-rose-200">
+            PH
+          </span>
+        ) : null}
+      </div>
       <p className="text-[10px] leading-tight opacity-80">{shift.timeRange}</p>
       <label
         className="mt-1 flex items-center gap-1 text-[10px] font-medium"

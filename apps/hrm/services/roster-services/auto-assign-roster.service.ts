@@ -125,6 +125,18 @@ export async function generateAutoAssignDraftCells(
       civilUtc
     );
 
+    // Gazetted holidays are owned by Public Holiday Shifts — skip on Fill / Auto Assign.
+    const holidayRows = await prisma.holidayCalendar.findMany({
+      where: { date: { gte: fromDate, lte: toDate } },
+      select: { date: true }
+    });
+    const holidayKeys = new Set(
+      holidayRows.map((row) => {
+        const d = civilUtc(row.date);
+        return format(d, 'yyyy-MM-dd');
+      })
+    );
+
     const assignmentWhere: Record<string, unknown> = {
       status: 'active',
       autoAssign: true,
@@ -240,7 +252,10 @@ export async function generateAutoAssignDraftCells(
         if (day < assignFrom) continue;
         if (assignTo && day > assignTo) continue;
 
-        const dayKey = `${row.staffId}|${format(day, 'yyyy-MM-dd')}`;
+        const dayIso = format(day, 'yyyy-MM-dd');
+        if (holidayKeys.has(dayIso)) continue;
+
+        const dayKey = `${row.staffId}|${dayIso}`;
         if (occupied.has(dayKey)) {
           skippedOccupied++;
           continue;

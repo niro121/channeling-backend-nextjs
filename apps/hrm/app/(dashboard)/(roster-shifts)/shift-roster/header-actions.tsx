@@ -74,6 +74,8 @@ export function ShiftRosterHeaderActions({
     useState(false);
   const [fillIntroOpen, setFillIntroOpen] = useState(false);
   const [fillIntroLoading, setFillIntroLoading] = useState(false);
+  const [publishIntroOpen, setPublishIntroOpen] = useState(false);
+  const [publishIntroLoading, setPublishIntroLoading] = useState(false);
   const [createFixedOpen, setCreateFixedOpen] = useState(false);
   const [createFixedLoading, setCreateFixedLoading] = useState(false);
   const pendingActionRef = useRef<SoftAckAction | null>(null);
@@ -262,12 +264,88 @@ export function ShiftRosterHeaderActions({
           type="button"
           size="sm"
           className="h-9 gap-1.5"
-          onClick={() => void runWorkflow('publish')}
+          onClick={() => setPublishIntroOpen(true)}
         >
           <Send className="h-4 w-4" />
           Publish Roster
         </Button>
       </div>
+
+      <AlertDialog
+        open={publishIntroOpen}
+        onOpenChange={(next) => {
+          if (!publishIntroLoading) setPublishIntroOpen(next);
+        }}
+      >
+        <AlertDialogContent className="sm:max-w-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Publish this roster?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Publishes draft duties for{' '}
+              <span className="font-semibold text-foreground">{rangeLabel}</span>
+              . Review the locks below before you continue.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <div className="rounded-md border border-amber-300/70 bg-amber-50 px-3 py-3 text-sm text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100">
+            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-amber-800 dark:text-amber-200">
+              Important — full period lock
+            </p>
+            <p>
+              After publish,{' '}
+              <span className="font-semibold">
+                every day in this date range
+              </span>{' '}
+              is locked for direct assign / edit / delete — not only days that
+              already have a duty. Empty days in the same week are locked too.
+            </p>
+          </div>
+
+          <div className="rounded-md border border-border bg-muted/30 px-3 py-3 text-sm">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              What this means
+            </p>
+            <ul className="list-disc space-y-2 pl-4 text-foreground">
+              <li>
+                Further changes need{' '}
+                <span className="font-semibold">Roster Amendments</span>{' '}
+                (Approve applies the change).
+              </li>
+              <li>
+                Public holiday duties must be{' '}
+                <span className="font-semibold">Approved</span> first. Pending
+                PH duties on this period will block publish.
+              </li>
+              <li>
+                Rejected holiday duties stay rejected and are not published.
+              </li>
+            </ul>
+          </div>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={publishIntroLoading}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={publishIntroLoading}
+              onClick={(event) => {
+                event.preventDefault();
+                void (async () => {
+                  setPublishIntroLoading(true);
+                  try {
+                    setPublishIntroOpen(false);
+                    await runWorkflow('publish', false);
+                  } finally {
+                    setPublishIntroLoading(false);
+                  }
+                })();
+              }}
+            >
+              {publishIntroLoading ? 'Publishing…' : 'Publish Roster'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         open={fillIntroOpen}

@@ -41,7 +41,7 @@ Pages must not call Prisma. No business rules in components. Remaining work is m
 - Public Holiday Shifts: Holiday → Type + Duty Date; Shift → Worked Hours; Staff Combobox; duty place = working-dept switch + Duty Department / optional Location → Zone / Unit–Room cascade (Duty-parity, own FKs; Location UI-only)
 - Public Holiday Shifts: conflict strip (same shift type / day limit hard-block; other duties info); leave soft-warn Continue via `acknowledgedWarnings`
 - Public Holiday Shifts: Pay Rate badges 1.50x / 2.00x / 2.50x; Lieu Leave Yes/No; Send to Payroll on form only; filter Status uses Selector
-- Public Holiday Shifts status: Draft / Pending Approval / Approved / Rejected / Amended; new defaults to Pending Approval
+- Public Holiday Shifts status: **Pending Approval** (default) / **Approved** / **Rejected** (user-selectable); **Published** / **Amended** system-only (Publish Roster / Amendment Approve). No Draft. Publish blocks while any PH duty on the period is still Pending. Fill / Auto Assign **skips** Holiday Calendar dates. Shift Roster grid includes staff with duties even without a standing assignment; PH chips use a distinct rose style
 - Shift Roster sample week: **current calendar week** (Sun–Sat)
 - Shift Roster Hide / Visible: local toggle for Department / Unit / Designation
 - `/shift-roster` auto-collapses the desktop sidebar (Channeling focus-page pattern)
@@ -247,7 +247,7 @@ Reuse `CommonManagerHeader`:
 | Fill Old Roster | Outline | **Live** — copy previous published pattern into empty cells / new range |
 | Create Fixed Roster | Outline + sparkles icon | **Live (Option B)** — dialog: roster + date range (+ optional dept/unit) → same Fixed Auto Assign engine as Fill New; soft warn + Continue |
 | Save Draft | Outline + disk icon | **Live** — period + draft cells; published dates guarded |
-| Publish Roster | Primary green + send icon | **Live** — period/cells → published |
+| Publish Roster | Primary green + send icon | **Live** — confirm dialog first (full period lock + amendments + PH Approved gate); then period/cells → published |
 
 Gate write buttons with `usePermissions().has('shift-roster', 'edit')`.
 
@@ -914,7 +914,7 @@ Field behaviour (locked):
 - **Bulk Assign:** requires ≥1 selected register rows; unique `staffIds` from selection; one create per staff via `bulkCreatePublicHolidayShifts`. Soft leave/weekly-off preflight + Continue; hard skip same shift type / day limit; working-dept switch applies per staff (or one shared place when off). Toast created + skipped counts.
 - Filter **Approval Status** uses **Selector** (constant list).
 - Pay Rate: **1.50x / 2.00x / 2.50x**. Grant Lieu Leave maps to Lieu Leave Yes/No. Send to Payroll is **form only**.
-- Status: Draft / Pending Approval / Approved / Rejected / **Amended**. New defaults to Pending Approval.
+- Status: **Pending Approval** (default) / **Approved** / **Rejected**. **Published** / **Amended** are read-only (set by Publish Roster / Roster Amendments). Soft warn + Continue when other duties already exist that day.
 
 Sticky sheet header. Save calls create/update/bulk actions.
 

@@ -471,6 +471,8 @@ export type ShiftCell = {
    * Independent of `isLeave` (duty leave flag).
    */
   hasApprovedLeave?: boolean;
+  /** Gazetted holiday duty (`RosterAllocation.holidayId` set) — distinct PH chip style. */
+  holidayId?: string | null;
   hours: number;
   otHours: number;
   status: RosterAllocationStatus | string;
@@ -1354,20 +1356,40 @@ export type GetHolidayCalendarParams = {
 Public Holiday Shifts
 --------------------------------- */
 
+/** User-selectable on PH Add/Edit. Published / Amended are system-managed. */
+export const PUBLIC_HOLIDAY_SHIFT_EDITABLE_STATUSES = [
+  'pending_approval',
+  'approved',
+  'rejected'
+] as const;
+
+export type PublicHolidayShiftEditableStatus =
+  (typeof PUBLIC_HOLIDAY_SHIFT_EDITABLE_STATUSES)[number];
+
+export const PUBLIC_HOLIDAY_SHIFT_EDITABLE_STATUS_OPTIONS: RosterFilterOption[] =
+  [
+    { id: 'pending_approval', name: 'Pending Approval' },
+    { id: 'approved', name: 'Approved' },
+    { id: 'rejected', name: 'Rejected' }
+  ];
+
+/** Filters + register labels (includes system statuses; no Draft). */
+export const PUBLIC_HOLIDAY_SHIFT_STATUSES = [
+  ...PUBLIC_HOLIDAY_SHIFT_EDITABLE_STATUSES,
+  'published',
+  'amended'
+] as const;
+
 export const PUBLIC_HOLIDAY_SHIFT_STATUS_OPTIONS: RosterFilterOption[] = [
-  { id: 'draft', name: 'Draft' },
-  { id: 'pending_approval', name: 'Pending Approval' },
-  { id: 'approved', name: 'Approved' },
-  { id: 'rejected', name: 'Rejected' },
+  ...PUBLIC_HOLIDAY_SHIFT_EDITABLE_STATUS_OPTIONS,
+  { id: 'published', name: 'Published' },
   { id: 'amended', name: 'Amended' }
 ];
 
 export type PublicHolidayShiftStatus =
-  | 'draft'
-  | 'pending_approval'
-  | 'approved'
-  | 'rejected'
-  | 'amended';
+  | (typeof PUBLIC_HOLIDAY_SHIFT_STATUSES)[number]
+  /** @deprecated legacy rows only — treat as pending_approval */
+  | 'draft';
 
 export type PublicHolidayShiftRecord = RosterAuditFields & {
   id: string;

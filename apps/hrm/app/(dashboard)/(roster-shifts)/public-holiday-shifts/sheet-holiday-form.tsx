@@ -248,6 +248,18 @@ export default function SheetHolidayForm({
   const rooms = formOptions?.rooms ?? [];
   const payRates = formOptions?.payRates ?? [];
   const statuses = formOptions?.statuses ?? [];
+  const statusSystemLocked =
+    isEdit &&
+    (record?.status === 'published' || record?.status === 'amended');
+  const statusSelectOptions = statusSystemLocked
+    ? [
+        {
+          id: record!.status,
+          name:
+            record!.status === 'published' ? 'Published' : 'Amended'
+        }
+      ]
+    : statuses;
 
   /** Active + holidayEligible; on edit, keep the current shift even if the flag was later cleared. */
   const shifts = useMemo(() => {
@@ -794,9 +806,16 @@ export default function SheetHolidayForm({
                           formik.setFieldValue('status', value)
                         }
                         required
-                        options={statuses}
+                        disabled={statusSystemLocked}
+                        options={statusSelectOptions}
                         styleClasses={fieldStyleClasses}
                       />
+                      {statusSystemLocked ? (
+                        <p className="sm:col-span-2 text-xs text-muted-foreground">
+                          Published and Amended are set automatically by
+                          Publish Roster / Roster Amendments.
+                        </p>
+                      ) : null}
                     </div>
 
                     <div className="flex items-center justify-between gap-4 rounded-lg border border-border px-4 py-3">
