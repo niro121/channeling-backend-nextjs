@@ -1,8 +1,7 @@
-import {
-  SHIFT_TYPE_CATEGORY_OPTIONS,
-  type ShiftTypeFormValues,
-  type ShiftTypePayload,
-  type ShiftTypeRecord
+import type {
+  ShiftTypeFormValues,
+  ShiftTypePayload,
+  ShiftTypeRecord
 } from '@/types/roster';
 import { normalizeShiftTime } from '@/lib/helpers/roster/shift-duration.helper';
 
@@ -11,26 +10,11 @@ function parseNonNegativeInt(value: string, fallback = 0): number {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
-export function shiftTypeCategoryIdFromName(name?: string | null): string {
-  if (!name) return '';
-  return (
-    SHIFT_TYPE_CATEGORY_OPTIONS.find((option) => option.name === name)?.id ?? ''
-  );
-}
-
-export function shiftTypeCategoryNameFromId(id?: string | null): string {
-  if (!id) return '';
-  return (
-    SHIFT_TYPE_CATEGORY_OPTIONS.find((option) => option.id === id)?.name ?? ''
-  );
-}
-
 export function shiftTypeFormValuesToPayload(
   values: ShiftTypeFormValues
 ): ShiftTypePayload {
   return {
     name: values.name.trim(),
-    category: shiftTypeCategoryNameFromId(values.categoryId) || null,
     startTime: normalizeShiftTime(values.startTime),
     endTime: normalizeShiftTime(values.endTime),
     breakMinutes: parseNonNegativeInt(values.breakMinutes),
@@ -54,7 +38,6 @@ export function shiftTypeRecordToFormValues(
   return {
     code: duplicate ? '' : (record.code ?? ''),
     name: duplicate ? `Copy of ${record.name}` : (record.name ?? ''),
-    categoryId: shiftTypeCategoryIdFromName(record.category),
     startTime: record.startTime ?? '',
     endTime: record.endTime ?? '',
     breakMinutes: String(record.breakMinutes ?? 0),

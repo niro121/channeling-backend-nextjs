@@ -61,13 +61,6 @@ export const shiftTypeColumns: ColumnDef<ShiftTypeRecord>[] = [
     cell: ({ row }) => <span>{row.original.name}</span>
   },
   {
-    accessorKey: 'category',
-    header: 'Category',
-    cell: ({ row }) => (
-      <span className="text-muted-foreground">{row.original.category}</span>
-    )
-  },
-  {
     accessorKey: 'startTime',
     header: () => <span className="whitespace-nowrap">Start Time</span>,
     cell: ({ row }) => (

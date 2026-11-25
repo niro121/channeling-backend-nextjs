@@ -498,7 +498,6 @@ model ShiftType {
   id                         String  @id @default(auto()) @map("_id") @db.ObjectId
   code                       String  @unique // SHF-n
   name                       String
-  category                   String  @default("")
   /// Optional grid chip (e.g. D / E / N). Not the primary key.
   chipLabel                  String?
   startTime                  String // HH:mm

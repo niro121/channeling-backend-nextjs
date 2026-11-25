@@ -7,7 +7,6 @@ import * as Yup from 'yup';
 import {
   Button,
   CustomFormField,
-  CustomSelectField,
   Label,
   Sheet,
   SheetContent,
@@ -28,11 +27,7 @@ import {
   createShiftTypeAction,
   updateShiftTypeAction
 } from '@/app/actions/roster-actions/shift-type.actions';
-import {
-  SHIFT_TYPE_CATEGORY_OPTIONS,
-  type ShiftTypeFormValues,
-  type ShiftTypeRecord
-} from '@/types/roster';
+import type { ShiftTypeFormValues, ShiftTypeRecord } from '@/types/roster';
 import type { ShiftTypeFormSheetMode } from './shift-types-ui-context';
 import { buttonStyles } from '@/lib/utils/common-styles';
 
@@ -82,7 +77,6 @@ const SHIFT_RULES: {
 const emptyValues: ShiftTypeFormValues = {
   code: '',
   name: '',
-  categoryId: '',
   startTime: '07:00',
   endTime: '15:00',
   breakMinutes: '60',
@@ -100,7 +94,6 @@ const validationSchema = Yup.object({
   name: Yup.string()
     .required('Name is required')
     .max(150, 'Must be less than 150 characters'),
-  categoryId: Yup.string().required('Category is required'),
   startTime: Yup.string().required('Start time is required'),
   endTime: Yup.string().required('End time is required'),
   breakMinutes: Yup.number()
@@ -191,10 +184,9 @@ function applyFieldErrors(
   const fieldErrors: Record<string, string> = {};
   Object.keys(errorMap ?? {}).forEach((key) => {
     if (key === 'message') return;
-    const mappedKey = key === 'category' ? 'categoryId' : key;
     const err = errorMap?.[key];
     const msg = Array.isArray(err) ? err[0] : err;
-    if (msg) fieldErrors[mappedKey] = msg;
+    if (msg) fieldErrors[key] = msg;
   });
   if (Object.keys(fieldErrors).length > 0) {
     setErrors(fieldErrors);
@@ -352,18 +344,6 @@ export default function SheetShiftTypeForm({
                     required
                     styleClasses={fieldStyleClasses}
                   />
-                  <CustomSelectField
-                    id="categoryId"
-                    placeholder="Category"
-                    value={formik.values.categoryId}
-                    onChange={(value) =>
-                      formik.setFieldValue('categoryId', value)
-                    }
-                    required
-                    options={SHIFT_TYPE_CATEGORY_OPTIONS}
-                    styleClasses={fieldStyleClasses}
-                  />
-                  <div className="hidden sm:block" aria-hidden />
                   <CustomFormField
                     id="startTime"
                     type="time"

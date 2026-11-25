@@ -167,7 +167,6 @@ export default function SectionShiftTypeRegister({
             columns={[
               'Shift Code',
               'Shift Name',
-              'Category',
               'Start Time',
               'End Time',
               'Duration',
@@ -183,7 +182,6 @@ export default function SectionShiftTypeRegister({
             keys={[
               'code',
               'name',
-              'category',
               'startTime',
               'endTime',
               'durationHours',

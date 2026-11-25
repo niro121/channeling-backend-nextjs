@@ -11,8 +11,6 @@ import {
   normalizeShiftTime
 } from '@/lib/helpers/roster/shift-duration.helper';
 import {
-  SHIFT_TYPE_CATEGORIES,
-  SHIFT_TYPE_CATEGORY_OPTIONS,
   SHIFT_TYPE_CODE_PREFIX,
   SHIFT_TYPE_STATUSES,
   type GetShiftTypesParams,
@@ -48,7 +46,6 @@ const shiftTypePayloadSchema = z.object({
     .string()
     .min(1, 'Name is required')
     .max(150, 'Must be less than 150 characters'),
-  category: z.enum(SHIFT_TYPE_CATEGORIES),
   chipLabel: optionalChipLabel,
   startTime: hhmmSchema,
   endTime: hhmmSchema,
@@ -83,18 +80,6 @@ function parseYesNoFilter(value?: string): boolean | undefined {
   return undefined;
 }
 
-function resolveCategoryFilter(value?: string): string | undefined {
-  if (!value || value === '__all__') return undefined;
-  const byId = SHIFT_TYPE_CATEGORY_OPTIONS.find(
-    (option) => option.id === value
-  );
-  if (byId) return byId.name;
-  if ((SHIFT_TYPE_CATEGORIES as readonly string[]).includes(value)) {
-    return value;
-  }
-  return undefined;
-}
-
 function toIsoString(value: Date | string | null | undefined): string {
   if (!value) return '';
   if (value instanceof Date) return value.toISOString();
@@ -106,7 +91,6 @@ function mapShiftTypeRecord(record: any): ShiftTypeRecord {
     id: record.id,
     code: record.code,
     name: record.name,
-    category: record.category ?? '',
     chipLabel: record.chipLabel ?? null,
     startTime: record.startTime,
     endTime: record.endTime,
@@ -150,9 +134,6 @@ function buildShiftTypeWhere(
   if (name) {
     and.push({ name: { contains: name } });
   }
-
-  const category = resolveCategoryFilter(params.category);
-  if (category) where.category = category;
 
   if (params.status && params.status !== '__all__') {
     if ((SHIFT_TYPE_STATUSES as readonly string[]).includes(params.status)) {
@@ -306,7 +287,7 @@ export async function getShiftTypeSummary(): Promise<{
   error?: { message?: string };
 }> {
   try {
-    const [total, active, nightOrOvernight, holidayEligible, categoryRows] =
+    const [total, active, nightOrOvernight, holidayEligible] =
       await Promise.all([
         prisma.shiftType.count(),
         prisma.shiftType.count({ where: { status: 'active' } }),
@@ -315,15 +296,8 @@ export async function getShiftTypeSummary(): Promise<{
             OR: [{ isNightShift: true }, { isOvernight: true }]
           }
         }),
-        prisma.shiftType.count({ where: { holidayEligible: true } }),
-        prisma.shiftType.findMany({
-          select: { category: true }
-        })
+        prisma.shiftType.count({ where: { holidayEligible: true } })
       ]);
-
-    const categories = new Set(
-      categoryRows.map((row) => row.category).filter(Boolean)
-    ).size;
 
     return {
       success: true,
@@ -331,8 +305,7 @@ export async function getShiftTypeSummary(): Promise<{
         total,
         active,
         nightOrOvernight,
-        holidayEligible,
-        categories
+        holidayEligible
       },
       message: 'Shift type summary fetched'
     };
@@ -442,7 +415,6 @@ export async function createShiftType(
       data: {
         code: generated.code,
         name: data.name,
-        category: data.category,
         chipLabel: data.chipLabel,
         startTime: data.startTime,
         endTime: data.endTime,
@@ -524,7 +496,6 @@ export async function updateShiftType(
       where: { id },
       data: {
         ...(data.name !== undefined && { name: data.name }),
-        ...(data.category !== undefined && { category: data.category }),
         ...(data.chipLabel !== undefined && { chipLabel: data.chipLabel }),
         ...(data.startTime !== undefined && { startTime: data.startTime }),
         ...(data.endTime !== undefined && { endTime: data.endTime }),

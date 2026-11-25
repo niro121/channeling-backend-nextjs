@@ -15,18 +15,6 @@ export const HOLIDAY_CALENDAR_CODE_PREFIX = 'HOL';
 export const SHIFT_TYPE_STATUSES = ['active', 'inactive'] as const;
 export type ShiftTypeStatus = (typeof SHIFT_TYPE_STATUSES)[number];
 
-/** Locked Shift Type categories. Independent of Night / Overnight / Holiday *rules*. */
-export const SHIFT_TYPE_CATEGORIES = [
-  'General',
-  'Nursing',
-  'Emergency',
-  'Rotational',
-  'Night',
-  'Overnight',
-  'Holiday'
-] as const;
-export type ShiftTypeCategory = (typeof SHIFT_TYPE_CATEGORIES)[number];
-
 export const SHIFT_ASSIGNMENT_STATUSES = [
   'active',
   'pending',
@@ -91,12 +79,6 @@ export type RosterFilterOption = {
   name: string;
 };
 
-export const SHIFT_TYPE_CATEGORY_OPTIONS: RosterFilterOption[] =
-  SHIFT_TYPE_CATEGORIES.map((name) => ({
-    id: name.toLowerCase(),
-    name
-  }));
-
 export const SHIFT_TYPE_STATUS_OPTIONS: RosterFilterOption[] = [
   { id: 'active', name: 'Active' },
   { id: 'inactive', name: 'Inactive' }
@@ -124,7 +106,6 @@ export type ShiftTypeRecord = RosterAuditFields & {
   id: string;
   code: string;
   name: string;
-  category: string;
   chipLabel: string | null;
   startTime: string;
   endTime: string;
@@ -141,7 +122,6 @@ export type ShiftTypeRecord = RosterAuditFields & {
 
 export type ShiftTypePayload = {
   name: string;
-  category?: string | null;
   chipLabel?: string | null;
   startTime: string;
   endTime: string;
@@ -162,7 +142,6 @@ export type GetShiftTypesParams = {
   search?: string;
   code?: string;
   name?: string;
-  category?: string;
   status?: string;
   nightShift?: string;
   overnight?: string;
@@ -172,7 +151,6 @@ export type GetShiftTypesParams = {
 export type ShiftTypeFormValues = {
   code: string;
   name: string;
-  categoryId: string;
   startTime: string;
   endTime: string;
   breakMinutes: string;
@@ -188,7 +166,6 @@ export type ShiftTypeFormValues = {
 
 export type ShiftTypeSummary = {
   total: number;
-  categories: number;
   active: number;
   nightOrOvernight: number;
   holidayEligible: number;
