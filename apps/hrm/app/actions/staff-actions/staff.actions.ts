@@ -415,7 +415,13 @@ export async function getStaffEmploymentFormOptionsAction(): Promise<{
     return {
       isError: false,
       data: {
-        departments: deptRes.success ? (deptRes.data ?? []) : [],
+        departments: deptRes.success
+          ? (deptRes.data ?? []).map((row) => ({
+              id: row.id,
+              name: row.departmentName || row.name,
+              institutionId: row.institutionId
+            }))
+          : [],
         designations: desigRes.success ? (desigRes.data ?? []) : [],
         grades: gradeRes.success ? (gradeRes.data ?? []) : [],
         categories: categoryRes.success ? (categoryRes.data ?? []) : [],

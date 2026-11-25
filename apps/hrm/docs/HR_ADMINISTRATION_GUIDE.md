@@ -1759,7 +1759,7 @@ apps/hrm/
 | **CS1b — Service** | Zod + close prior segment / open new from Active From; update current employment snapshot | **Done** |
 | **CS2 — Actions + live staff** | Staff picker; master Combobox options; persist; activity log | **Done** |
 | **CS3 — Guards** | Posted payroll hard block (`InfoAlertDialog`); cascade + roster/dept soft warns (`CustomAlertDialog`) | **Done** |
-| **CS4 — Employment sync** | Staff Employment tab: same snapshot + **basic**; dept/designation/grade Combobox masters; roster = Manage Roster code (INT-S3); Employment saves snapshot only (no history rows) | **Done** |
+| **CS4 — Employment sync** | Staff Employment tab: same snapshot + **basic**; dept/designation/grade Combobox masters; **Working Department filtered by Institution**; roster = Manage Roster code (INT-S3); Employment saves snapshot only (no history rows) | **Done** |
 
 ### CS3 guard rules
 
