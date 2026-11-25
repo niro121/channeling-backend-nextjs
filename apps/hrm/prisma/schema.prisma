@@ -659,14 +659,16 @@ model RosterAllocation {
   staff       Staff             @relation(fields: [staffId], references: [id], onDelete: Restrict)
   /// Shift Types delete guard: paired with assertShiftTypeDeletable (service UX).
   shiftType   ShiftType         @relation(fields: [shiftTypeId], references: [id], onDelete: Restrict)
-  holiday     HolidayCalendar?  @relation(fields: [holidayId], references: [id])
+  /// Holiday Calendar delete guard: paired with deleteHolidayCalendar (service UX).
+  holiday     HolidayCalendar?  @relation(fields: [holidayId], references: [id], onDelete: Restrict)
   /// Place delete guard: paired with assertDepartmentDeletable (service UX).
   dutyLocationDepartment Department? @relation(fields: [dutyLocationDepartmentId], references: [id], onDelete: Restrict)
   /// Place delete guard: paired with assertZoneDeletable (service UX).
   dutyZone    Zone?             @relation(fields: [dutyZoneId], references: [id], onDelete: Restrict)
   /// Place delete guard: paired with assertRoomDeletable (service UX).
   dutyRoom    Room?             @relation(fields: [dutyRoomId], references: [id], onDelete: Restrict)
-  staffShiftAssignment StaffShiftAssignment? @relation(fields: [staffShiftAssignmentId], references: [id])
+  /// Standing-assignment delete guard: paired with assertShiftAssignmentDeletable (service UX).
+  staffShiftAssignment StaffShiftAssignment? @relation(fields: [staffShiftAssignmentId], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

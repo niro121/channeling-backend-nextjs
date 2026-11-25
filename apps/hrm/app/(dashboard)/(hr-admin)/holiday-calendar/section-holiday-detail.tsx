@@ -49,11 +49,13 @@ const validationSchema = Yup.object({
 function HolidayDetailCalendar({
   selected,
   holidayDates,
-  onSelect
+  onSelect,
+  disabled = false
 }: {
   selected: Date | null;
   holidayDates: Date[];
   onSelect: (date: Date) => void;
+  disabled?: boolean;
 }) {
   const [displayMonth, setDisplayMonth] = useState(
     () => selected ?? new Date()
@@ -82,11 +84,13 @@ function HolidayDetailCalendar({
           month={displayMonth}
           onMonthChange={setDisplayMonth}
           onSelect={(date) => {
-            if (date) onSelect(date);
+            if (disabled || !date) return;
+            onSelect(date);
           }}
           captionLayout="dropdown"
           startMonth={startMonth}
           endMonth={endMonth}
+          disabled={disabled}
           modifiers={{ holiday: holidayDates }}
           modifiersClassNames={{
             holiday: 'bg-primary/10 font-semibold text-primary'
@@ -131,6 +135,8 @@ export default function SectionHolidayDetail() {
     () => records.find((r) => r.id === selectedId) ?? null,
     [records, selectedId]
   );
+  const dateLocked =
+    !isNew && Boolean(selectedRecord && selectedRecord.allocationCount > 0);
 
   const typeOptions = useMemo(() => holidayTypeOptions(), []);
 
@@ -355,8 +361,16 @@ export default function SectionHolidayDetail() {
                       }
                       onBlur={formik.handleBlur}
                       required
+                      disabled={dateLocked}
                       styleClasses={fieldStyleClasses}
                     />
+                    {dateLocked ? (
+                      <p className="text-xs text-muted-foreground">
+                        Date is locked — {selectedRecord?.allocationCount}{' '}
+                        public holiday shift(s) reference this holiday. Name and
+                        type can still be updated.
+                      </p>
+                    ) : null}
 
                     <SectionHolidayImpact />
 
@@ -395,6 +409,7 @@ export default function SectionHolidayDetail() {
                   <HolidayDetailCalendar
                     selected={formik.values.date}
                     holidayDates={holidayDates}
+                    disabled={dateLocked}
                     onSelect={(date) => {
                       void formik.setFieldValue('date', date);
                     }}

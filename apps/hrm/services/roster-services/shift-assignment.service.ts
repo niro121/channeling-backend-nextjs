@@ -240,6 +240,7 @@ function mapAssignmentRecord(
     shiftTypeName: record.shiftType?.name ?? '',
     manageRosterCode: record.manageRoster?.code ?? '',
     manageRosterName: record.manageRoster?.name ?? '',
+    dutyCount: record._count?.rosterAllocations ?? 0,
     createdAt: toIsoString(record.createdAt),
     updatedAt: toIsoString(record.updatedAt),
     createdBy: record.createdBy ?? null,
@@ -251,8 +252,13 @@ function mapAssignmentRecord(
 
 const assignmentInclude = {
   shiftType: { select: { name: true } },
-  manageRoster: { select: { id: true, code: true, name: true } }
+  manageRoster: { select: { id: true, code: true, name: true } },
+  _count: { select: { rosterAllocations: true } }
 } as const;
+
+function sameDateTime(a: Date, b: Date): boolean {
+  return a.getTime() === b.getTime();
+}
 
 async function resolveManageRoster(manageRosterId: string): Promise<
   | { ok: true; id: string; code: string }
@@ -982,10 +988,55 @@ export async function updateShiftAssignment(
 
     const data = parsed.data;
     const existing = await prisma.staffShiftAssignment.findUnique({
-      where: { id }
+      where: { id },
+      include: { _count: { select: { rosterAllocations: true } } }
     });
     if (!existing) {
       return { success: false, error: { message: 'Shift assignment not found' } };
+    }
+
+    const inUse = existing._count.rosterAllocations > 0;
+    if (inUse) {
+      const identityIssues: Record<string, string[]> = {};
+      if (data.staffId !== undefined && data.staffId !== existing.staffId) {
+        identityIssues.staffId = [
+          'Staff cannot change while roster duties reference this assignment.'
+        ];
+      }
+      if (
+        data.shiftTypeId !== undefined &&
+        data.shiftTypeId !== existing.shiftTypeId
+      ) {
+        identityIssues.shiftTypeId = [
+          'Shift type cannot change while roster duties reference this assignment.'
+        ];
+      }
+      if (
+        data.manageRosterId !== undefined &&
+        data.manageRosterId !== (existing.manageRosterId ?? '')
+      ) {
+        identityIssues.manageRosterId = [
+          'Roster group cannot change while roster duties reference this assignment.'
+        ];
+      }
+      if (
+        data.effectiveFrom !== undefined &&
+        !sameDateTime(data.effectiveFrom, existing.effectiveFrom)
+      ) {
+        identityIssues.effectiveFrom = [
+          'Effective From cannot change while roster duties reference this assignment.'
+        ];
+      }
+      if (Object.keys(identityIssues).length > 0) {
+        return {
+          success: false,
+          error: {
+            message:
+              'Identity fields are locked while roster duties reference this assignment. You can still update Effective To, weekly off, auto-assign, rotation, or status.',
+            issues: identityIssues
+          }
+        };
+      }
     }
 
     const staffId = data.staffId ?? existing.staffId;
@@ -1173,6 +1224,22 @@ export async function updateShiftAssignment(
   }
 }
 
+/**
+ * Product-facing delete guard. Paired with schema `onDelete: Restrict` on
+ * RosterAllocation → StaffShiftAssignment (Prisma Client emulation on Mongo).
+ */
+async function assertShiftAssignmentDeletable(
+  id: string
+): Promise<string | null> {
+  const allocationCount = await prisma.rosterAllocation.count({
+    where: { staffShiftAssignmentId: id }
+  });
+  if (allocationCount > 0) {
+    return `Cannot delete — ${allocationCount} roster duty(ies) were created from this assignment. Remove or reassign those duties first.`;
+  }
+  return null;
+}
+
 export async function deleteShiftAssignment(id: string): Promise<{
   success: boolean;
   data?: { id: string };
@@ -1180,6 +1247,19 @@ export async function deleteShiftAssignment(id: string): Promise<{
   error?: { message?: string };
 }> {
   try {
+    const existing = await prisma.staffShiftAssignment.findUnique({
+      where: { id },
+      select: { id: true }
+    });
+    if (!existing) {
+      return { success: false, error: { message: 'Shift assignment not found' } };
+    }
+
+    const blocked = await assertShiftAssignmentDeletable(id);
+    if (blocked) {
+      return { success: false, error: { message: blocked } };
+    }
+
     await prisma.staffShiftAssignment.delete({ where: { id } });
     return {
       success: true,
@@ -1209,6 +1289,18 @@ export async function deleteShiftAssignments(ids: string[]): Promise<{
       return {
         success: false,
         error: { message: 'No shift assignment IDs provided' }
+      };
+    }
+
+    const allocationCount = await prisma.rosterAllocation.count({
+      where: { staffShiftAssignmentId: { in: ids } }
+    });
+    if (allocationCount > 0) {
+      return {
+        success: false,
+        error: {
+          message: `Cannot delete — ${allocationCount} roster duty(ies) were created from the selected assignment(s). Remove or reassign those duties first.`
+        }
       };
     }
 

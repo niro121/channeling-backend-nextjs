@@ -178,7 +178,7 @@ model HolidayCalendar {
 | Holiday types                | Fixed enum v1: **Poya**, **Mercantile**, **Public** ? no free-text type                                                                |
 | Ownership                    | **HR Administration** owns CRUD; Roster modules **read only**                                                                          |
 | Delete                       | **Block** when `allocations` count > 0; show count in error message                                                                    |
-| Date change                  | Allowed when no duplicate; allocations keep `holidayId` FK ? duty date on allocation remains authoritative for the cell                |
+| Date change                  | **Blocked when in use** (any PH allocation references `holidayId`); otherwise allowed if no duplicate date. Allocations keep `holidayId` FK — duty date on the cell remains authoritative |
 | Default PH shift template    | **Not** stored on `HolidayCalendar` in v1 ? document in Impact panel; wire via Shift Types (`holidayEligible`) + Public Holiday Shifts |
 | Payroll / leave side effects | **None** in v1 CRUD ? Impact panel is informational until Leave and Payroll integrations land                                          |
 
@@ -233,16 +233,18 @@ Display labels live in `lib/helpers/holiday-type.helper.ts` (`HOLIDAY_TYPE_LABEL
 
 1. Same validation as create.
 2. If `date` changes, re-check `@@unique([date])` excluding current id.
-3. Set `updatedBy` from session.
-4. Do **not** cascade-update `RosterAllocation.date` ? allocation duty date is independent.
+3. **In use:** if any `RosterAllocation` references this holiday (`holidayId`), **block date changes**. Name and type remain editable.
+4. Set `updatedBy` from session.
+5. Do **not** cascade-update `RosterAllocation.date` — allocation duty date is independent.
 
 
 
 ### 5.3 Delete
 
 1. Count `RosterAllocation` rows where `holidayId = id`.
-2. If count > 0 ? return structured error: *"Cannot delete ? N public holiday shift(s) reference this date."*
+2. If count > 0 → return structured error: *"Cannot delete — N public holiday shift(s) reference this date."*
 3. Otherwise hard-delete the row.
+4. Schema belt-and-suspenders: `RosterAllocation.holiday` → `onDelete: Restrict` (Prisma Client emulation on Mongo), paired with the service guard above.
 
 
 
@@ -456,8 +458,8 @@ Ship **H0?H6** as v1. Defer bulk import and leave/payroll automation.
 
 - [ ] Create holiday for each type; code auto-generates `HOL-n`
 - [ ] Duplicate date rejected with clear message
-- [ ] Edit name/type/date; audit `updatedBy` refreshes
-- [ ] Delete blocked when Public Holiday Shift references `holidayId`
+- [ ] Edit name/type when in use; date locked when PH shifts reference `holidayId`
+- [ ] Delete blocked when Public Holiday Shift references `holidayId` (service + schema `onDelete: Restrict`)
 - [ ] Delete succeeds when no allocations
 - [ ] Year filter and search narrow the list correctly
 - [ ] User without `holiday-calendar` permission cannot access route or mutate

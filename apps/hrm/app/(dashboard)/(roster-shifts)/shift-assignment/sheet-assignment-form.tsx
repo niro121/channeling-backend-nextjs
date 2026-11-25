@@ -230,6 +230,8 @@ export default function SheetAssignmentForm({
   const copy = sheetCopy(mode);
   const isBulk = mode === 'bulk';
   const showStaff = mode !== 'bulk';
+  const identityLocked =
+    mode === 'edit' && Boolean(record && (record.dutyCount ?? 0) > 0);
 
   useEffect(() => {
     if (!open) return;
@@ -502,6 +504,7 @@ export default function SheetAssignmentForm({
                     required
                     options={rosterOptions}
                     styleClasses={fieldStyleClasses}
+                    disabled={identityLocked}
                   />
 
                   <RosterContextCard
@@ -512,6 +515,15 @@ export default function SheetAssignmentForm({
                     bulkSelectedCount={selectedCount}
                     isBulk={isBulk}
                   />
+
+                  {identityLocked ? (
+                    <p className="text-xs text-muted-foreground">
+                      Staff, shift type, roster group, and Effective From are
+                      locked — {record?.dutyCount ?? 0} roster duty(ies)
+                      reference this assignment. You can still update Effective
+                      To, weekly off, auto-assign, rotation, or status.
+                    </p>
+                  ) : null}
 
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     {showStaff ? (
@@ -527,7 +539,9 @@ export default function SheetAssignmentForm({
                           options={staffOptions}
                           styleClasses={fieldStyleClasses}
                           disabled={
-                            !formik.values.manageRosterId || scopeLoading
+                            identityLocked ||
+                            !formik.values.manageRosterId ||
+                            scopeLoading
                           }
                         />
                       </div>
@@ -543,6 +557,7 @@ export default function SheetAssignmentForm({
                       required
                       options={shiftTypeOptions}
                       styleClasses={fieldStyleClasses}
+                      disabled={identityLocked}
                     />
                     <CustomSelectField
                       id="rotationPatternId"
@@ -568,6 +583,7 @@ export default function SheetAssignmentForm({
                       }
                       onBlur={formik.handleBlur}
                       required
+                      disabled={identityLocked}
                       styleClasses={fieldStyleClasses}
                     />
                     <CustomDatePickerField

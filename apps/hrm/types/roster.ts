@@ -226,6 +226,8 @@ export type ShiftAssignmentRecord = RosterAuditFields & {
   shiftTypeName?: string;
   manageRosterCode?: string;
   manageRosterName?: string;
+  /** Roster duties created from this standing assignment (`staffShiftAssignmentId`). */
+  dutyCount?: number;
 };
 
 export type ShiftAssignmentPayload = {

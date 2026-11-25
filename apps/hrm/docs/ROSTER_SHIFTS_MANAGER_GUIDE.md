@@ -519,7 +519,8 @@ Fields: Roster Group* (Manage Rosters FK — context card: name, code, departmen
 | Day limit | Context card shows `shiftsPerPersonPerDay`; **do not** hard-block standing-rule create — allocate / fill-copy / publish enforced (**INT-R4**) |
 | Leave Application | **Do not** hard-block standing Shift Assignment for leave. Calendar allocate / fill / publish: soft warn + Continue if approved or pending leave overlaps that date (**INT-L2**). **Continue ≠ cancel leave** — if staff worked and leave should not count, HR **Cancels** the Leave Application (restores entitlement). Roster does not auto-reverse leave |
 | Weekly off | Standing `weeklyOffDay` is informational on assignment create. Calendar allocate / fill / publish / Duty Swap / Replace: soft warn + Continue when the duty’s Asia/Colombo weekday matches any covering active/pending assignment’s weekly off (same `acknowledgedWarnings` as INT-L2) |
-| Delete | Removes standing rule only; does **not** cascade-delete calendar cells |
+| Delete | Blocked when roster duties still reference the assignment (`staffShiftAssignmentId`). Does **not** cascade-delete calendar cells — clear / reassign duties first |
+| Edit while in use | **Identity locked:** staff, shift type, roster group, Effective From. **Still editable:** Effective To, weekly off, auto-assign, rotation, status |
 | Shift Types | Templates only; delete blocked when assignments / allocations / amendments reference the type |
 
 ### 2C.2b Enforcement status
@@ -1843,7 +1844,7 @@ Operational Load / allocate draft / publish / fill / copy / View / Auto Assign (
 
 | Status | Notes |
 |--------|--------|
-| **Complete** | Roster-first, `manageRosterId`, INT-H2/H5–H8, bulk assign. Staff delete guards (**INT-H9**) live in Staff service |
+| **Complete** | Roster-first, `manageRosterId`, INT-H2/H5–H8, bulk assign. Staff delete guards (**INT-H9**) live in Staff service. Assignment delete blocked when roster duties reference it (`assertShiftAssignmentDeletable` + schema `onDelete: Restrict`). In-use edit locks identity fields (staff / shift type / roster group / Effective From) |
 
 **Related features to add**
 
