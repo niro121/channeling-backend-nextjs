@@ -37,7 +37,7 @@ Pages must not call Prisma. No business rules in components. Remaining work is m
 - Night Shifts Overnight / Public Holiday: sibling routes, not tabs on this page
 - Overnight Shifts: **`CommonDataTable`**; header Add + Recalculate Splits (live); table-only Print/PDF/Excel
 - Overnight Shifts: Auto Split at midnight; attendance allocation Start/End date; Status includes Amended
-- Public Holiday Shifts: **`CommonDataTable`**; header Add + Bulk Assign Holiday Duty (≥1 selected); table-only Print/PDF/Excel
+- Public Holiday Shifts: **`CommonDataTable`**; header Add + Bulk Assign Holiday Duty (≥1 selected); toolbar **Bulk Delete** (delete permission; published/amended skipped → Amendments); table-only Print/PDF/Excel
 - Public Holiday Shifts: Holiday → Type + Duty Date; Shift → Worked Hours; Staff Combobox; duty place = working-dept switch + Duty Department / optional Location → Zone / Unit–Room cascade (Duty-parity, own FKs; Location UI-only)
 - Public Holiday Shifts: conflict strip (same shift type / day limit hard-block; other duties info); leave soft-warn Continue via `acknowledgedWarnings`
 - Public Holiday Shifts: Pay Rate badges 1.50x / 2.00x / 2.50x; Lieu Leave Yes/No; Send to Payroll on form only; filter Status uses Selector
@@ -893,6 +893,7 @@ Key files under `app/(dashboard)/(roster-shifts)/public-holiday-shifts/`:
 
 - Print / PDF / Excel on the **table toolbar only**.
 - **Bulk Assign Holiday Duty** requires **≥1** selected row (else toast), same as Shift Assignment.
+- **Bulk Delete** (toolbar, delete permission): dedicated `bulkDeletePublicHolidayShiftsAction`; draft/pending/approved removable; published/amended counted as locked with Amendments message (partial deletes still revalidate).
 - Green banner: holidays sourced from the Holiday Date master under HR Administration (`/holiday-calendar`).
 - Roster **group** filter: loads from Manage Rosters **codes** (INT-R3 / R7) with legacy orphan dual-read. Department / unit / designation / grade remain on the broader HR Admin integration backlog (`HR_ADMINISTRATION_GUIDE.md` §32).
 

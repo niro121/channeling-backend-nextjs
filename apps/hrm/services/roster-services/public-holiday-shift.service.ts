@@ -1561,6 +1561,97 @@ export async function deletePublicHolidayShift(
   }
 }
 
+export async function deletePublicHolidayShifts(
+  ids: string[],
+  user?: AuditUser
+): Promise<{
+  success: boolean;
+  data?: { deleted: number; locked: number; failed: number };
+  message?: string;
+  error?: { message?: string };
+}> {
+  try {
+    if (!ids?.length) {
+      return {
+        success: false,
+        error: { message: 'No holiday shift IDs provided' }
+      };
+    }
+
+    let deleted = 0;
+    let locked = 0;
+    let failed = 0;
+
+    for (const id of ids) {
+      const result = await deletePublicHolidayShift(id, user);
+      if (result.success) {
+        deleted += 1;
+        continue;
+      }
+      const message = result.error?.message ?? '';
+      if (message === PUBLISHED_LOCK_MESSAGE || /published/i.test(message)) {
+        locked += 1;
+      } else {
+        failed += 1;
+      }
+    }
+
+    if (deleted === 0) {
+      if (locked > 0 && failed === 0) {
+        return {
+          success: false,
+          data: { deleted, locked, failed },
+          error: {
+            message:
+              'Selected holiday shifts are published or amended. Use Roster Amendments before removing them.'
+          }
+        };
+      }
+      return {
+        success: false,
+        data: { deleted, locked, failed },
+        error: {
+          message:
+            locked > 0
+              ? `${locked} published/amended (use Roster Amendments); ${failed} could not be deleted.`
+              : 'No holiday shifts could be deleted.'
+        }
+      };
+    }
+
+    if (locked > 0 || failed > 0) {
+      const parts = [`${deleted} deleted`];
+      if (locked > 0) {
+        parts.push(
+          `${locked} published/amended (use Roster Amendments)`
+        );
+      }
+      if (failed > 0) {
+        parts.push(`${failed} failed`);
+      }
+      return {
+        success: false,
+        data: { deleted, locked, failed },
+        error: { message: parts.join('. ') + '.' }
+      };
+    }
+
+    return {
+      success: true,
+      data: { deleted, locked, failed },
+      message: `${deleted} holiday shift${deleted === 1 ? '' : 's'} deleted successfully`
+    };
+  } catch (error: any) {
+    console.error('deletePublicHolidayShifts error:', error);
+    return {
+      success: false,
+      error: {
+        message: error.message || 'Failed to delete holiday shifts'
+      }
+    };
+  }
+}
+
 /* ────────────────────── HISTORY ────────────────────── */
 
 const HISTORY_TITLES: Record<string, string> = {
