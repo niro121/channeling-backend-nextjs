@@ -25,7 +25,11 @@ export function shiftTypeFormValuesToPayload(
     ),
     isOvernight: Boolean(values.isOvernight),
     isNightShift: Boolean(values.isNightShift),
-    holidayEligible: Boolean(values.holidayEligible),
+    holidayMode: values.holidayMode === 'works_through' ? 'works_through' : 'observes',
+    holidayEligible:
+      values.holidayMode === 'works_through'
+        ? false
+        : Boolean(values.holidayEligible),
     status: values.isActive ? 'active' : 'inactive'
   };
 }
@@ -48,6 +52,7 @@ export function shiftTypeRecordToFormValues(
     isOvernight: Boolean(record.isOvernight),
     isNightShift: Boolean(record.isNightShift),
     holidayEligible: Boolean(record.holidayEligible),
+    holidayMode: record.holidayMode === 'works_through' ? 'works_through' : 'observes',
     isActive: record.status !== 'inactive'
   };
 }

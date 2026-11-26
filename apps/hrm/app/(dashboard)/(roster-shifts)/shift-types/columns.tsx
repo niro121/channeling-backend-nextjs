@@ -99,6 +99,17 @@ export const shiftTypeColumns: ColumnDef<ShiftTypeRecord>[] = [
     cell: ({ row }) => <YesNoBadge value={row.original.holidayEligible} />
   },
   {
+    accessorKey: 'holidayMode',
+    header: () => <span className="whitespace-nowrap">Holiday Handling</span>,
+    cell: ({ row }) => (
+      <span className="whitespace-nowrap text-sm">
+        {row.original.holidayMode === 'works_through'
+          ? 'Works through'
+          : 'Observes'}
+      </span>
+    )
+  },
+  {
     accessorKey: 'status',
     header: 'Status',
     cell: ({ row }) => {

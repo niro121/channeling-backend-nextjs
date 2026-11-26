@@ -39,6 +39,7 @@ export type GenerateAutoAssignDraftResult = {
     skippedOccupied: number;
     skippedIneligible: number;
     skippedHardFail: number;
+    skippedHoliday: number;
     candidates: number;
   };
   message?: string;
@@ -174,7 +175,8 @@ export async function generateAutoAssignDraftCells(
             id: true,
             status: true,
             startTime: true,
-            endTime: true
+            endTime: true,
+            holidayMode: true
           }
         },
         staff: {
@@ -234,6 +236,7 @@ export async function generateAutoAssignDraftCells(
 
     const candidates: Candidate[] = [];
     let skippedOccupied = 0;
+    let skippedHoliday = 0;
 
     for (const row of eligible) {
       const assignFrom = civilUtc(row.effectiveFrom);
@@ -253,7 +256,15 @@ export async function generateAutoAssignDraftCells(
         if (assignTo && day > assignTo) continue;
 
         const dayIso = format(day, 'yyyy-MM-dd');
-        if (holidayKeys.has(dayIso)) continue;
+        // Observes shifts skip gazetted holidays (Public Holiday Shifts owns them).
+        // Works-through shifts keep rostering on holidays like any other day.
+        if (
+          holidayKeys.has(dayIso) &&
+          row.shiftType.holidayMode !== 'works_through'
+        ) {
+          skippedHoliday++;
+          continue;
+        }
 
         const dayKey = `${row.staffId}|${dayIso}`;
         if (occupied.has(dayKey)) {
@@ -285,6 +296,7 @@ export async function generateAutoAssignDraftCells(
           skippedOccupied,
           skippedIneligible,
           skippedHardFail: 0,
+          skippedHoliday,
           candidates: 0
         },
         message:
@@ -379,6 +391,7 @@ export async function generateAutoAssignDraftCells(
         skippedOccupied,
         skippedIneligible,
         skippedHardFail,
+        skippedHoliday,
         candidates: candidates.length
       },
       message:

@@ -102,6 +102,15 @@ export type RosterAuditFields = {
 Shift Type
 --------------------------------- */
 
+/**
+ * Holiday handling per shift type (mandatory on the form).
+ * - observes: holidays are off; Auto Assign skips them; manual duties on a holiday
+ *   must go through Public Holiday Shifts (only when Public Holiday Eligible is on).
+ * - works_through: treated like any normal day (hospital/nursing); no PH eligibility.
+ */
+export const HOLIDAY_MODES = ['observes', 'works_through'] as const;
+export type HolidayMode = (typeof HOLIDAY_MODES)[number];
+
 export type ShiftTypeRecord = RosterAuditFields & {
   id: string;
   code: string;
@@ -117,6 +126,7 @@ export type ShiftTypeRecord = RosterAuditFields & {
   isNightShift: boolean;
   isOvernight: boolean;
   holidayEligible: boolean;
+  holidayMode: HolidayMode | string;
   status: ShiftTypeStatus | string;
 };
 
@@ -133,6 +143,7 @@ export type ShiftTypePayload = {
   isNightShift?: boolean;
   isOvernight?: boolean;
   holidayEligible?: boolean;
+  holidayMode?: HolidayMode | string;
   status?: ShiftTypeStatus | string;
 };
 
@@ -146,6 +157,7 @@ export type GetShiftTypesParams = {
   nightShift?: string;
   overnight?: string;
   holidayEligible?: string;
+  holidayMode?: string;
 };
 
 export type ShiftTypeFormValues = {
@@ -161,6 +173,7 @@ export type ShiftTypeFormValues = {
   isOvernight: boolean;
   isNightShift: boolean;
   holidayEligible: boolean;
+  holidayMode: HolidayMode;
   isActive: boolean;
 };
 
@@ -504,6 +517,11 @@ export type RosterStaffRow = {
    * (empty-cell amber hint when no allocation yet).
    */
   approvedLeaveByDay?: Record<string, boolean>;
+  /**
+   * Day ISO → true when the day sits inside a published period for this staff
+   * (Allocate hidden; use Roster Amendments → Extra Duty).
+   */
+  publishedLockByDay?: Record<string, boolean>;
   totalHours: number;
   otHours: number;
   status: 'published' | 'draft' | 'amended' | 'none';
@@ -598,6 +616,8 @@ export type LoadRosterResult = {
   weekRangeShort: string;
   dayIsos: string[];
   periodAudit: ShiftRosterPeriodAudit | null;
+  /** Day ISO → Holiday Calendar name (grid header hint). */
+  holidayByDay?: Record<string, string>;
 };
 
 export const ROSTER_ALLOCATION_SOURCES = ['standing', 'adhoc'] as const;

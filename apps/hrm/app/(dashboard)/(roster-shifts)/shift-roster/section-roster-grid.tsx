@@ -6,6 +6,7 @@ import { format, parseISO } from 'date-fns';
 import {
   FileSpreadsheet,
   FileText,
+  Lock,
   Plus,
   Printer
 } from 'lucide-react';
@@ -82,6 +83,7 @@ type SectionRosterGridProps = {
   conflicts: number;
   shiftTypes: ShiftTypeChip[];
   periodAudit: ShiftRosterPeriodAudit | null;
+  holidayByDay?: Record<string, string>;
   periodFromDate: string;
   periodToDate: string;
   rosterValue: string;
@@ -208,6 +210,7 @@ export default function SectionRosterGrid({
   conflicts,
   shiftTypes,
   periodAudit,
+  holidayByDay = {},
   periodFromDate,
   periodToDate,
   rosterValue,
@@ -574,6 +577,16 @@ export default function SectionRosterGrid({
     const drag = parseDragPayload(event);
     if (!drag) return;
 
+    if (periodPublished || target.publishedLockByDay?.[targetDateIso]) {
+      toast({
+        variant: 'destructive',
+        title: 'Published period',
+        description:
+          'This day is published. Use Roster Amendments → Extra Duty to add a duty.'
+      });
+      return;
+    }
+
     if (
       drag.sourceStaffId === target.staffId &&
       drag.sourceDateIso === targetDateIso
@@ -803,6 +816,14 @@ export default function SectionRosterGrid({
                         key={dayIso}
                         className={cn('min-w-36', CELL_SEP)}
                       >
+                        {holidayByDay[dayIso] ? (
+                          <span
+                            className="mb-0.5 block w-fit rounded px-1 text-[10px] font-medium text-rose-700 bg-rose-50"
+                            title={`Gazetted holiday: ${holidayByDay[dayIso]}. Normal duties follow each shift's Holiday Handling.`}
+                          >
+                            Holiday · {holidayByDay[dayIso]}
+                          </span>
+                        ) : null}
                         <RosterColumnHeader
                           label={dayHeader(dayIso)}
                           sortKey={`day:${dayIso}`}
@@ -887,6 +908,9 @@ export default function SectionRosterGrid({
                           const isDropTarget = dragOverKey === cellKey;
                           const dayHasApprovedLeave =
                             row.approvedLeaveByDay?.[dayIso] === true;
+                          const dayPublishedLocked =
+                            periodPublished ||
+                            row.publishedLockByDay?.[dayIso] === true;
                           if (!dayShifts.length) {
                             return (
                               <TableCell
@@ -909,7 +933,7 @@ export default function SectionRosterGrid({
                                   void handleCellDrop(e, row, dayIso)
                                 }
                               >
-                                {canEdit && !periodPublished ? (
+                                {canEdit && !dayPublishedLocked ? (
                                   <button
                                     type="button"
                                     className={
@@ -936,6 +960,14 @@ export default function SectionRosterGrid({
                                 ) : dayHasApprovedLeave ? (
                                   <span className="rounded-md border border-dashed border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-medium text-amber-950">
                                     Approved leave
+                                  </span>
+                                ) : dayPublishedLocked ? (
+                                  <span
+                                    className="inline-flex items-center gap-1 rounded-md border border-dashed border-muted-foreground/30 px-2 py-1 text-[10px] font-medium text-muted-foreground"
+                                    title="Published period — use Roster Amendments → Extra Duty to add a duty."
+                                  >
+                                    <Lock className="h-3 w-3" />
+                                    Published
                                   </span>
                                 ) : (
                                   '—'
@@ -1028,7 +1060,7 @@ export default function SectionRosterGrid({
                                     />
                                   );
                                 })}
-                                {canEdit && !periodPublished ? (
+                                {canEdit && !dayPublishedLocked ? (
                                   <button
                                     type="button"
                                     className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-primary/80 hover:bg-primary/5 hover:text-primary"

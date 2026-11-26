@@ -13,6 +13,10 @@ import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import type { AuditUser } from '@/lib/audit-user';
 import { toAuditUser } from '@/lib/audit-user';
+import {
+  assertShiftAllowedOnHoliday,
+  getCalendarHolidayOnDate
+} from '@/services/roster-services/holiday-duty-rule';
 import { resolveAuthUsers } from '@/lib/helpers/resolve-auth-users.helper';
 import { buildManageRosterFilterOptions } from '@/lib/helpers/roster/manage-roster-filter-options.helper';
 import {
@@ -179,6 +183,124 @@ async function loadPeriodAudit(input: {
         ? `Published ${format(period.publishedAt, 'dd MMM yyyy')}`
         : null
   };
+}
+
+/**
+ * Published-period lock for one staff + civil day.
+ * 1) Exact dept/unit/roster period covering the date (legacy rule), or
+ * 2) the staff already belongs to a published period covering the date
+ *    (any allocation linked to that period).
+ * Roster Amendments are the only way to change a locked day.
+ */
+async function findPublishedLockPeriodId(input: {
+  staffId: string;
+  date: Date;
+  department: string;
+  unit: string;
+  roster: string;
+}): Promise<string | null> {
+  const exact = await prisma.shiftRoster.findFirst({
+    where: {
+      department: input.department,
+      unit: input.unit,
+      roster: input.roster,
+      status: 'published',
+      fromDate: { lte: input.date },
+      toDate: { gte: input.date }
+    },
+    select: { id: true }
+  });
+  if (exact) return exact.id;
+
+  const covering = await prisma.shiftRoster.findMany({
+    where: {
+      status: 'published',
+      fromDate: { lte: input.date },
+      toDate: { gte: input.date }
+    },
+    select: { id: true }
+  });
+  if (covering.length === 0) return null;
+
+  const linked = await prisma.rosterAllocation.findFirst({
+    where: {
+      staffId: input.staffId,
+      shiftRosterId: { in: covering.map((p) => p.id) }
+    },
+    select: { shiftRosterId: true }
+  });
+  return linked?.shiftRosterId ?? null;
+}
+
+/** Day ISO → true when the staff row is inside a published period (grid hint). */
+async function loadPublishedLockDaysByStaff(input: {
+  rows: Array<{
+    staffId: string;
+    department: string;
+    unit: string;
+    roster: string;
+  }>;
+  dayIsos: string[];
+  fromDate: Date;
+  toDate: Date;
+}): Promise<Map<string, Record<string, boolean>>> {
+  const result = new Map<string, Record<string, boolean>>();
+  if (input.rows.length === 0) return result;
+
+  const periods = await prisma.shiftRoster.findMany({
+    where: {
+      status: 'published',
+      fromDate: { lte: input.toDate },
+      toDate: { gte: input.fromDate }
+    },
+    select: {
+      id: true,
+      department: true,
+      unit: true,
+      roster: true,
+      fromDate: true,
+      toDate: true
+    }
+  });
+  if (periods.length === 0) return result;
+
+  const linkedAllocations = await prisma.rosterAllocation.findMany({
+    where: {
+      staffId: { in: input.rows.map((r) => r.staffId) },
+      shiftRosterId: { in: periods.map((p) => p.id) }
+    },
+    select: { staffId: true, shiftRosterId: true }
+  });
+  const linkedByStaff = new Map<string, Set<string>>();
+  for (const row of linkedAllocations) {
+    const set = linkedByStaff.get(row.staffId) ?? new Set<string>();
+    set.add(row.shiftRosterId);
+    linkedByStaff.set(row.staffId, set);
+  }
+
+  const norm = (v: string) => v.trim().toLowerCase();
+
+  for (const row of input.rows) {
+    const linked = linkedByStaff.get(row.staffId);
+    const matching = periods.filter((p) => {
+      if (linked?.has(p.id)) return true;
+      return (
+        norm(p.department) === norm(row.department) &&
+        norm(p.unit) === norm(row.unit) &&
+        norm(p.roster) === norm(row.roster)
+      );
+    });
+    if (matching.length === 0) continue;
+    const byDay: Record<string, boolean> = {};
+    for (const dayIso of input.dayIsos) {
+      const day = startOfDay(dayIso);
+      byDay[dayIso] = matching.some(
+        (p) => p.fromDate <= day && p.toDate >= day
+      );
+    }
+    result.set(row.staffId, byDay);
+  }
+  return result;
 }
 
 const saveDraftSchema = z.object({
@@ -781,9 +903,13 @@ export async function loadRoster(
             }
           }
 
-          if (alloc.status === 'published') rowStatus = 'published';
-          else if (alloc.status === 'amended' && rowStatus !== 'published')
-            rowStatus = 'amended';
+          // Amended wins over published so a mixed week still signals Amendments.
+          if (alloc.status === 'amended') rowStatus = 'amended';
+          else if (
+            alloc.status === 'published' &&
+            rowStatus !== 'amended'
+          )
+            rowStatus = 'published';
           else if (
             alloc.status === 'draft' &&
             rowStatus !== 'published' &&
@@ -816,6 +942,35 @@ export async function loadRoster(
         status: rowStatus
       };
     });
+
+    // Option A — published periods are fully locked; grid hides Allocate there.
+    const lockDaysByStaff = await loadPublishedLockDaysByStaff({
+      rows: rows.map((row, index) => {
+        const staff = pagedStaff[index];
+        const employment = (staff.employmentDetails as {
+          employment?: { roster?: string | null };
+        } | null)?.employment;
+        const snap = orgSnapshotByStaff.get(staff.id);
+        const rosterRaw = (
+          employment?.roster ??
+          snap?.roster ??
+          ''
+        ).trim();
+        return {
+          staffId: row.staffId,
+          department: row.department,
+          unit: row.unit,
+          roster: rosterRaw.includes('_') ? rosterRaw : rosterRaw.toUpperCase()
+        };
+      }),
+      dayIsos: weekMeta.dayIsos,
+      fromDate: fromUtc,
+      toDate: toUtc
+    });
+    for (const row of rows) {
+      const byDay = lockDaysByStaff.get(row.staffId);
+      if (byDay) row.publishedLockByDay = byDay;
+    }
 
     // 5. Build filter options — Dept/Unit(Room)/Designation/Grade from masters
     //    (+ legacy orphan dual-read); Rosters from Manage Rosters codes.
@@ -858,6 +1013,16 @@ export async function loadRoster(
     };
 
     const shiftTypeChips: ShiftTypeChip[] = [...shiftTypeMap.values()];
+    // Gazetted holidays in range — grid header hint (duty rule uses the same calendar).
+    const holidayRows = await prisma.holidayCalendar.findMany({
+      where: { date: { gte: fromUtc, lte: toUtc } },
+      select: { date: true, name: true }
+    });
+    const holidayByDay: Record<string, string> = {};
+    for (const row of holidayRows) {
+      holidayByDay[row.date.toISOString().slice(0, 10)] = row.name;
+    }
+
     const periodAudit = await loadPeriodAudit({
       department: params.department?.trim() ?? '',
       unit: params.unit?.trim() ?? '',
@@ -875,6 +1040,7 @@ export async function loadRoster(
         filterOptions,
         shiftTypes: shiftTypeChips,
         periodAudit,
+        holidayByDay,
         ...weekMeta
       },
       message: 'Roster loaded'
@@ -890,9 +1056,16 @@ export async function loadRoster(
   }
 }
 
+/**
+ * Internal-only options. Never forwarded from client actions — callers on the
+ * server (Public Holiday Shifts) pass `holidayDuty: true` to skip the holiday rule.
+ */
+export type SaveRosterAllocationDraftOptions = { holidayDuty?: boolean };
+
 export async function saveRosterAllocationDraft(
   payload: SaveRosterAllocationDraftPayload,
-  user?: AuditUser
+  user?: AuditUser,
+  options?: SaveRosterAllocationDraftOptions
 ): Promise<{
   success: boolean;
   data?: { id: string; shiftRosterId: string };
@@ -1006,7 +1179,9 @@ export async function saveRosterAllocationDraft(
           durationHours: true,
           status: true,
           startTime: true,
-          endTime: true
+          endTime: true,
+          holidayMode: true,
+          holidayEligible: true
         }
       }),
       staffShiftAssignmentId
@@ -1241,23 +1416,36 @@ export async function saveRosterAllocationDraft(
       }
     }
 
-    const publishedPeriod = await prisma.shiftRoster.findFirst({
-      where: {
-        department,
-        unit,
-        roster: rosterValue,
-        status: 'published',
-        fromDate: { lte: rosterDate },
-        toDate: { gte: rosterDate }
-      },
-      select: { id: true }
+    // Holiday handling — observes shift types cannot be normal duties on a gazetted holiday.
+    const calendarHoliday = await getCalendarHolidayOnDate(rosterDate);
+    const holidayRule = assertShiftAllowedOnHoliday({
+      shiftType,
+      holiday: calendarHoliday,
+      holidayDuty: options?.holidayDuty === true
+    });
+    if (!holidayRule.ok) {
+      return {
+        success: false,
+        error: {
+          message: holidayRule.message,
+          issues: { shiftTypeId: ['Holiday rule: pick a shift for this day or use Public Holiday Shifts'] }
+        }
+      };
+    }
+
+    const publishedPeriodId = await findPublishedLockPeriodId({
+      staffId: data.staffId,
+      date: rosterDate,
+      department,
+      unit,
+      roster: rosterValue
     });
 
     if (
-      publishedPeriod &&
+      publishedPeriodId &&
       (!existingAllocation ||
         existingAllocation.status === 'published' ||
-        existingAllocation.shiftRosterId === publishedPeriod.id)
+        existingAllocation.shiftRosterId === publishedPeriodId)
     ) {
       return {
         success: false,
@@ -1579,6 +1767,7 @@ export async function fillNewRosterDraft(
     skippedOccupied: number;
     skippedIneligible: number;
     skippedHardFail: number;
+    skippedHoliday?: number;
   };
   message?: string;
   error?: {

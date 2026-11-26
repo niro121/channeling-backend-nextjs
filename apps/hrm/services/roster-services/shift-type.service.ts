@@ -11,6 +11,8 @@ import {
   normalizeShiftTime
 } from '@/lib/helpers/roster/shift-duration.helper';
 import {
+  HOLIDAY_MODES,
+  type HolidayMode,
   SHIFT_TYPE_CODE_PREFIX,
   SHIFT_TYPE_STATUSES,
   type GetShiftTypesParams,
@@ -61,8 +63,23 @@ const shiftTypePayloadSchema = z.object({
   isNightShift: z.boolean().optional().default(false),
   isOvernight: z.boolean().optional().default(false),
   holidayEligible: z.boolean().optional().default(false),
+  holidayMode: z.enum(HOLIDAY_MODES).optional().default('observes'),
   status: z.enum(SHIFT_TYPE_STATUSES).optional().default('active')
 });
+
+/** works_through never uses Public Holiday Shifts — eligibility is forced off. */
+function resolveHolidayFlags(input: {
+  holidayMode: HolidayMode | string;
+  holidayEligible: boolean;
+}): { holidayMode: HolidayMode; holidayEligible: boolean } {
+  const holidayMode: HolidayMode =
+    input.holidayMode === 'works_through' ? 'works_through' : 'observes';
+  return {
+    holidayMode,
+    holidayEligible:
+      holidayMode === 'works_through' ? false : Boolean(input.holidayEligible)
+  };
+}
 
 const shiftTypeUpdatePayloadSchema = shiftTypePayloadSchema.partial().extend({
   id: z.string().min(1, 'Shift type ID is required'),
@@ -102,6 +119,7 @@ function mapShiftTypeRecord(record: any): ShiftTypeRecord {
     isNightShift: Boolean(record.isNightShift),
     isOvernight: Boolean(record.isOvernight),
     holidayEligible: Boolean(record.holidayEligible),
+    holidayMode: record.holidayMode === 'works_through' ? 'works_through' : 'observes',
     status: (record.status as ShiftTypeStatus) ?? 'active',
     createdAt: toIsoString(record.createdAt),
     updatedAt: toIsoString(record.updatedAt),
@@ -149,6 +167,13 @@ function buildShiftTypeWhere(
 
   const holidayEligible = parseYesNoFilter(params.holidayEligible);
   if (holidayEligible !== undefined) where.holidayEligible = holidayEligible;
+
+  if (
+    params.holidayMode &&
+    (HOLIDAY_MODES as readonly string[]).includes(params.holidayMode)
+  ) {
+    where.holidayMode = params.holidayMode;
+  }
 
   if (and.length) {
     where.AND = and;
@@ -400,6 +425,7 @@ export async function createShiftType(
     }
 
     const data = parsed.data;
+    const holidayFlags = resolveHolidayFlags(data);
     const auditUser = toAuditUser(user);
     const generated = await generateRecordCode(SHIFT_TYPE_CODE_PREFIX);
     if (!generated.success) {
@@ -425,7 +451,8 @@ export async function createShiftType(
         earlyExitThresholdMinutes: data.earlyExitThresholdMinutes,
         isNightShift: data.isNightShift,
         isOvernight: data.isOvernight,
-        holidayEligible: data.holidayEligible,
+        holidayEligible: holidayFlags.holidayEligible,
+        holidayMode: holidayFlags.holidayMode,
         status: data.status,
         ...(auditUser?.id && {
           createdBy: auditUser.id,
@@ -491,6 +518,10 @@ export async function updateShiftType(
     const endTime = data.endTime ?? existing.endTime;
     const breakMinutes = data.breakMinutes ?? existing.breakMinutes;
     const isOvernight = data.isOvernight ?? existing.isOvernight;
+    const holidayFlags = resolveHolidayFlags({
+      holidayMode: data.holidayMode ?? existing.holidayMode,
+      holidayEligible: data.holidayEligible ?? existing.holidayEligible
+    });
 
     const shiftType = await prisma.shiftType.update({
       where: { id },
@@ -523,9 +554,8 @@ export async function updateShiftType(
         ...(data.isOvernight !== undefined && {
           isOvernight: data.isOvernight
         }),
-        ...(data.holidayEligible !== undefined && {
-          holidayEligible: data.holidayEligible
-        }),
+        holidayEligible: holidayFlags.holidayEligible,
+        holidayMode: holidayFlags.holidayMode,
         ...(data.status !== undefined && { status: data.status }),
         ...(auditUser?.id && { updatedBy: auditUser.id })
       }

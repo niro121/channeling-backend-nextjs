@@ -105,6 +105,7 @@ export default async function ShiftTypesPage({ searchParams }: SearchParams) {
         nightShift: row.isNightShift ? 'Yes' : 'No',
         overnight: row.isOvernight ? 'Yes' : 'No',
         holidayEligible: row.holidayEligible ? 'Yes' : 'No',
+        holidayMode: row.holidayMode === 'works_through' ? 'Works through' : 'Observes',
         status: row.status,
         updatedBy: row.updatedUser?.name ?? '',
         updatedAt: row.updatedAt,

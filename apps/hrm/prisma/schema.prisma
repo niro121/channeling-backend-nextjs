@@ -510,6 +510,8 @@ model ShiftType {
   isNightShift               Boolean @default(false)
   isOvernight                Boolean @default(false)
   holidayEligible            Boolean @default(false)
+  /// Holiday handling: observes (default) | works_through. works_through forces holidayEligible off.
+  holidayMode                String  @default("observes")
   status                     String  @default("active") // active | inactive
 
   assignments          StaffShiftAssignment[]

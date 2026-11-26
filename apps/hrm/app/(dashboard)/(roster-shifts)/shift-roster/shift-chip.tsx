@@ -42,6 +42,7 @@ export function ShiftChip({
   onDragEnd
 }: ShiftChipProps) {
   const isPublicHoliday = Boolean(shift.holidayId);
+  const isAmended = shift.status === 'amended';
   const chipStyle =
     shift.isLeave || shift.hasApprovedLeave
       ? LEAVE_CHIP
@@ -78,11 +79,18 @@ export function ShiftChip({
     >
       <div className="flex items-start justify-between gap-1">
         <p className="text-xs font-semibold leading-tight">{shift.label}</p>
-        {isPublicHoliday && !(shift.isLeave || shift.hasApprovedLeave) ? (
-          <span className="shrink-0 rounded px-1 text-[9px] font-bold uppercase tracking-wide text-rose-800 dark:text-rose-200">
-            PH
-          </span>
-        ) : null}
+        <div className="flex shrink-0 items-center gap-0.5">
+          {isAmended ? (
+            <span className="rounded px-1 text-[9px] font-bold uppercase tracking-wide text-sky-800 dark:text-sky-200">
+              Amd
+            </span>
+          ) : null}
+          {isPublicHoliday && !(shift.isLeave || shift.hasApprovedLeave) ? (
+            <span className="rounded px-1 text-[9px] font-bold uppercase tracking-wide text-rose-800 dark:text-rose-200">
+              PH
+            </span>
+          ) : null}
+        </div>
       </div>
       <p className="text-[10px] leading-tight opacity-80">{shift.timeRange}</p>
       <label

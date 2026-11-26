@@ -247,7 +247,7 @@ Reuse `CommonManagerHeader`:
 | Fill Old Roster | Outline | **Live** — copy previous published pattern into empty cells / new range |
 | Create Fixed Roster | Outline + sparkles icon | **Live (Option B)** — dialog: roster + date range (+ optional dept/unit) → same Fixed Auto Assign engine as Fill New; soft warn + Continue |
 | Save Draft | Outline + disk icon | **Live** — period + draft cells; published dates guarded |
-| Publish Roster | Primary green + send icon | **Live** — Pending PH pre-check (block dialog + link to `/public-holiday-shifts`); then confirm (full period lock); publish only Approved PH + non-PH drafts. Published period: hide Allocate/Add; lock chip edit/leave/drag |
+| Publish Roster | Primary green + send icon | **Live** — Pending PH pre-check (block dialog + link to `/public-holiday-shifts`); then confirm (full period lock); publish only Approved PH + non-PH drafts. Published period: hide Allocate/Add (also per staff/day via `publishedLockByDay` — empty days inside a published period show a "Published" lock hint → use Roster Amendments → Extra Duty); lock chip edit/leave/drag/drop. Server rejects direct saves when the date is inside a published period matched by dept/unit/roster **or** by the staff's own allocation link |
 
 Gate write buttons with `usePermissions().has('shift-roster', 'edit')`.
 
@@ -443,7 +443,12 @@ Yes/No + Active/Inactive as pills (same language as leave boolean badges).
 | Duplicate Shift Type | Toolbar **Duplicate Shift** (1 row selected) | Cancel + Duplicate Shift Type |
 | Change History | Row clock | **Cancel only** |
 
-Form fields: Code (auto), Name, Start / End, Break (minutes), Total Working Hours (auto), Grace / Late / Early-exit (minutes), **Shift Rules** card (title + short description + switch per row: Overnight, Night Shift, Public Holiday Eligible, Active Status). Footer audit Created / Last updated. Sheet header (title + close) stays fixed; only the form body scrolls.
+Form fields: Code (auto), Name, Start / End, Break (minutes), Total Working Hours (auto), Grace / Late / Early-exit (minutes), **Shift Rules** card (switch per row: Overnight, Night Shift, Active Status), then **Holiday Handling** (required):
+
+- **Observes holidays** (default): gazetted holidays are off for this shift. Auto Assign skips them. A holiday duty goes through Public Holiday Shifts, but only when **Public Holiday Eligible** is on. Manual Allocate of this shift on a holiday is blocked with a message.
+- **Works through holidays** (e.g. nursing): treated like any normal day, including holidays. Auto Assign and manual Allocate both roster it. **Public Holiday Eligible** is forced off and the shift is not used in Public Holiday Shifts. No holiday pay or lieu is generated from the roster.
+
+Shift Types register shows a **Holiday Handling** column (Observes / Works through). Footer audit Created / Last updated. Sheet header (title + close) stays fixed; only the form body scrolls.
 
 Phase 0: Save / Update / Duplicate toast only (no Prisma).
 
@@ -689,7 +694,7 @@ Field behaviour (locked — **type-driven form**):
   - **Staff Replacement** → **Published Duty** + Replacement Staff Combobox (**free that day only**; same shift kept); dual cards
   - **Duty Cancellation** → **Shift to Cancel** Combobox (`originalShiftTypeId`); summary card; Approve deletes that specific cell
   - **Location Change** → **Published Duty** + Duty Department / optional Location → Zone / Unit–Room cascade; Approve writes Zone/Room FKs + dept name snapshot (no allocation `locationId`)
-  - **Extra Duty** → Amended Shift; published cell optional; conflict strip (same type / INT-R4)
+  - **Extra Duty** → Amended Shift; published cell optional; conflict strip (same type / INT-R4 / time overlap). **Approve always creates** a new `amended` allocation (never overwrites an existing cell that day)
 - **INT-L2** leave + weekly-off soft warn + Continue (`acknowledgedWarnings`) on create/update **and header Approve**; Swap checks both staff; Replacement checks incoming partner too.
 - **Requested By** select.
 - Status: **Draft / Pending Approval / Approved / Rejected**. New defaults to Pending Approval.
@@ -1876,7 +1881,7 @@ Operational Load / allocate draft / publish / fill / copy / View / Auto Assign (
 
 | Status | Notes |
 |--------|--------|
-| **Complete** | CRUD + Approve applies to published cell / Reject leaves cell; type-driven form; multi-duty published-cell picker; swap partner duty via `amendedShiftTypeId`; Duty place FKs; dual cards; leave+weekly-off soft warn on create/update **and batch Approve**; Extra Duty / Shift Change conflict strip; export |
+| **Complete** | CRUD + Approve applies to published cell / Reject leaves cell; type-driven form; multi-duty published-cell picker; swap partner duty via `amendedShiftTypeId`; Duty place FKs; dual cards; leave+weekly-off soft warn on create/update **and batch Approve**; Extra Duty **always creates** a new amended cell (same-type / day-limit / overlap guards); Shift Change conflict strip; export |
 
 **Related features to add**
 

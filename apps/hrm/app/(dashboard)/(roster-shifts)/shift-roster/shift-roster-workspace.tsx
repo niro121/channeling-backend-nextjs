@@ -330,6 +330,7 @@ function ShiftRosterWorkspaceInner({
         conflicts={data.summary.conflicts}
         shiftTypes={data.shiftTypes}
         periodAudit={data.periodAudit}
+        holidayByDay={data.holidayByDay ?? {}}
         periodFromDate={filters.fromDate}
         periodToDate={filters.toDate}
         rosterValue={filters.rosterId}

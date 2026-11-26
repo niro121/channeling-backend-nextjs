@@ -1049,7 +1049,8 @@ export async function createPublicHolidayShift(
         comments: data.remarks?.trim() ?? '',
         acknowledgedWarnings: data.acknowledgedWarnings
       },
-      user
+      user,
+      { holidayDuty: true }
     );
 
     if (!draftResult.success || !draftResult.data?.id) {
@@ -1418,7 +1419,8 @@ export async function updatePublicHolidayShift(
           comments: data.remarks?.trim() ?? '',
           acknowledgedWarnings: data.acknowledgedWarnings
         },
-        user
+        user,
+        { holidayDuty: true }
       );
       if (!draftResult.success) {
         return {

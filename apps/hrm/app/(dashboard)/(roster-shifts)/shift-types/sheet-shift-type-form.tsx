@@ -27,7 +27,11 @@ import {
   createShiftTypeAction,
   updateShiftTypeAction
 } from '@/app/actions/roster-actions/shift-type.actions';
-import type { ShiftTypeFormValues, ShiftTypeRecord } from '@/types/roster';
+import type {
+  HolidayMode,
+  ShiftTypeFormValues,
+  ShiftTypeRecord
+} from '@/types/roster';
 import type { ShiftTypeFormSheetMode } from './shift-types-ui-context';
 import { buttonStyles } from '@/lib/utils/common-styles';
 
@@ -47,7 +51,7 @@ const fieldStyleClasses = {
 const SHIFT_RULES: {
   id: keyof Pick<
     ShiftTypeFormValues,
-    'isOvernight' | 'isNightShift' | 'holidayEligible' | 'isActive'
+    'isOvernight' | 'isNightShift' | 'isActive'
   >;
   title: string;
   description: string;
@@ -63,14 +67,28 @@ const SHIFT_RULES: {
     description: 'Eligible for night shift allowance'
   },
   {
-    id: 'holidayEligible',
-    title: 'Public Holiday Eligible',
-    description: 'Can be rostered on gazetted public holidays'
-  },
-  {
     id: 'isActive',
     title: 'Active Status',
     description: 'Available for new shift assignments'
+  }
+];
+
+const HOLIDAY_HANDLING_OPTIONS: {
+  value: HolidayMode;
+  title: string;
+  description: string;
+}[] = [
+  {
+    value: 'observes',
+    title: 'Observes holidays',
+    description:
+      'Off on gazetted holidays. Auto Assign skips them; holiday duties go through Public Holiday Shifts.'
+  },
+  {
+    value: 'works_through',
+    title: 'Works through holidays',
+    description:
+      'Treated as a normal day, including holidays (e.g. nursing). No Public Holiday Shifts.'
   }
 ];
 
@@ -87,6 +105,7 @@ const emptyValues: ShiftTypeFormValues = {
   isOvernight: false,
   isNightShift: false,
   holidayEligible: true,
+  holidayMode: 'observes',
   isActive: true
 };
 
@@ -457,6 +476,71 @@ export default function SheetShiftTypeForm({
                       </div>
                     ))}
                   </div>
+                </div>
+
+                <div className="space-y-2 pt-1">
+                  <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Holiday Handling <span className="text-destructive">*</span>
+                  </Label>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {HOLIDAY_HANDLING_OPTIONS.map((option) => {
+                      const selected =
+                        formik.values.holidayMode === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => {
+                            void formik.setFieldValue('holidayMode', option.value);
+                            if (option.value === 'works_through') {
+                              void formik.setFieldValue('holidayEligible', false);
+                            }
+                          }}
+                          className={
+                            selected
+                              ? 'rounded-lg border border-primary bg-primary/5 px-3 py-2.5 text-left ring-1 ring-primary/30'
+                              : 'rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-left hover:bg-muted/50'
+                          }
+                        >
+                          <p className="text-sm font-semibold text-foreground">
+                            {option.title}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {option.description}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {formik.values.holidayMode === 'observes' ? (
+                    <div className="flex items-center justify-between gap-4 overflow-hidden rounded-lg border border-border bg-muted/30 px-4 py-3">
+                      <div className="min-w-0 space-y-0.5">
+                        <Label
+                          htmlFor="holidayEligible"
+                          className="cursor-pointer text-sm font-semibold text-foreground"
+                        >
+                          Public Holiday Eligible
+                        </Label>
+                        <p className="text-xs text-muted-foreground">
+                          Can be picked in Public Holiday Shifts for gazetted holidays
+                        </p>
+                      </div>
+                      <Switch
+                        id="holidayEligible"
+                        checked={formik.values.holidayEligible}
+                        onCheckedChange={(checked) =>
+                          formik.setFieldValue('holidayEligible', checked)
+                        }
+                        className="shrink-0"
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Works through holidays: not used in Public Holiday Shifts.
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground sm:grid-cols-2">

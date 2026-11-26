@@ -38,6 +38,9 @@ export function ShiftLegend({ shiftTypes }: ShiftLegendProps) {
       <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-950">
         Leave
       </span>
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-900">
+        Amd · Amended
+      </span>
       <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-rose-300 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-950">
         PH · Public holiday
       </span>
