@@ -23,7 +23,7 @@ Pages must not call Prisma. No business rules in components. Remaining work is m
 - Shift Types Add / Edit / Duplicate / History: **right-side Sheets** on `/shift-types` (no separate add/edit routes)
 - Shift Types: Total Working Hours **auto** from start / end / break; History sheet **Cancel only**
 - Shift Types Duplicate: toolbar requires **exactly one** selected row (else toast)
-- Shift Types rules: Night / Overnight / Public Holiday Eligible are explicit boolean switches (not derived from a category label)
+- Shift Types rules: Night / Overnight are explicit boolean switches (not derived from a category label). **Holiday Handling** is required: *Observes holidays* (Public Holiday Eligible applies only then) or *Works through holidays* (eligible is forced off)
 - Shift Assignment: **`CommonDataTable`** register; Assign / Bulk / Edit / History sheets; no header Save / Remove Assignment
 - Shift Assignment Bulk Assign: requires **≥1** selected row; History timeline + **Cancel only** (same as Shift Types)
 - Shift Assignment / Duty Roster / Roster Amendments / Night Shifts / Overnight Shifts / Public Holiday Shifts sidebar: **leave expanded** (register pages, not focus calendar)
@@ -36,7 +36,7 @@ Pages must not call Prisma. No business rules in components. Remaining work is m
 - Night Shifts status: **Draft / Published / Amended** (allocation status — no separate approval workflow)
 - Night Shifts Overnight / Public Holiday: sibling routes, not tabs on this page
 - Overnight Shifts: **`CommonDataTable`**; header Add + Recalculate Splits (live); table-only Print/PDF/Excel
-- Overnight Shifts: Auto Split at midnight; attendance allocation Start/End date; Status includes Amended
+- Overnight Shifts: Auto Split at midnight (hours display for this register only — payroll holiday pay does not split at midnight; see `RUHUNU_HOSPITAL_TIMEFRAME.md` Option A); attendance allocation Start/End date; Status includes Amended
 - Public Holiday Shifts: **`CommonDataTable`**; header Add + Bulk Assign Holiday Duty (≥1 selected); toolbar **Bulk Delete** (delete permission; published/amended skipped → Amendments); table-only Print/PDF/Excel
 - Public Holiday Shifts: Holiday → Type + Duty Date; Shift → Worked Hours; Staff Combobox; duty place = working-dept switch + Duty Department / optional Location → Zone / Unit–Room cascade (Duty-parity, own FKs; Location UI-only)
 - Public Holiday Shifts: conflict strip (same shift type / day limit hard-block; other duties info); leave soft-warn Continue via `acknowledgedWarnings`
@@ -60,6 +60,7 @@ Pages must not call Prisma. No business rules in components. Remaining work is m
 - Duty attendance: store Present / Late / Absent. RFID / finger-scan engine is in `STAFF_ATTENDANCE_ARCHITECTURE.md`. HR confirms sync from **Daily Attendance → Confirm to Duty Roster** (never auto from punches).
 - Overnight: **store** Day 1 / Day 2 / Total hours + attendance allocation date; service still computes from start/end.
 - **Uniqueness (allocations):** Prisma `@@unique([staffId, date, shiftTypeId])` — multiple different shift types on the same day are allowed up to Manage Rosters `shiftsPerPersonPerDay` (**INT-R4**); same shift type on the same day is blocked; overlapping duty time windows are also rejected. Standing Shift Assignment uniqueness is separate (same staff + same shift type + overlapping effective dates among active/pending).
+- **Time policy (27 Nov 2026, not yet built):** see `RUHUNU_HOSPITAL_TIMEFRAME.md`. Working assumptions: the roster day starts at 07:00; a duty belongs to the day it starts on; overlap is checked across dates (start inclusive, end exclusive). INT-R4 today counts a calendar day and will count that roster day when the policy is built. Minimum rest stays off. Half-day awareness in INT-L2 is removed with the leave change (`LEAVE_MANAGER_GUIDE.md`).
 - Permissions: keep **one** `shift-roster` resource. `edit` = allocate / save draft / swap. `add` or `edit` = publish and amendment approve. View-only cannot publish.
 - **Defer / upcoming:** OT Process Staff Shift roster **read** (after Overtime); Auto Assign E2/E3 (when product asks); Create Fixed Roster Option C named templates (only if product asks); **Manage Shifts** HR Admin screen (not required — keep Shift Types; §34).
 
@@ -162,8 +163,8 @@ Manage Rosters (CHN)
 |----|------|--------|
 | **INT-R3** | Load roster filter / create-period options from `ManageRoster` | **Done (R7)** |
 | **INT-R3b** | New period + allocation snapshots write roster **code** | Keep string field; dual-read legacy during transition |
-| **INT-R4** | Enforce `shiftsPerPersonPerDay` on allocate / fill / publish (full **calendar day**) | **Done (R8)** — `assertStaffDayShiftLimit` in `saveRosterAllocationDraft` + publish pre-check; not on standing-assignment create |
-| **INT-L2** | Leave Application overlap on calendar allocate / fill / publish — **soft warn + Continue** (not hard block); not on standing Shift Assignment create | **Done** — `assertLeaveSoftWarn` + `acknowledgedWarnings` |
+| **INT-R4** | Enforce `shiftsPerPersonPerDay` on allocate / fill / publish (full **calendar day** today; **roster day 07:00** once the time policy is built). Cross-date overlap is part of that policy and is not live yet | **Done (R8)** — `assertStaffDayShiftLimit` in `saveRosterAllocationDraft` + publish pre-check; not on standing-assignment create |
+| **INT-L2** | Leave Application overlap on calendar allocate / fill / publish — **soft warn + Continue** (not hard block); not on standing Shift Assignment create. The half-day AM/PM filter is removed when the time-policy work starts | **Done** — `assertLeaveSoftWarn` + `acknowledgedWarnings` |
 | — | Weekly-off day on covering standing assignment — soft warn + Continue on allocate / fill / publish / Duty Swap / Replace (same `acknowledgedWarnings` ack as INT-L2) | **Done** — `assertWeeklyOffSoftWarn` |
 | **INT-H2** | Server assert: assigned staff’s `employment.roster` = selected Manage Roster **code** (create / bulk / update) | **Done** |
 | **INT-H3** | Legacy null `manageRosterId` — backfill + include in Manage Rosters in-use | **Done** (HR Admin) |
@@ -824,7 +825,7 @@ Backend: `services/roster-services/overnight-shift.service.ts`, `app/actions/ros
 
 - Print / PDF / Excel on the **table toolbar only**.
 - **Recalculate Splits** live (rewrites day-split hours; no selected-row requirement).
-- Green banner: hours split at midnight; attendance posted to allocation date.
+- Green banner: hours split at midnight; attendance posted to allocation date. This split is an hours display for the overnight register. Payroll holiday pay does not split at midnight (Option A in `RUHUNU_HOSPITAL_TIMEFRAME.md`).
 
 ### 2G.2 Form sheets
 
@@ -1677,7 +1678,7 @@ Auto Assign that **creates week cells** waits for D5.
 | Drag-and-drop persist | **Done** — draft-only (Phase D) |
 | Create Fixed Roster templates (Option C named templates) | Not in v1 — Option B wizard reuses E1 Fixed Auto Assign |
 | Overtime Process Staff Shift | Still open — replace OT sample fill with published roster **read** (Phase F / Overtime) |
-| Leave overlap (**INT-L2**) | **Done:** soft warn + Continue on allocate / fill / publish **and Duty Swap / Replace** when approved/pending leave overlaps the duty window (Colombo civil bounds; half-day AM/PM aware). Not on standing Shift Assignment create. Cell `isLeave` independent of Leave Application. **Continue ≠ cancel leave** — entitlement undo is Leave **Cancel** only (see `LEAVE_MANAGER_GUIDE.md` §3.6 / Phase 5b). |
+| Leave overlap (**INT-L2**) | **Done:** soft warn + Continue on allocate / fill / publish **and Duty Swap / Replace** when approved/pending leave overlaps the duty window (Colombo civil bounds; half-day AM/PM aware until the time-policy work removes that half-day filter). Not on standing Shift Assignment create. Cell `isLeave` independent of Leave Application. **Continue ≠ cancel leave** — entitlement undo is Leave **Cancel** only (see `LEAVE_MANAGER_GUIDE.md` §3.6 / Phase 5b). |
 | Weekly-off soft warn | **Done:** soft warn + Continue when covering standing `weeklyOffDay` matches Colombo weekday (same ack as INT-L2). |
 | RFID / attendance engine | See `STAFF_ATTENDANCE_ARCHITECTURE.md`; enum on the cell is enough for D7; confirm sync is HR-gated |
 | Real Holiday Date master | **Done** — HR Administration `/holiday-calendar`; keep Roster as read consumer |
@@ -1752,8 +1753,8 @@ Canonical table: `HR_ADMINISTRATION_GUIDE.md` §32 (**INT-H***). Roster & Shifts
 - [x] **INT-H5** (Should) — reject inactive shift types on create/update
 - [x] **INT-H6** (Should) — case-insensitive roster-code membership in getShiftAssignmentRosterScope (and peer lookups)
 - [x] **INT-H7** (Should) — overlap ignores inactive; ctive/pending still block
-- [x] **INT-R4 / R8** — enforce shiftsPerPersonPerDay on allocate / fill / publish (full calendar day)
-- [x] **INT-L2** — allocate / fill / publish: soft warn + Continue when staff has leave on that calendar day (not on standing Shift Assignment)
+- [x] **INT-R4 / R8** — enforce shiftsPerPersonPerDay on allocate / fill / publish (full calendar day today; roster day 07:00 when the time policy is built)
+- [x] **INT-L2** — allocate / fill / publish: soft warn + Continue when staff has leave on that calendar day (not on standing Shift Assignment). Half-day AM/PM filter is removed with the time-policy work
 - [x] **INT-L2 doc note** — Continue ≠ cancel leave; if staff worked and leave should not count, Cancel from Leave Application / Management (`LEAVE_MANAGER_GUIDE.md` Phase 5b) — documented in §2C Leave Application row + leave-overlap table above
 - [x] **Weekly-off soft warn** — allocate / fill / publish / Duty Swap / Replace when covering standing `weeklyOffDay` matches Colombo weekday
 - [x] **INT-H8** — overlap re-check immediately before create/update write (narrow TOCTOU; Mongo standalone has no reliable interactive txn for range-unique)

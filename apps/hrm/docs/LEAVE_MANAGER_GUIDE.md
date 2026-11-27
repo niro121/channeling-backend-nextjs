@@ -7,6 +7,8 @@ Use with `HRM_DEVELOPMENT_GUIDELINES.md` (layered architecture) and `PERMISSION_
 **Next:** Optional follow-ons only — **§11.2** / Phase 8.  
 **Build path:** Follow **§6 Development phases** (Phase 0 → 7 for v1; Phase 8 optional).
 
+**Half-day leave (27 Nov 2026):** Deferred. When the time-policy implementation starts, the existing half-day path is removed: the half-day toggle, Morning/Afternoon session, `halfDaySession` (`AM` / `PM`), the `days = 0.5` path, and the Process Shift AM/PM filter. Full-day leave stays. Half-day is added back only after `TIMEFRAME_ORG_QUESTIONNAIRE.md` Section F (F1–F1b) is signed off. The half-day lines below describe the code that is still in the project until that removal. See `RUHUNU_HOSPITAL_TIMEFRAME.md`.
+
 ---
 
 ## 1. Product surfaces

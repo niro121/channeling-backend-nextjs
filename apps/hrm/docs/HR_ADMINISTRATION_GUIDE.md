@@ -82,7 +82,7 @@ Collapsible group **HR Administration** (add links only when a module ships ? do
 | Government EPF/ETF/PAYE filings   | **Statutory** (`STATUTORY_COMPLIANCE_GUIDE.md`) | Design-only hub; aggregates payroll lines + Staff membership IDs |
 | Salary cycle                     | **Salary Cycle** (section 38)               | Per-institution windows; payroll / overnight consumer later |
 | Salary structures                | **Payroll** (`PAYROLL_MANAGER_GUIDE.md`)    | Phase 0 UI; dynamize as M1                                      |
-| Shift templates for holidays     | Roster & Shifts (`ShiftType.holidayEligible`)   | Consumes holiday dates; does not define them                             |
+| Shift templates for holidays     | Roster & Shifts (`ShiftType.holidayMode` + `holidayEligible`) | Consumes holiday dates; does not define them. **Observes** can be Public Holiday Eligible. **Works through** is rostered as a normal day and eligible is forced off |
 | PH duty allocations              | Roster & Shifts                                 | Joins `RosterAllocation` ? `HolidayCalendar`                             |
 | Leave day counting               | Leave                                           | Future: skip holidays when computing `days`                              |
 | Payroll PH allowance             | External / future                               | Flags on allocations today; no payroll engine in v1                      |
@@ -163,7 +163,7 @@ model HolidayCalendar {
 | `code`        | Auto-generated via `generateRecordCode('HOL')` ? `HOL-1`, `HOL-2`, ? (`HOLIDAY_CALENDAR_CODE_PREFIX` in `types/roster.ts`) |
 | `name`        | Display name (e.g. *Nikini Full Moon Poya Day*, *Christmas Day*)                                                           |
 | `typeId`      | One of `poya`, `mercantile`, `public` (`HOLIDAY_TYPES` in `types/holiday-calendar.ts`)                                    |
-| `date`        | **Calendar date** (store as UTC midnight or normalized local date ? match existing roster date helpers)                    |
+| `date`        | **Calendar date** (00:00 → 24:00, not the 07:00 roster day). Store as UTC midnight or normalized local date — match existing roster date helpers |
 | `allocations` | Reverse relation: `RosterAllocation.holidayId` ? this record                                                               |
 
 
@@ -179,7 +179,7 @@ model HolidayCalendar {
 | Ownership                    | **HR Administration** owns CRUD; Roster modules **read only**                                                                          |
 | Delete                       | **Block** when `allocations` count > 0; show count in error message                                                                    |
 | Date change                  | **Blocked when in use** (any PH allocation references `holidayId`); otherwise allowed if no duplicate date. Allocations keep `holidayId` FK — duty date on the cell remains authoritative |
-| Default PH shift template    | **Not** stored on `HolidayCalendar` in v1 ? document in Impact panel; wire via Shift Types (`holidayEligible`) + Public Holiday Shifts |
+| Default PH shift template    | **Not** stored on `HolidayCalendar` in v1 — document in Impact panel; wire via Shift Types Holiday Handling (`holidayMode`; `holidayEligible` only when the shift observes holidays) + Public Holiday Shifts |
 | Payroll / leave side effects | **None** in v1 CRUD ? Impact panel is informational until Leave and Payroll integrations land                                          |
 
 
@@ -275,7 +275,7 @@ The detail panel **Impact** box explains cross-module behaviour. v1 stores holid
 | Area                              | Current behaviour                                                 | After Holiday Calendar CRUD                                                                   |
 | --------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | **Public Holiday Shifts**         | Reads `holidayCalendar.findMany` for filters/forms                | Same reads; options populated from HR-maintained data                                         |
-| **Shift Types**                   | `holidayEligible` flag on master                                  | Unchanged; HR configures which templates apply on PH                                          |
+| **Shift Types**                   | **Holiday Handling** on the Shift Types form                     | *Observes holidays:* off on gazetted dates unless the duty is a Public Holiday Shift, and only when **Public Holiday Eligible** is on. *Works through holidays:* rostered as a normal day; eligible is forced off. See `RUHUNU_HOSPITAL_TIMEFRAME.md` §8 |
 | **Overtime (Day Off / PH Shift)** | Uses PH concept                                                   | Consumes same holiday dates when wired                                                        |
 | **Leave application days**        | `computeLeaveApplicationDays` counts inclusive calendar days only | **Future:** subtract days that fall on `HolidayCalendar` (and optionally weekends per policy) |
 | **Payroll PH allowance**          | `holidayAllowance` + `sendToPayroll` flags on allocations         | **Future:** payroll export reads allocation + holiday metadata                                |
@@ -481,7 +481,7 @@ grantLieuLeave    ? Boolean
 sendToPayroll     ? Boolean
 ```
 
-`ShiftType.holidayEligible` marks templates suitable for PH duty ? configured on **Shift Types**, not on `HolidayCalendar`.
+`ShiftType.holidayMode` decides holiday handling, configured on **Shift Types**, not on `HolidayCalendar`. *Observes* uses `holidayEligible` for Public Holiday Shifts. *Works through* forces `holidayEligible` off. Holiday Calendar `date` stays a calendar day (00:00 → 24:00).
 
 ---
 
@@ -1378,7 +1378,7 @@ Prefer **A or B, never C**.
 | **Shift Assignment**       | Shift options scoped to staff?s roster group when roster-scoped catalogs exist              |
 | **Shift Roster / Duty**    | Allocate / filter options from the same master; validate template allowed for period roster |
 | **Amendments**             | Amended shift must be in the allowed catalog                                                |
-| **Night / Overnight / PH** | Map day-type / flags to existing night/overnight/holidayEligible rules                      |
+| **Night / Overnight / PH** | Map day-type / flags to existing night/overnight rules and Holiday Handling (`holidayMode`; `holidayEligible` only when the shift observes holidays) |
 | **Shared helper**          | e.g. `getShiftOptionsForRoster(rosterCode)` for all consumers                               |
 | **Delete guard**           | Block delete when allocations/assignments reference the template                            |
 | **Docs / sidebar**         | One shift-master story in both guides                                                       |
@@ -1393,7 +1393,7 @@ Prefer **A or B, never C**.
 | ----------------------------- | ----------------------------------- | ---------------------------------------------------------- |
 | Roster filter                 | Scope catalog to Manage Rosters row | No (global)                                                |
 | Name / start / end / duration | Timing                              | Yes (similar)                                              |
-| Day type                      | Normal / DO / PH-style              | Partial (`holidayEligible` + category; not DO/PH day type) |
+| Day type                      | Normal / DO / PH-style              | Partial (Holiday Handling `holidayMode`; `holidayEligible` only when Observes; not a DO/PH day type) |
 | Leave hour full / half        | Leave calculations                  | No                                                         |
 | Previous / next shift         | Rotation chain                      | No                                                         |
 | First / Last / Half / Hide    | Sequencing + UI visibility          | No                                                         |

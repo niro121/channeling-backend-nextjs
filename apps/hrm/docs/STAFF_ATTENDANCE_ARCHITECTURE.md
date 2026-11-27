@@ -17,7 +17,7 @@ Pages must not call Prisma. No business rules in components. Device traffic uses
 | # | Decision |
 |---|----------|
 | 1 | **Identity:** `Staff.hrDetails.fingerPrintRfid` is the canonical device user ID (exact value the machine will send, trimmed). Unique among active staff. |
-| 2 | **Timezone:** All day boundaries, Late cutoffs, overnight punch windows use **Asia/Colombo**. |
+| 2 | **Timezone:** All day boundaries, Late cutoffs, overnight punch windows use **Asia/Colombo**. **Shipped:** one `AttendanceDay` per Colombo **calendar** date. **Planned (time policy stage 3):** punches are placed on the 07:00 roster day, so a night shift is not marked absent the next morning. See `RUHUNU_HOSPITAL_TIMEFRAME.md`. |
 | 3 | **Duty Roster sync:** RFID-derived status stays **separate** until HR confirms. Do **not** auto-overwrite `RosterAllocation.attendance`. |
 | 4 | **Device hardware:** Not chosen yet. HRM exposes a **vendor-neutral punch ingest API**; adapters (push / pull / CSV) live outside or beside the app. |
 | 5 | **Mapping table:** Start **without** `AttendanceIdentityMap`. Add later only if enrollment ID ≠ device ID (legacy Emp No, reissued cards). |
@@ -167,7 +167,7 @@ Staff.hrDetails.fingerPrintRfid  String?   // enrollment; must match device payl
 
 ### 3.4 `AttendanceDay` (dashboard + summaries)
 
-One document per staff per **calendar date in Asia/Colombo**.
+One document per staff per **calendar date in Asia/Colombo**. That is the shipped rule. Time-policy stage 3 maps punches onto the 07:00 roster day (`RUHUNU_HOSPITAL_TIMEFRAME.md`); this document stays the calendar-day design until that stage is built.
 
 | Field | Notes |
 |-------|--------|
