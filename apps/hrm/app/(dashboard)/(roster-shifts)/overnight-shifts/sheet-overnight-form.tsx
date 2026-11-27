@@ -475,8 +475,6 @@ export default function SheetOvernightForm({
                     open={open}
                     staffId={formik.values.staffId}
                     date={formik.values.startDate}
-                    startTime={formik.values.startTime}
-                    endTime={formik.values.endTime}
                     staffLabel={selectedStaff?.name}
                   />
                   {isEdit && record ? (

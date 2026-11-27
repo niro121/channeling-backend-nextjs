@@ -7,7 +7,7 @@ Use with `HRM_DEVELOPMENT_GUIDELINES.md` (layered architecture) and `PERMISSION_
 **Next:** Optional follow-ons only — **§11.2** / Phase 8.  
 **Build path:** Follow **§6 Development phases** (Phase 0 → 7 for v1; Phase 8 optional).
 
-**Half-day leave (27 Nov 2026):** Deferred. When the time-policy implementation starts, the existing half-day path is removed: the half-day toggle, Morning/Afternoon session, `halfDaySession` (`AM` / `PM`), the `days = 0.5` path, and the Process Shift AM/PM filter. Full-day leave stays. Half-day is added back only after `TIMEFRAME_ORG_QUESTIONNAIRE.md` Section F (F1–F1b) is signed off. The half-day lines below describe the code that is still in the project until that removal. See `RUHUNU_HOSPITAL_TIMEFRAME.md`.
+**Half-day leave (27 Nov 2026):** Deferred and **removed from the code**: no half-day toggle, no Morning/Afternoon session, no `allowHalfDay` on leave types, no `halfDaySession` field, and no AM/PM filter in Process Shift or the roster leave warning. Leave applications are whole days only (`days` = inclusive calendar days). Half-day is added back only after `TIMEFRAME_ORG_QUESTIONNAIRE.md` Section F (F1–F1b) is signed off. See `RUHUNU_HOSPITAL_TIMEFRAME.md`. Existing database values for the removed fields are cleared with the planned data reset (run `prisma db push` to drop the fields).
 
 ---
 
@@ -41,9 +41,9 @@ LieuLeaveGrant (ledger: allocationId → Lieu entitlement credit)
 
 | Model | Purpose |
 |-------|---------|
-| **LeaveType** | Code, name, paid/approval/half-day/carry-forward policy, `status` 0\|1, **`isLieuLeave`** (at most one type, any status; grants need published) |
+| **LeaveType** | Code, name, paid/approval/carry-forward policy, `status` 0\|1, **`isLieuLeave`** (at most one type, any status; grants need published) |
 | **LeaveEntitlement** | Unique `(staffId, leaveTypeId, fromDate, toDate)`; stored `entitled` / `used` / `remaining` / `carryForward` (`Float`) |
-| **LeaveApplication** | Form + workflow; `formNumber` unique; `days` Float; optional `halfDaySession` (`AM`\|`PM`); status workflow; optional `lieuShiftId` / `lieuShiftLabel` |
+| **LeaveApplication** | Form + workflow; `formNumber` unique; `days` Float (whole days only); status workflow; optional `lieuShiftId` / `lieuShiftLabel` |
 | **LeaveApplicationShift** | Embedded rows from Process Shift (label + from/to) |
 | **LieuLeaveGrant** | One row per granted allocation; PH sync credits/reverses Lieu entitlement (+1 / reverse) |
 
@@ -54,12 +54,12 @@ LieuLeaveGrant (ledger: allocationId → Lieu entitlement credit)
 | Approver | `approverId` = Auth **User.id** (not Staff). Optional `approverName` denormalized for lists |
 | Entitlement usage | **Store** `used` / `remaining`; update in a transaction on approve / cancel-after-approve |
 | Entitlement period | **From / To dates** (`fromDate`, `toDate`) — not calendar year |
-| Day precision | **Float** — whole and half days (`0.5`, `1`, `1.5`). Prefer multiples of `0.5` in Zod |
+| Day precision | **Float** — applications are whole days only; entitlement amounts prefer multiples of `0.5` in Zod |
 | Out with cancel | Independent **`outWithCancel` boolean** — not derived from `status === 'cancelled'` |
 | CF policy storage | `carryForwardAllowed: false` → **`maxCarryForwardDays = null`** (N/A), not `0`. `0` means CF allowed with a zero max |
 | Entitlement caps | On create/update: `entitled ≤ maxDaysPerYear` (when set); if CF off → `carryForward = 0`; if CF on → `carryForward ≤ maxCarryForwardDays` (when set) |
 | Lieu type UI | Same `/leave-types` register. **Add New** = normal (no Lieu switch). **Add Lieu** only if none exists → `/leave-types/add-lieu`. If exists → **Edit Lieu (code)**. Cannot convert normal ↔ Lieu via edit |
-| Lieu type policy | Paid Yes; half-day No; CF No + max CF null; **no max days/year** (bank from PH grants) |
+| Lieu type policy | Paid Yes; CF No + max CF null; **no max days/year** (bank from PH grants) |
 | Lieu on Entitlement | **Exclude** Lieu from entitlement form leave-type dropdown. Manual create/edit of Lieu entitlements is **blocked** (service). PH Grant Lieu creates/credits the calendar-year bank. Register / balances / filters may still show Lieu rows (read-only; no Edit) |
 | Delete guards | Leave Type / Entitlement / Application / LieuGrant FKs use **`onDelete: Restrict`** + service asserts. Prefer unpublish Leave Type when in use |
 | Application delete | Hard-delete only **`pending` \| `rejected` \| `cancelled`**. **Block** hard-delete of **`approved`** — use **Cancel** (reverses `used`). Bulk delete same policy |
@@ -117,12 +117,12 @@ remaining = entitled + carryForward - used
 ### 3.2 Application days
 
 - **Full-day mode:** inclusive calendar days from `fromDate`/`toDate` (whole days only; no 2.5 yet).
-- **Half-day mode** (when leave type `allowHalfDay`): single date + required session `AM` (Morning) / `PM` (Afternoon); store `days = 0.5`, `halfDaySession`, and equal `fromDate`/`toDate`.
+- **Half-day:** not supported (deferred; see the note at the top). `days` is the inclusive count of calendar days from `fromDate` to `toDate`.
 - Form **Recalculate** refreshes live balance UI only. `entitleSnapshot` / `utilizedSnapshot` / `balanceSnapshot` are written on **Save** from the current card — audit only, not source of truth.
 
 ### 3.3 Process Shift / Lieu Shift
 
-- **Process Shift:** Loads that staff’s **published / amended** `RosterAllocation` duties for the leave `fromDate`–`toDate` (half-day filters via AM/PM overlap). Table shows Shift / Dept / From / To; Shift links to Duty Roster (`?dutyDate&staffId&allocationId`) when the user has Roster access. Fills embedded `shifts[]` (label, times, department, allocationId) as a **read-only snapshot** on Save — does **not** create/edit/delete roster cells.
+- **Process Shift:** Loads that staff’s **published / amended** `RosterAllocation` duties for the leave `fromDate`–`toDate`. Table shows Shift / Dept / From / To; Shift links to Duty Roster (`?dutyDate&staffId&allocationId`) when the user has Roster access. Fills embedded `shifts[]` (label, times, department, allocationId) as a **read-only snapshot** on Save — does **not** create/edit/delete roster cells.
 - **Process Lieu Shift** answers a different question: which **already-worked** duty (usually public-holiday) this leave is **in return for**.
 
 #### Locked — Process Lieu Shift (Nov 2026)
@@ -142,7 +142,7 @@ remaining = entitled + carryForward - used
 
 | Topic | Decision |
 |-------|----------|
-| Leave type | `LeaveType.isLieuLeave`. **At most one** Lieu type (any status). UI: **Add Lieu** / edit Lieu form (no Lieu switch on normal Add/Edit). Locked Lieu policy: paid=yes, half-day=no, CF=off, no max days/year |
+| Leave type | `LeaveType.isLieuLeave`. **At most one** Lieu type (any status). UI: **Add Lieu** / edit Lieu form (no Lieu switch on normal Add/Edit). Locked Lieu policy: paid=yes, CF=off, no max days/year |
 | Grant moment | When allocation has `grantLieuLeave` and status ∈ `published` \| `amended` \| `approved` — **once** per allocation (`LieuLeaveGrant` ledger) |
 | Entitlement period | Calendar year of duty date (Asia/Colombo): **1 Jan–31 Dec**; create/find Lieu entitlement for that staff/year. In-app Leave Guide §C documents this; PH form shows a preview card when Grant Lieu is on |
 | Grant amount | **+1.0** day to `entitled` (recompute `remaining`) |
@@ -259,7 +259,7 @@ Push schema to Mongo when starting Phase 0 if collections are not live yet: `npx
 | **2** | Entitlements | Per-staff date-range balances CRUD + register UI wired |
 | **3** | Applications (CRUD) | Create/list/update/delete + filters; form numbers |
 | **4** | Workflow | Approve / reject / cancel updates entitlement `used` |
-| **5** | Application UX polish | Process Shift / Lieu, half-day, balance card, edit via row |
+| **5** | Application UX polish | Process Shift / Lieu, balance card, edit via row |
 | **5b** | Application finish | Delete policy, auto-approve, duty soft-warn, Recalculate (auto-sync + thin button) |
 | **6** | Leave Management | Real pending/balances/calendar queries |
 | **7** | Hardening | Permissions matrix, exports, smoke, bulk delete policy |
@@ -379,7 +379,7 @@ Push schema to Mongo when starting Phase 0 if collections are not live yet: `npx
 | [x] Process Lieu Shift Phase B → `LeaveType.isLieuLeave` + `LieuLeaveGrant` ledger; PH sync grant/reverse; Lieu type required with lieu shift |
 | [x] Leave Balance card on form from live entitlement aggregate (auto-sync; snapshots on save) |
 | [x] Edit flow: row Edit → load left form (pending only). Staff-code → **View** dialog (not edit) |
-| [x] Half-day mode: checkbox + single date + Morning/Afternoon (`halfDaySession`); no multi-day fractions yet |
+| [ ] Half-day mode — removed (27 Nov 2026); returns only after Section F sign-off |
 | [x] Recalculate — keep auto-sync + thin **Recalculate** on Leave Balance card (refresh live balances; Save still owns snapshots) |
 
 ---
@@ -446,7 +446,7 @@ Push schema to Mongo when starting Phase 0 if collections are not live yet: `npx
 | Work |
 |------|
 | [x] Bulk delete applications — policy from Phase 5b (`pending` \| `rejected` \| `cancelled` only) |
-| [x] Export columns match live fields (application: half-day + lieu + datetimes; leave types: Lieu + audit) |
+| [x] Export columns match live fields (application: lieu + datetimes; leave types: Lieu + audit) |
 | [x] Auth User Group can grant all leave resources (HRM `/user-groups` matrix includes all four leave keys) |
 | [x] Smoke: create type → entitlement → apply → approve / auto-approve → cancel → balances |
 | [x] Non-admin permission matrix (view-only vs full CRUD) — UI + action gates; re-login after grant changes |

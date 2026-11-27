@@ -38,8 +38,7 @@ export async function getLeaveTypesAction(params: GetLeaveTypesParams) {
       keyword: params.keyword ?? '',
       status: params.status,
       isPaid: params.isPaid,
-      requiresApproval: params.requiresApproval,
-      allowHalfDay: params.allowHalfDay
+      requiresApproval: params.requiresApproval
     });
 
     if (!result.success) {
@@ -289,7 +288,6 @@ export async function getLeaveTypesExport(params: {
   status?: string;
   isPaid?: string;
   requiresApproval?: string;
-  allowHalfDay?: string;
 }) {
   await requirePermission('leave-types', 'view');
 
@@ -298,8 +296,7 @@ export async function getLeaveTypesExport(params: {
       keyword: params.keyword ?? '',
       status: params.status,
       isPaid: params.isPaid,
-      requiresApproval: params.requiresApproval,
-      allowHalfDay: params.allowHalfDay
+      requiresApproval: params.requiresApproval
     });
 
     if (!response.data?.length) {

@@ -9,8 +9,6 @@ type UseRosterLeavePreviewArgs = {
   open: boolean;
   staffId: string;
   date: Date | null;
-  startTime?: string | null;
-  endTime?: string | null;
   staffLabel?: string;
 };
 
@@ -25,8 +23,6 @@ export function useRosterLeavePreview({
   open,
   staffId,
   date,
-  startTime,
-  endTime,
   staffLabel
 }: UseRosterLeavePreviewArgs): RosterLeavePreview {
   const [preview, setPreview] = useState<RosterLeavePreview>(EMPTY_PREVIEW);
@@ -43,8 +39,6 @@ export function useRosterLeavePreview({
         const response = await getRosterLeavePreviewAction({
           staffId,
           date,
-          startTime,
-          endTime,
           staffLabel
         });
         if (cancelled) return;
@@ -60,7 +54,7 @@ export function useRosterLeavePreview({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [date, endTime, open, staffId, staffLabel, startTime]);
+  }, [date, open, staffId, staffLabel]);
 
   return preview;
 }

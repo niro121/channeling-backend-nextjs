@@ -3,7 +3,6 @@
 import { authPrisma } from '@archmage/db-auth';
 import { endOfDay, endOfMonth, format, startOfDay, startOfMonth } from 'date-fns';
 import prisma from '@/lib/prisma';
-import { formatHalfDaySessionLabel } from '@/lib/helpers/leave-application-days.helper';
 import { formatDate } from '@/lib/utils/date';
 import { getInstitutionShortCode } from '@/types/institution';
 
@@ -14,14 +13,7 @@ function initialsFromName(name: string): string {
   return `${parts[0][0] ?? ''}${parts[parts.length - 1][0] ?? ''}`.toUpperCase();
 }
 
-function formatDuration(days: number, halfDaySession?: string | null): string {
-  const session = formatHalfDaySessionLabel(halfDaySession);
-  const isHalfDay =
-    days === 0.5 || halfDaySession === 'AM' || halfDaySession === 'PM';
-
-  if (isHalfDay) {
-    return session ? `Half day (${session})` : 'Half day';
-  }
+function formatDuration(days: number): string {
   if (days === 1) return '1 day';
   return `${days} days`;
 }
@@ -138,7 +130,6 @@ export type PendingApprovalListItem = {
   duration: string;
   staffCode?: string;
   days: number;
-  halfDaySession?: string | null;
 };
 
 export async function getPendingLeaveApprovals(limit?: number): Promise<{
@@ -234,10 +225,9 @@ export async function getPendingLeaveApprovals(limit?: number): Promise<{
         designation: designationLabel || undefined,
         leaveType: row.leaveType?.name ?? 'Leave',
         dateRange: formatDateRangeLabel(row.fromDate, row.toDate),
-        duration: formatDuration(row.days, row.halfDaySession),
+        duration: formatDuration(row.days),
         staffCode: row.staff?.code ?? undefined,
-        days: row.days,
-        halfDaySession: row.halfDaySession
+        days: row.days
       };
     });
 
@@ -315,7 +305,7 @@ export async function getLeaveCalendarDays(params: {
       const name = row.staff?.name ?? 'Unknown';
       const leaveType = row.leaveType?.name ?? 'Leave';
       const dateRange = formatDateRangeLabel(row.fromDate, row.toDate);
-      const duration = formatDuration(row.days, row.halfDaySession);
+      const duration = formatDuration(row.days);
 
       for (
         let cursor = new Date(rangeStart);

@@ -1048,16 +1048,12 @@ export async function swapDutyAllocations(
           staffId: left.staffId,
           date: dutyUtc,
           acknowledgedWarnings: data.acknowledgedWarnings,
-          startTime: left.shiftType.startTime,
-          endTime: left.shiftType.endTime,
           staffLabel: staffLabel(left)
         }),
         assertLeaveSoftWarn({
           staffId: right.staffId,
           date: dutyUtc,
           acknowledgedWarnings: data.acknowledgedWarnings,
-          startTime: right.shiftType.startTime,
-          endTime: right.shiftType.endTime,
           staffLabel: staffLabel(right)
         }),
         assertWeeklyOffSoftWarn({
@@ -1292,8 +1288,6 @@ export async function replaceDutyStaff(
         staffId: data.replacementStaffId,
         date: allocation.date,
         acknowledgedWarnings: data.acknowledgedWarnings,
-        startTime: allocation.shiftType.startTime,
-        endTime: allocation.shiftType.endTime,
         staffLabel: replacementLabel
       }),
       assertWeeklyOffSoftWarn({

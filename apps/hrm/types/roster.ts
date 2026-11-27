@@ -633,8 +633,6 @@ export type RosterLeavePreview = {
 export type GetRosterLeavePreviewInput = {
   staffId: string;
   date: Date | string;
-  startTime?: string | null;
-  endTime?: string | null;
   staffLabel?: string;
 };
 

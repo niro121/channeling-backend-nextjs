@@ -841,9 +841,7 @@ export async function loadRoster(
           const allocAudit = allocationById.get(alloc.id);
           const hasApprovedLeave = approvedLeaveHitsCoverDuty({
             hits: staffLeaveHits,
-            date: alloc.date,
-            startTime: st?.startTime,
-            endTime: st?.endTime
+            date: alloc.date
           });
           const cell: ShiftCell = {
             allocationId: alloc.id,
@@ -1483,13 +1481,11 @@ export async function saveRosterAllocationDraft(
         : staff.name
       : undefined;
 
-    // INT-L2 — soft warn when leave overlaps this duty shift window (full / half day).
+    // INT-L2 — soft warn when whole-day leave covers this duty day.
     const leaveWarn = await assertLeaveSoftWarn({
       staffId: data.staffId,
       date: rosterDate,
       acknowledgedWarnings: data.acknowledgedWarnings,
-      startTime: shiftType.startTime,
-      endTime: shiftType.endTime,
       staffLabel
     });
 

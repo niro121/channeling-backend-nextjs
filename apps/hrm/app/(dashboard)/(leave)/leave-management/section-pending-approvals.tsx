@@ -36,7 +36,6 @@ export type PendingApprovalItem = {
   dateRange: string;
   duration: string;
   days?: number;
-  halfDaySession?: string | null;
 };
 
 type SectionPendingApprovalsProps = {
@@ -311,13 +310,6 @@ export default function SectionPendingApprovals({
                     >
                       {item.leaveType}
                     </Badge>
-                    {item.halfDaySession === 'AM' ||
-                    item.halfDaySession === 'PM' ||
-                    item.days === 0.5 ? (
-                      <Badge className="border-0 bg-sky-50 text-sky-800 hover:bg-sky-50">
-                        Half day
-                      </Badge>
-                    ) : null}
                   </div>
                   <div className="flex min-w-0 items-baseline gap-2 text-sm">
                     <span className="font-semibold text-foreground">

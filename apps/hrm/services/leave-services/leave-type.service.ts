@@ -41,7 +41,6 @@ const leaveTypePayloadSchema = z.object({
     }),
   isPaid: z.boolean(),
   requiresApproval: z.boolean(),
-  allowHalfDay: z.boolean(),
   isLieuLeave: z.boolean().optional().default(false),
   carryForwardAllowed: z.boolean(),
   maxDaysPerYear: optionalDayAmount,
@@ -99,9 +98,6 @@ function buildLeaveTypeWhere(
   const requiresApproval = parseYesNoFilter(params.requiresApproval);
   if (requiresApproval !== undefined) where.requiresApproval = requiresApproval;
 
-  const allowHalfDay = parseYesNoFilter(params.allowHalfDay);
-  if (allowHalfDay !== undefined) where.allowHalfDay = allowHalfDay;
-
   const isLieuLeave = parseYesNoFilter(params.isLieuLeave);
   if (isLieuLeave !== undefined) where.isLieuLeave = isLieuLeave;
 
@@ -139,10 +135,9 @@ async function assertSingleLieuType(params: {
   return { ok: true };
 }
 
-/** Locked Lieu policy: paid, no half-day, no CF, no max days/year. */
+/** Locked Lieu policy: paid, no CF, no max days/year. */
 function normalizeLieuLeaveTypePayload<T extends Partial<{
   isPaid: boolean;
-  allowHalfDay: boolean;
   carryForwardAllowed: boolean;
   maxDaysPerYear: number | null;
   maxCarryForwardDays: number | null;
@@ -152,7 +147,6 @@ function normalizeLieuLeaveTypePayload<T extends Partial<{
   return {
     ...data,
     isPaid: true,
-    allowHalfDay: false,
     carryForwardAllowed: false,
     maxDaysPerYear: null,
     maxCarryForwardDays: null
@@ -235,22 +229,19 @@ export async function getLeaveTypesForExport({
   keyword = '',
   status,
   isPaid,
-  requiresApproval,
-  allowHalfDay
+  requiresApproval
 }: {
   keyword?: string;
   status?: string;
   isPaid?: string;
   requiresApproval?: string;
-  allowHalfDay?: string;
 }): Promise<GetLeaveTypesReturn> {
   try {
     const where = buildLeaveTypeWhere({
       keyword,
       status,
       isPaid,
-      requiresApproval,
-      allowHalfDay
+      requiresApproval
     });
 
     const records = await prisma.leaveType.findMany({
@@ -363,7 +354,6 @@ export async function createLeaveType(
         description: data.description,
         isPaid: data.isPaid,
         requiresApproval: data.requiresApproval,
-        allowHalfDay: data.allowHalfDay,
         isLieuLeave,
         carryForwardAllowed,
         maxDaysPerYear: data.maxDaysPerYear ?? null,
@@ -500,16 +490,12 @@ export async function updateLeaveType(
         ...(nextIsLieu
           ? {
               isPaid: true,
-              allowHalfDay: false,
               carryForwardAllowed: false,
               maxDaysPerYear: null,
               isLieuLeave: true
             }
           : {
               ...(data.isPaid !== undefined && { isPaid: data.isPaid }),
-              ...(data.allowHalfDay !== undefined && {
-                allowHalfDay: data.allowHalfDay
-              }),
               ...(data.carryForwardAllowed !== undefined && {
                 carryForwardAllowed: nextCarryForwardAllowed
               }),
@@ -670,7 +656,6 @@ export async function getLeaveTypeOptions(): Promise<{
         id: true,
         name: true,
         code: true,
-        allowHalfDay: true,
         isLieuLeave: true,
         requiresApproval: true,
         carryForwardAllowed: true,
@@ -685,7 +670,6 @@ export async function getLeaveTypeOptions(): Promise<{
         id: record.id,
         name: record.name,
         code: record.code,
-        allowHalfDay: Boolean(record.allowHalfDay),
         isLieuLeave: Boolean(record.isLieuLeave),
         requiresApproval: Boolean(record.requiresApproval),
         carryForwardAllowed: Boolean(record.carryForwardAllowed),

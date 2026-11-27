@@ -205,7 +205,6 @@ model LeaveType {
   description          String?
   isPaid               Boolean @default(true)
   requiresApproval     Boolean @default(true)
-  allowHalfDay         Boolean @default(true)
   /// Compensatory bank for roster grantLieuLeave / Process Lieu Shift. At most one LeaveType with this true (any status); grants require status=1 (published).
   isLieuLeave          Boolean @default(false)
   maxDaysPerYear       Float?
@@ -307,9 +306,7 @@ model LeaveApplication {
   leaveTypeId   String    @db.ObjectId
   fromDate      DateTime
   toDate        DateTime
-  days          Float     @default(0) // Whole or half days (e.g. 0.5, 1)
-  /// Half-day session when days = 0.5: "AM" | "PM". Null for full-day leave.
-  halfDaySession String?
+  days          Float     @default(0) // Whole days only; half-day leave is deferred (see TIMEFRAME_ORG_QUESTIONNAIRE.md §F)
   requestedDate DateTime?
   /// Auth User.id of the approver (no cross-DB Prisma relation).
   approverId    String?   @db.ObjectId

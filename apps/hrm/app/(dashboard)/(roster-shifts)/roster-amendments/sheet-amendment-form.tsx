@@ -1637,8 +1637,6 @@ export default function SheetAmendmentForm({
                       open={open}
                       staffId={formik.values.staffId}
                       date={formik.values.rosterDate}
-                      startTime={primaryLookup?.startTime}
-                      endTime={primaryLookup?.endTime}
                       staffLabel={
                         formOptions.staff.find(
                           (s) => s.id === formik.values.staffId
@@ -1650,8 +1648,6 @@ export default function SheetAmendmentForm({
                         open={open}
                         staffId={formik.values.replacementStaffId}
                         date={formik.values.rosterDate}
-                        startTime={selectedPartner?.startTime}
-                        endTime={selectedPartner?.endTime}
                         staffLabel={selectedPartner?.staffName}
                       />
                     ) : null}
@@ -1660,8 +1656,6 @@ export default function SheetAmendmentForm({
                         open={open}
                         staffId={formik.values.replacementStaffId}
                         date={formik.values.rosterDate}
-                        startTime={primaryLookup?.startTime}
-                        endTime={primaryLookup?.endTime}
                         staffLabel={selectedReplacement?.name}
                       />
                     ) : null}

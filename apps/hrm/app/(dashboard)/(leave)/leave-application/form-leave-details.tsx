@@ -58,16 +58,12 @@ import {
 } from '@/app/actions/leave-actions/leave-application.actions';
 import { getLeaveEntitlementBalanceAction } from '@/app/actions/leave-actions/leave-entitlement.actions';
 import { formatAuditLine } from '@/lib/helpers/format-audit-line.helper';
-import {
-  computeLeaveApplicationDays,
-  formatHalfDaySessionLabel
-} from '@/lib/helpers/leave-application-days.helper';
+import { computeLeaveApplicationDays } from '@/lib/helpers/leave-application-days.helper';
 import {
   leaveApplicationFormValuesToPayload,
   leaveApplicationRecordToFormValues
 } from '@/lib/mappers/leave-application-form.mapper';
 import {
-  LEAVE_HALF_DAY_SESSION_OPTIONS,
   LIEU_SOURCE_LOOKBACK_DAYS,
   type LeaveApplicationFormValues,
   type LeaveApplicationRecord,
@@ -78,7 +74,6 @@ import {
 export type LeaveTypeFormOption = {
   id: string;
   name: string;
-  allowHalfDay?: boolean;
   isLieuLeave?: boolean;
   requiresApproval?: boolean;
 };
@@ -155,9 +150,7 @@ const emptyValues: LeaveApplicationFormValues = {
   approvedDate: null,
   lieuShiftId: '',
   comment: '',
-  outWithCancel: false,
-  isHalfDay: false,
-  halfDaySession: ''
+  outWithCancel: false
 };
 
 const emptyBalance: LeaveBalanceSnapshot = {
@@ -179,30 +172,15 @@ const validationSchema = Yup.object({
   fromDate: Yup.date().nullable().required('Date is required'),
   toDate: Yup.date()
     .nullable()
-    .when('isHalfDay', {
-      is: true,
-      then: (schema) => schema.nullable().notRequired(),
-      otherwise: (schema) =>
-        schema
-          .required('To date is required')
-          .min(Yup.ref('fromDate'), 'To date must be on or after from date')
-    }),
-  halfDaySession: Yup.string().when('isHalfDay', {
-    is: true,
-    then: (schema) =>
-      schema
-        .oneOf(['AM', 'PM'], 'Select Morning or Afternoon')
-        .required('Select Morning or Afternoon'),
-    otherwise: (schema) => schema.notRequired()
-  }),
+    .required('To date is required')
+    .min(Yup.ref('fromDate'), 'To date must be on or after from date'),
   requestedDate: Yup.date().nullable().optional(),
   approverId: Yup.string().optional(),
   comment: Yup.string().optional(),
-  outWithCancel: Yup.boolean(),
-  isHalfDay: Yup.boolean()
+  outWithCancel: Yup.boolean()
 });
 
-function previewLeaveDays(values: LeaveApplicationFormValues, allowHalfDay: boolean): {
+function previewLeaveDays(values: LeaveApplicationFormValues): {
   days: number;
   label: string;
 } {
@@ -210,28 +188,10 @@ function previewLeaveDays(values: LeaveApplicationFormValues, allowHalfDay: bool
     return { days: 0, label: '—' };
   }
 
-  const toDate = values.isHalfDay
-    ? values.fromDate
-    : values.toDate ?? values.fromDate;
-
   const days = computeLeaveApplicationDays({
     fromDate: values.fromDate,
-    toDate,
-    isHalfDay: values.isHalfDay,
-    allowHalfDay,
-    halfDaySession: values.halfDaySession
+    toDate: values.toDate ?? values.fromDate
   });
-
-  if (values.isHalfDay && (values.halfDaySession === 'AM' || values.halfDaySession === 'PM')) {
-    return {
-      days,
-      label: `${days} (${formatHalfDaySessionLabel(values.halfDaySession)})`
-    };
-  }
-
-  if (values.isHalfDay) {
-    return { days: 0, label: 'Select Morning or Afternoon' };
-  }
 
   return { days, label: String(days) };
 }
@@ -244,9 +204,7 @@ function resolveLeaveRange(values: LeaveApplicationFormValues): {
   if (!fromDate) {
     return { fromDate: null, toDate: null };
   }
-  const toDate = values.isHalfDay
-    ? values.fromDate
-    : values.toDate ?? values.fromDate;
+  const toDate = values.toDate ?? values.fromDate;
   return { fromDate, toDate: toDate ?? null };
 }
 
@@ -399,13 +357,6 @@ export default function FormLeaveDetails({
         : emptyValues,
     [selectedRecord]
   );
-
-  const leaveTypeAllowHalfDay = useMemo(() => {
-    const map = new Map(
-      leaveTypeOptions.map((opt) => [opt.id, Boolean(opt.allowHalfDay)])
-    );
-    return map;
-  }, [leaveTypeOptions]);
 
   const leaveTypeIsLieu = useMemo(() => {
     const map = new Map(
@@ -636,10 +587,7 @@ export default function FormLeaveDetails({
     if (isReadOnly) return;
     const { setErrors, setTouched, resetForm } = helpers;
 
-    const requestDays = previewLeaveDays(
-      values,
-      Boolean(leaveTypeAllowHalfDay.get(values.leaveTypeId))
-    ).days;
+    const requestDays = previewLeaveDays(values).days;
     if (
       !balance.hasEntitlement ||
       (requestDays > 0 && requestDays > balance.available)
@@ -868,17 +816,8 @@ export default function FormLeaveDetails({
             {(formik) => {
               const leaveRange = resolveLeaveRange(formik.values);
               const hasLeaveDates = Boolean(leaveRange.fromDate);
-              const allowHalfDay = Boolean(
-                leaveTypeAllowHalfDay.get(formik.values.leaveTypeId)
-              );
-              const showHalfDayControls = allowHalfDay;
-              const daysPreview = previewLeaveDays(
-                formik.values,
-                allowHalfDay
-              );
-              const effectiveToDate = formik.values.isHalfDay
-                ? formik.values.fromDate
-                : formik.values.toDate;
+              const daysPreview = previewLeaveDays(formik.values);
+              const effectiveToDate = formik.values.toDate;
               const hasBalanceContext = Boolean(
                 formik.values.staffId &&
                   formik.values.leaveTypeId &&
@@ -1024,13 +963,6 @@ export default function FormLeaveDetails({
                     value={formik.values.leaveTypeId}
                     onChange={(value) => {
                       formik.setFieldValue('leaveTypeId', value);
-                      const typeAllowsHalf = Boolean(
-                        leaveTypeAllowHalfDay.get(value)
-                      );
-                      if (!typeAllowsHalf) {
-                        formik.setFieldValue('isHalfDay', false);
-                        formik.setFieldValue('halfDaySession', '');
-                      }
                     }}
                     required
                     disabled={isReadOnly}
@@ -1047,112 +979,41 @@ export default function FormLeaveDetails({
                     </p>
                   ) : null}
 
-                  {showHalfDayControls ? (
-                    <div className="flex items-center gap-2">
-                      <input
-                        id="isHalfDay"
-                        type="checkbox"
-                        className="h-4 w-4 rounded border-border"
-                        checked={formik.values.isHalfDay}
-                        disabled={isReadOnly}
-                        onChange={(event) => {
-                          const checked = event.target.checked;
-                          formik.setFieldValue('isHalfDay', checked);
-                          formik.setFieldValue('halfDaySession', '');
-                          if (checked && formik.values.fromDate) {
-                            formik.setFieldValue(
-                              'toDate',
-                              formik.values.fromDate
-                            );
-                          }
-                        }}
-                      />
-                      <Label htmlFor="isHalfDay" className="font-normal">
-                        Half day
-                      </Label>
-                    </div>
-                  ) : null}
+                  <CustomDatePickerField
+                    id="fromDate"
+                    placeholder="From Date"
+                    value={formik.values.fromDate}
+                    onChange={(date) =>
+                      formik.setFieldValue('fromDate', date ?? null)
+                    }
+                    onBlur={formik.handleBlur}
+                    required
+                    disabled={isReadOnly}
+                    styleClasses={fieldStyleClasses}
+                    error={formik.errors.fromDate as string | undefined}
+                    touched={formik.touched.fromDate}
+                    captionLayout="dropdown"
+                    fromYear={2000}
+                    toYear={new Date().getFullYear() + 5}
+                  />
 
-                  {formik.values.isHalfDay && showHalfDayControls ? (
-                    <>
-                      <CustomDatePickerField
-                        id="fromDate"
-                        placeholder="Leave Date"
-                        value={formik.values.fromDate}
-                        onChange={(date) => {
-                          formik.setFieldValue('fromDate', date ?? null);
-                          formik.setFieldValue('toDate', date ?? null);
-                        }}
-                        onBlur={formik.handleBlur}
-                        required
-                        disabled={isReadOnly}
-                        styleClasses={fieldStyleClasses}
-                        error={formik.errors.fromDate as string | undefined}
-                        touched={formik.touched.fromDate}
-                        captionLayout="dropdown"
-                        fromYear={2000}
-                        toYear={new Date().getFullYear() + 5}
-                      />
-
-                      <CustomSelectField
-                        id="halfDaySession"
-                        placeholder="Session"
-                        label="Morning / Afternoon"
-                        options={[...LEAVE_HALF_DAY_SESSION_OPTIONS]}
-                        value={formik.values.halfDaySession}
-                        onChange={(value) =>
-                          formik.setFieldValue('halfDaySession', value)
-                        }
-                        required
-                        disabled={isReadOnly}
-                        styleClasses={fieldStyleClasses}
-                      />
-                      {formik.touched.halfDaySession &&
-                      formik.errors.halfDaySession ? (
-                        <p className="text-xs text-destructive">
-                          {formik.errors.halfDaySession}
-                        </p>
-                      ) : null}
-                    </>
-                  ) : (
-                    <>
-                      <CustomDatePickerField
-                        id="fromDate"
-                        placeholder="From Date"
-                        value={formik.values.fromDate}
-                        onChange={(date) =>
-                          formik.setFieldValue('fromDate', date ?? null)
-                        }
-                        onBlur={formik.handleBlur}
-                        required
-                        disabled={isReadOnly}
-                        styleClasses={fieldStyleClasses}
-                        error={formik.errors.fromDate as string | undefined}
-                        touched={formik.touched.fromDate}
-                        captionLayout="dropdown"
-                        fromYear={2000}
-                        toYear={new Date().getFullYear() + 5}
-                      />
-
-                      <CustomDatePickerField
-                        id="toDate"
-                        placeholder="To Date"
-                        value={formik.values.toDate}
-                        onChange={(date) =>
-                          formik.setFieldValue('toDate', date ?? null)
-                        }
-                        onBlur={formik.handleBlur}
-                        required
-                        disabled={isReadOnly}
-                        styleClasses={fieldStyleClasses}
-                        error={formik.errors.toDate as string | undefined}
-                        touched={formik.touched.toDate}
-                        captionLayout="dropdown"
-                        fromYear={2000}
-                        toYear={new Date().getFullYear() + 5}
-                      />
-                    </>
-                  )}
+                  <CustomDatePickerField
+                    id="toDate"
+                    placeholder="To Date"
+                    value={formik.values.toDate}
+                    onChange={(date) =>
+                      formik.setFieldValue('toDate', date ?? null)
+                    }
+                    onBlur={formik.handleBlur}
+                    required
+                    disabled={isReadOnly}
+                    styleClasses={fieldStyleClasses}
+                    error={formik.errors.toDate as string | undefined}
+                    touched={formik.touched.toDate}
+                    captionLayout="dropdown"
+                    fromYear={2000}
+                    toYear={new Date().getFullYear() + 5}
+                  />
 
                   <div className="rounded-md border border-border bg-muted/20 px-3 py-2 text-sm">
                     <span className="font-medium">Days: </span>
@@ -1266,28 +1127,13 @@ export default function FormLeaveDetails({
                             });
                             return;
                           }
-                          if (
-                            formik.values.isHalfDay &&
-                            !formik.values.halfDaySession
-                          ) {
-                            toast({
-                              variant: 'destructive',
-                              title: 'Missing session',
-                              description:
-                                'Select Morning or Afternoon before processing half-day shifts.'
-                            });
-                            return;
-                          }
-
                           setProcessingShifts(true);
                           try {
                             const result =
                               await processLeaveApplicationShiftsAction({
                                 staffId: formik.values.staffId,
                                 fromDate: formik.values.fromDate,
-                                toDate: effectiveToDate,
-                                isHalfDay: formik.values.isHalfDay,
-                                halfDaySession: formik.values.halfDaySession
+                                toDate: effectiveToDate
                               });
 
                             if (result.isError || !result.data) {

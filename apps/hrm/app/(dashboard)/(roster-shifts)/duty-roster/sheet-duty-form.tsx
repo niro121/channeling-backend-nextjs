@@ -1029,8 +1029,6 @@ export default function SheetDutyForm({
                         open={open}
                         staffId={formik.values.staffId}
                         date={formik.values.dutyDate}
-                        startTime={formik.values.startTime}
-                        endTime={formik.values.endTime}
                         staffLabel={selectedStaff?.name}
                       />
                     ) : null}
@@ -1041,16 +1039,12 @@ export default function SheetDutyForm({
                           open={open}
                           staffId={formik.values.staffId}
                           date={formik.values.dutyDate}
-                          startTime={formik.values.startTime}
-                          endTime={formik.values.endTime}
                           staffLabel={selectedStaff?.name}
                         />
                         <RosterLeaveHint
                           open={open}
                           staffId={formik.values.otherStaffId}
                           date={formik.values.dutyDate}
-                          startTime={formik.values.startTime}
-                          endTime={formik.values.endTime}
                           staffLabel={
                             formOptions.staff.find(
                               (s) => s.id === formik.values.otherStaffId
@@ -1065,8 +1059,6 @@ export default function SheetDutyForm({
                         open={open}
                         staffId={formik.values.otherStaffId}
                         date={formik.values.dutyDate}
-                        startTime={formik.values.startTime}
-                        endTime={formik.values.endTime}
                         staffLabel={
                           formOptions.staff.find(
                             (s) => s.id === formik.values.otherStaffId

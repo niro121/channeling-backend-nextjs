@@ -484,9 +484,7 @@ async function assertAmendmentSoftWarns(input: {
   const primaryLeave = await assertLeaveSoftWarn({
     staffId: input.staffId,
     date: input.dutyDate,
-    acknowledgedWarnings: false,
-    startTime: input.startTime,
-    endTime: input.endTime
+    acknowledgedWarnings: false
   });
   if (!primaryLeave.ok) softWarnings.push(...primaryLeave.softWarnings);
 
@@ -506,9 +504,7 @@ async function assertAmendmentSoftWarns(input: {
       staffId: input.swapStaffId,
       date: input.dutyDate,
       acknowledgedWarnings: false,
-      staffLabel: 'Partner staff',
-      startTime: input.startTime,
-      endTime: input.endTime
+      staffLabel: 'Partner staff'
     });
     if (!partnerLeave.ok) softWarnings.push(...partnerLeave.softWarnings);
 

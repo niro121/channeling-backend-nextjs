@@ -425,8 +425,6 @@ export default function SheetNightShiftForm({
                       open={open}
                       staffId={formik.values.staffId}
                       date={formik.values.shiftDate}
-                      startTime={formik.values.startTime}
-                      endTime={formik.values.endTime}
                       staffLabel={selectedStaff?.name}
                     />
 
