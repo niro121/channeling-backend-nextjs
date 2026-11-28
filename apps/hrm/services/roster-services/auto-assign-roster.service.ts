@@ -310,12 +310,14 @@ export async function generateAutoAssignDraftCells(
         const leaveWarn = await assertLeaveSoftWarn({
           staffId: candidate.staffId,
           date: candidate.date,
+          startTime: candidate.startTime,
           acknowledgedWarnings: false,
           staffLabel: candidate.staffLabel
         });
         const weeklyOffWarn = await assertWeeklyOffSoftWarn({
           staffId: candidate.staffId,
           date: candidate.date,
+          startTime: candidate.startTime,
           acknowledgedWarnings: false,
           staffLabel: candidate.staffLabel
         });
@@ -347,7 +349,8 @@ export async function generateAutoAssignDraftCells(
       if (markLeave) {
         isLeave = await hasApprovedLeaveOverlappingDuty({
           staffId: candidate.staffId,
-          date: candidate.date
+          date: candidate.date,
+          startTime: candidate.startTime
         });
       }
 

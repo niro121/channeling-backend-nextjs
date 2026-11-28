@@ -19,6 +19,7 @@ import {
 } from '@archmage/ui';
 import { formatAuditDateTime } from '@/lib/utils/date';
 import { calcTotalWorkingHours } from '@/lib/helpers/roster/shift-duration.helper';
+import { explainDutyWindow } from '@/lib/helpers/timeframe-policy.helper';
 import {
   shiftTypeFormValuesToPayload,
   shiftTypeRecordToFormValues
@@ -114,7 +115,21 @@ const validationSchema = Yup.object({
     .required('Name is required')
     .max(150, 'Must be less than 150 characters'),
   startTime: Yup.string().required('Start time is required'),
-  endTime: Yup.string().required('End time is required'),
+  endTime: Yup.string()
+    .required('End time is required')
+    .test(
+      'roster-window',
+      'This shift must fit inside one roster day (07:00AM to 07:00AM).',
+      function (endTime) {
+        const startTime = this.parent.startTime as string | undefined;
+        if (!startTime || !endTime) return true;
+        return explainDutyWindow({
+          civilDateUtc: new Date(Date.UTC(2026, 0, 5)),
+          startTime,
+          endTime
+        }).ok;
+      }
+    ),
   breakMinutes: Yup.number()
     .transform((value, original) => (original === '' ? undefined : value))
     .min(0, 'Must be 0 or greater')

@@ -10,6 +10,7 @@ import {
   calcTotalWorkingHours,
   normalizeShiftTime
 } from '@/lib/helpers/roster/shift-duration.helper';
+import { explainDutyWindow } from '@/lib/helpers/timeframe-policy.helper';
 import {
   HOLIDAY_MODES,
   type HolidayMode,
@@ -43,7 +44,11 @@ const optionalChipLabel = z
     return trimmed ? trimmed : null;
   });
 
-const shiftTypePayloadSchema = z.object({
+/**
+ * Plain object schema (no refinements) so the update schema can derive from it
+ * with `.partial()`. Zod 4 refuses `.partial()` on a refined object.
+ */
+const shiftTypeBaseSchema = z.object({
   name: z
     .string()
     .min(1, 'Name is required')
@@ -67,6 +72,22 @@ const shiftTypePayloadSchema = z.object({
   status: z.enum(SHIFT_TYPE_STATUSES).optional().default('active')
 });
 
+/** Create payload: base fields plus the roster-day (07:00 to 07:00) window rule. */
+const shiftTypePayloadSchema = shiftTypeBaseSchema.superRefine((data, ctx) => {
+  const windowCheck = explainDutyWindow({
+    civilDateUtc: new Date(Date.UTC(2026, 0, 5)),
+    startTime: data.startTime,
+    endTime: data.endTime
+  });
+  if (!windowCheck.ok) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['endTime'],
+      message: windowCheck.message
+    });
+  }
+});
+
 /** works_through never uses Public Holiday Shifts — eligibility is forced off. */
 function resolveHolidayFlags(input: {
   holidayMode: HolidayMode | string;
@@ -81,7 +102,11 @@ function resolveHolidayFlags(input: {
   };
 }
 
-const shiftTypeUpdatePayloadSchema = shiftTypePayloadSchema.partial().extend({
+/**
+ * Update payload derives from the plain base. The window rule is checked in
+ * `updateShiftType` on the merged start/end (a partial payload may carry only one).
+ */
+const shiftTypeUpdatePayloadSchema = shiftTypeBaseSchema.partial().extend({
   id: z.string().min(1, 'Shift type ID is required'),
   name: z
     .string()
@@ -516,6 +541,20 @@ export async function updateShiftType(
 
     const startTime = data.startTime ?? existing.startTime;
     const endTime = data.endTime ?? existing.endTime;
+    const windowCheck = explainDutyWindow({
+      civilDateUtc: new Date(Date.UTC(2026, 0, 5)),
+      startTime,
+      endTime
+    });
+    if (!windowCheck.ok) {
+      return {
+        success: false,
+        error: {
+          message: windowCheck.message,
+          issues: { endTime: [windowCheck.message] }
+        }
+      };
+    }
     const breakMinutes = data.breakMinutes ?? existing.breakMinutes;
     const isOvernight = data.isOvernight ?? existing.isOvernight;
     const holidayFlags = resolveHolidayFlags({

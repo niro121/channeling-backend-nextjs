@@ -33,8 +33,12 @@ import {
   assertStaffDayShiftLimit,
   getShiftsPerPersonPerDayLimit
 } from '@/lib/helpers/roster/shifts-per-person-per-day.helper';
+import { assertDutyTimeRules } from '@/lib/helpers/roster/roster-duty-time.helper';
 import {
-  shiftsOverlap,
+  explainDutyWindow,
+  rosterDayOfStart
+} from '@/lib/helpers/timeframe-policy.helper';
+import {
   shiftToInterval,
   intervalsOverlap
 } from '@/lib/helpers/roster/shift-time-overlap.helper';
@@ -841,7 +845,8 @@ export async function loadRoster(
           const allocAudit = allocationById.get(alloc.id);
           const hasApprovedLeave = approvedLeaveHitsCoverDuty({
             hits: staffLeaveHits,
-            date: alloc.date
+            date: alloc.date,
+            startTime: st?.startTime
           });
           const cell: ShiftCell = {
             allocationId: alloc.id,
@@ -1457,10 +1462,11 @@ export async function saveRosterAllocationDraft(
       };
     }
 
-    // INT-R4 — Manage Roster shifts-per-person-per-day (full calendar day).
+    // INT-R4 — Manage Roster shifts-per-person-per-day (roster day, 07:00 → 07:00).
     const dayLimit = await assertStaffDayShiftLimit({
       staffId: data.staffId,
       date: rosterDate,
+      startTime: shiftType.startTime,
       rosterCode: rosterValue,
       excludeAllocationId: data.allocationId,
       issueField: 'rosterDate'
@@ -1485,14 +1491,16 @@ export async function saveRosterAllocationDraft(
     const leaveWarn = await assertLeaveSoftWarn({
       staffId: data.staffId,
       date: rosterDate,
+      startTime: shiftType.startTime,
       acknowledgedWarnings: data.acknowledgedWarnings,
       staffLabel
     });
 
-    // Weekly off — soft warn when duty falls on covering standing assignment off day.
+    // Weekly off — soft warn when the duty's roster day is a standing off day.
     const weeklyOffWarn = await assertWeeklyOffSoftWarn({
       staffId: data.staffId,
       date: rosterDate,
+      startTime: shiftType.startTime,
       acknowledgedWarnings: data.acknowledgedWarnings,
       staffLabel
     });
@@ -1537,39 +1545,20 @@ export async function saveRosterAllocationDraft(
       };
     }
 
-    // Block overlapping duty windows with other allocations that day.
-    const sameDayOthers = await prisma.rosterAllocation.findMany({
-      where: {
-        staffId: data.staffId,
-        date: rosterDate,
-        ...(data.allocationId ? { id: { not: data.allocationId } } : {})
-      },
-      select: {
-        id: true,
-        shiftType: { select: { name: true, startTime: true, endTime: true } }
-      }
+    const timeRules = await assertDutyTimeRules({
+      staffId: data.staffId,
+      civilDate: rosterDate,
+      startTime: shiftType.startTime,
+      endTime: shiftType.endTime,
+      excludeAllocationId: data.allocationId
     });
-
-    const overlapping = sameDayOthers.find((row) =>
-      shiftsOverlap({
-        startTime: shiftType.startTime,
-        endTime: shiftType.endTime,
-        otherStartTime: row.shiftType.startTime,
-        otherEndTime: row.shiftType.endTime
-      })
-    );
-
-    if (overlapping) {
-      const otherName = overlapping.shiftType.name || 'another shift';
-      const otherWindow = `${overlapping.shiftType.startTime}–${overlapping.shiftType.endTime}`;
+    if (!timeRules.ok) {
       return {
         success: false,
         error: {
-          message: `This duty overlaps ${otherName} (${otherWindow}) on the same day`,
+          message: timeRules.message,
           issues: {
-            shiftTypeId: [
-              `Overlaps ${otherName} (${otherWindow}) — choose a non-overlapping shift`
-            ]
+            shiftTypeId: [timeRules.message]
           }
         }
       };
@@ -1952,7 +1941,8 @@ export async function publishRoster(
           date: true,
           roster: true,
           holidayId: true,
-          status: true
+          status: true,
+          shiftType: { select: { startTime: true, endTime: true, name: true } }
         }
       });
 
@@ -1974,13 +1964,33 @@ export async function publishRoster(
         };
       }
 
-      // INT-R4 — block publish when any staff exceeds Manage Roster day limit.
+      const windowViolations = draftAllocations.filter((row) => {
+        const check = explainDutyWindow({
+          civilDateUtc: row.date,
+          startTime: row.shiftType.startTime,
+          endTime: row.shiftType.endTime
+        });
+        return !check.ok;
+      });
+      if (windowViolations.length > 0) {
+        const sample = windowViolations[0];
+        return {
+          success: false,
+          error: {
+            message: `${windowViolations.length} draft duty(ies) do not fit one roster day (07:00 to 07:00). Example: ${sample.staffName || 'staff'} ${sample.shiftType.startTime}–${sample.shiftType.endTime}.`
+          }
+        };
+      }
+
+      // INT-R4 — block publish when any staff exceeds the roster-day limit.
       const counts = new Map<
         string,
         { staffId: string; staffLabel: string; date: Date; roster: string; count: number }
       >();
       for (const row of draftAllocations) {
-        const key = `${row.staffId}|${row.date.toISOString().slice(0, 10)}|${row.roster}`;
+        const rosterDay =
+          rosterDayOfStart(row.date, row.shiftType.startTime) ?? row.date;
+        const key = `${row.staffId}|${rosterDay.toISOString().slice(0, 10)}|${row.roster}`;
         const existing = counts.get(key);
         if (existing) {
           existing.count += 1;
@@ -1990,7 +2000,7 @@ export async function publishRoster(
             staffLabel: row.staffCode
               ? `${row.staffName} (${row.staffCode})`
               : row.staffName || row.staffId,
-            date: row.date,
+            date: rosterDay,
             roster: row.roster,
             count: 1
           });
@@ -2019,6 +2029,7 @@ export async function publishRoster(
       const publishSoftRows = draftAllocations.map((row) => ({
         staffId: row.staffId,
         date: row.date,
+        startTime: row.shiftType.startTime,
         staffLabel: row.staffCode
           ? `${row.staffName} (${row.staffCode})`
           : row.staffName || row.staffId
@@ -2175,11 +2186,28 @@ async function copyRosterPattern(
   }
 
   // INT-L2 + weekly-off soft-warn once for fill/copy targets.
-  const plannedTargets: Array<{ staffId: string; date: Date }> = [];
+  const plannedShiftTypes = await prisma.shiftType.findMany({
+    where: {
+      id: { in: [...new Set(sourceAllocations.map((row) => row.shiftTypeId))] }
+    },
+    select: { id: true, startTime: true }
+  });
+  const plannedStartById = new Map(
+    plannedShiftTypes.map((row) => [row.id, row.startTime])
+  );
+  const plannedTargets: Array<{
+    staffId: string;
+    date: Date;
+    startTime?: string;
+  }> = [];
   for (const alloc of sourceAllocations) {
     const targetDate = toTargetDate(alloc.date);
     if (targetDate < range.fromDate || targetDate > range.toDate) continue;
-    plannedTargets.push({ staffId: alloc.staffId, date: targetDate });
+    plannedTargets.push({
+      staffId: alloc.staffId,
+      date: targetDate,
+      startTime: plannedStartById.get(alloc.shiftTypeId)
+    });
   }
   const leaveWarn = await assertLeaveSoftWarnForAllocations({
     rows: plannedTargets,

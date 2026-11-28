@@ -312,25 +312,28 @@ function WorkingDepartmentSync({
 function LeavePreviewSync({
   staffId,
   rosterDate,
+  startTime,
   staffLabel,
   onChange
 }: {
   staffId: string;
   rosterDate: Date | null;
+  startTime: string;
   staffLabel?: string;
   onChange: (next: {
     staffId: string;
     rosterDate: Date | null;
+    startTime: string;
     staffLabel?: string;
   }) => void;
 }) {
   const previousKey = useRef('');
   useEffect(() => {
-    const key = `${staffId}|${dutyDateKey(rosterDate)}|${staffLabel ?? ''}`;
+    const key = `${staffId}|${dutyDateKey(rosterDate)}|${startTime}|${staffLabel ?? ''}`;
     if (previousKey.current === key) return;
     previousKey.current = key;
-    onChange({ staffId, rosterDate, staffLabel });
-  }, [onChange, rosterDate, staffId, staffLabel]);
+    onChange({ staffId, rosterDate, startTime, staffLabel });
+  }, [onChange, rosterDate, staffId, staffLabel, startTime]);
   return null;
 }
 
@@ -435,6 +438,7 @@ export default function SheetRosterAllocationForm({
   const [leavePreviewKey, setLeavePreviewKey] = useState('');
   const [leavePreviewStaffId, setLeavePreviewStaffId] = useState('');
   const [leavePreviewDate, setLeavePreviewDate] = useState<Date | null>(null);
+  const [leavePreviewStart, setLeavePreviewStart] = useState('');
   const [leavePreviewLabel, setLeavePreviewLabel] = useState<string | undefined>();
   const autoAdhocKeysRef = useRef<Set<string>>(new Set());
   const autoStandingKeysRef = useRef<Set<string>>(new Set());
@@ -458,6 +462,7 @@ export default function SheetRosterAllocationForm({
     open,
     staffId: leavePreviewStaffId,
     date: leavePreviewDate,
+    startTime: leavePreviewStart,
     staffLabel: leavePreviewLabel
   });
   const highlightLeaveField =
@@ -467,10 +472,12 @@ export default function SheetRosterAllocationForm({
     (next: {
       staffId: string;
       rosterDate: Date | null;
+      startTime: string;
       staffLabel?: string;
     }) => {
       setLeavePreviewStaffId(next.staffId);
       setLeavePreviewDate(next.rosterDate);
+      setLeavePreviewStart(next.startTime);
       setLeavePreviewLabel(next.staffLabel);
       setLeavePreviewKey(
         `${next.staffId}|${dutyDateKey(next.rosterDate)}`
@@ -789,6 +796,7 @@ export default function SheetRosterAllocationForm({
                   <LeavePreviewSync
                     staffId={formik.values.staffId}
                     rosterDate={formik.values.rosterDate}
+                    startTime={formik.values.startTime}
                     staffLabel={selectedStaff?.name}
                     onChange={handleLeavePreviewSync}
                   />

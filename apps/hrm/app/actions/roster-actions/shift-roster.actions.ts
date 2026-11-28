@@ -536,6 +536,7 @@ export async function getRosterLeavePreviewAction(
     const data = await getRosterLeavePreview({
       staffId: input.staffId,
       date,
+      startTime: input.startTime,
       staffLabel: input.staffLabel
     });
     return { isError: false, data, errors: {} };

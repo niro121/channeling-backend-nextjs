@@ -113,10 +113,9 @@ describe('shiftsOverlap', () => {
     expect(overlap(['07:00', 'bad'], ['07:00', '15:00'])).toBe(false);
   });
 
-  // Documents today's behaviour: both shifts are measured from their OWN day
-  // start, so an overnight shift is not compared against next-morning duties.
-  // Phase 2 (cross-date overlap) is expected to change this; update then.
-  it('does not compare an overnight tail with the next morning (current behaviour)', () => {
+  // Clock-only helper: both windows are measured from the same day start.
+  // Cross-date overlap lives in timeframe-policy.helper (dutyWindowsOverlap).
+  it('does not compare an overnight tail with another clock window by itself', () => {
     expect(overlap(['19:00', '07:00'], ['06:00', '14:00'])).toBe(false);
   });
 });

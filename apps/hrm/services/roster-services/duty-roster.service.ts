@@ -10,7 +10,7 @@ import { buildManageRosterFilterOptions } from '@/lib/helpers/roster/manage-rost
 import { assertLeaveSoftWarn } from '@/lib/helpers/roster/leave-roster-soft-warn.helper';
 import { assertWeeklyOffSoftWarn } from '@/lib/helpers/roster/weekly-off-soft-warn.helper';
 import { assertStaffDayShiftLimit } from '@/lib/helpers/roster/shifts-per-person-per-day.helper';
-import { shiftsOverlap } from '@/lib/helpers/roster/shift-time-overlap.helper';
+import { assertDutyTimeRules } from '@/lib/helpers/roster/roster-duty-time.helper';
 import { getDepartmentOptions } from '@/services/organization-services/department.service';
 import { getRoomOptions } from '@/services/organization-services/room.service';
 import { saveRosterAllocationDraft } from '@/services/roster-services/shift-roster.service';
@@ -1047,24 +1047,28 @@ export async function swapDutyAllocations(
         assertLeaveSoftWarn({
           staffId: left.staffId,
           date: dutyUtc,
+          startTime: right.shiftType.startTime,
           acknowledgedWarnings: data.acknowledgedWarnings,
           staffLabel: staffLabel(left)
         }),
         assertLeaveSoftWarn({
           staffId: right.staffId,
           date: dutyUtc,
+          startTime: left.shiftType.startTime,
           acknowledgedWarnings: data.acknowledgedWarnings,
           staffLabel: staffLabel(right)
         }),
         assertWeeklyOffSoftWarn({
           staffId: left.staffId,
           date: dutyUtc,
+          startTime: right.shiftType.startTime,
           acknowledgedWarnings: data.acknowledgedWarnings,
           staffLabel: staffLabel(left)
         }),
         assertWeeklyOffSoftWarn({
           staffId: right.staffId,
           date: dutyUtc,
+          startTime: left.shiftType.startTime,
           acknowledgedWarnings: data.acknowledgedWarnings,
           staffLabel: staffLabel(right)
         })
@@ -1089,6 +1093,45 @@ export async function swapDutyAllocations(
           requiresAck: true
         }
       };
+    }
+
+    const [leftLimit, rightLimit, leftTime, rightTime] = await Promise.all([
+      assertStaffDayShiftLimit({
+        staffId: left.staffId,
+        date: left.date,
+        startTime: right.shiftType.startTime,
+        rosterCode: left.roster,
+        excludeAllocationId: left.id
+      }),
+      assertStaffDayShiftLimit({
+        staffId: right.staffId,
+        date: right.date,
+        startTime: left.shiftType.startTime,
+        rosterCode: right.roster,
+        excludeAllocationId: right.id
+      }),
+      assertDutyTimeRules({
+        staffId: left.staffId,
+        civilDate: left.date,
+        startTime: right.shiftType.startTime,
+        endTime: right.shiftType.endTime,
+        excludeAllocationId: left.id
+      }),
+      assertDutyTimeRules({
+        staffId: right.staffId,
+        civilDate: right.date,
+        startTime: left.shiftType.startTime,
+        endTime: left.shiftType.endTime,
+        excludeAllocationId: right.id
+      })
+    ]);
+    const swapBlocked =
+      (!leftLimit.ok && leftLimit.message) ||
+      (!rightLimit.ok && rightLimit.message) ||
+      (!leftTime.ok && leftTime.message) ||
+      (!rightTime.ok && rightTime.message);
+    if (swapBlocked) {
+      return { success: false, error: { message: swapBlocked } };
     }
 
     const auditUser = toAuditUser(user);
@@ -1238,6 +1281,7 @@ export async function replaceDutyStaff(
     const dayLimit = await assertStaffDayShiftLimit({
       staffId: data.replacementStaffId,
       date: allocation.date,
+      startTime: allocation.shiftType.startTime,
       rosterCode: snapshot.roster || allocation.roster,
       excludeAllocationId: allocation.id,
       issueField: 'replacementStaffId'
@@ -1249,30 +1293,17 @@ export async function replaceDutyStaff(
       };
     }
 
-    const otherDuties = await prisma.rosterAllocation.findMany({
-      where: {
-        staffId: data.replacementStaffId,
-        date: allocation.date,
-        id: { not: allocation.id }
-      },
-      select: {
-        shiftType: { select: { name: true, startTime: true, endTime: true } }
-      }
+    const timeRules = await assertDutyTimeRules({
+      staffId: data.replacementStaffId,
+      civilDate: allocation.date,
+      startTime: allocation.shiftType.startTime,
+      endTime: allocation.shiftType.endTime,
+      excludeAllocationId: allocation.id
     });
-    const overlap = otherDuties.find((row) =>
-      shiftsOverlap({
-        startTime: allocation.shiftType.startTime,
-        endTime: allocation.shiftType.endTime,
-        otherStartTime: row.shiftType.startTime,
-        otherEndTime: row.shiftType.endTime
-      })
-    );
-    if (overlap) {
+    if (!timeRules.ok) {
       return {
         success: false,
-        error: {
-          message: `Replacement staff already has overlapping duty (${overlap.shiftType.name} ${overlap.shiftType.startTime}–${overlap.shiftType.endTime})`
-        }
+        error: { message: timeRules.message }
       };
     }
 
@@ -1287,12 +1318,14 @@ export async function replaceDutyStaff(
       assertLeaveSoftWarn({
         staffId: data.replacementStaffId,
         date: allocation.date,
+        startTime: allocation.shiftType.startTime,
         acknowledgedWarnings: data.acknowledgedWarnings,
         staffLabel: replacementLabel
       }),
       assertWeeklyOffSoftWarn({
         staffId: data.replacementStaffId,
         date: allocation.date,
+        startTime: allocation.shiftType.startTime,
         acknowledgedWarnings: data.acknowledgedWarnings,
         staffLabel: replacementLabel
       })

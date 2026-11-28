@@ -14,7 +14,10 @@ import {
   assertStaffDayShiftLimit,
   getShiftsPerPersonPerDayLimit
 } from '@/lib/helpers/roster/shifts-per-person-per-day.helper';
-import { shiftsOverlap } from '@/lib/helpers/roster/shift-time-overlap.helper';
+import {
+  assertDutyTimeRules,
+  assertStaffCanTakeDuty
+} from '@/lib/helpers/roster/roster-duty-time.helper';
 import {
   assertShiftAllowedOnHoliday,
   getCalendarHolidayOnDate
@@ -484,6 +487,7 @@ async function assertAmendmentSoftWarns(input: {
   const primaryLeave = await assertLeaveSoftWarn({
     staffId: input.staffId,
     date: input.dutyDate,
+    startTime: input.startTime,
     acknowledgedWarnings: false
   });
   if (!primaryLeave.ok) softWarnings.push(...primaryLeave.softWarnings);
@@ -491,6 +495,7 @@ async function assertAmendmentSoftWarns(input: {
   const primaryWeekly = await assertWeeklyOffSoftWarn({
     staffId: input.staffId,
     date: input.dutyDate,
+    startTime: input.startTime,
     acknowledgedWarnings: false
   });
   if (!primaryWeekly.ok) softWarnings.push(...primaryWeekly.softWarnings);
@@ -503,6 +508,7 @@ async function assertAmendmentSoftWarns(input: {
     const partnerLeave = await assertLeaveSoftWarn({
       staffId: input.swapStaffId,
       date: input.dutyDate,
+      startTime: input.startTime,
       acknowledgedWarnings: false,
       staffLabel: 'Partner staff'
     });
@@ -511,6 +517,7 @@ async function assertAmendmentSoftWarns(input: {
     const partnerWeekly = await assertWeeklyOffSoftWarn({
       staffId: input.swapStaffId,
       date: input.dutyDate,
+      startTime: input.startTime,
       acknowledgedWarnings: false,
       staffLabel: 'Partner staff'
     });
@@ -1081,9 +1088,16 @@ export async function getRosterAmendmentConflictPreview(input: {
 
     const snapshot = await getStaffSnapshot(staffId);
     const { limit } = await getShiftsPerPersonPerDayLimit(snapshot?.roster);
+    const candidate = shiftTypeId
+      ? await prisma.shiftType.findUnique({
+          where: { id: shiftTypeId },
+          select: { startTime: true, endTime: true }
+        })
+      : null;
     const dayLimit = await assertStaffDayShiftLimit({
       staffId,
       date: dutyDate,
+      startTime: candidate?.startTime,
       rosterCode: snapshot?.roster,
       excludeAllocationId: excludeId,
       issueField: 'dutyDate'
@@ -1129,21 +1143,17 @@ export async function getRosterAmendmentConflictPreview(input: {
     let infoMessage: string | null = null;
 
     let timeOverlap = false;
-    if (shiftTypeId && allocations.length > 0) {
-      const candidate = await prisma.shiftType.findUnique({
-        where: { id: shiftTypeId },
-        select: { startTime: true, endTime: true }
+    let timeMessage: string | null = null;
+    if (candidate?.startTime && candidate?.endTime) {
+      const timeRules = await assertDutyTimeRules({
+        staffId,
+        civilDate: dutyDate,
+        startTime: candidate.startTime,
+        endTime: candidate.endTime,
+        excludeAllocationId: excludeId
       });
-      if (candidate?.startTime && candidate?.endTime) {
-        timeOverlap = allocations.some((row) =>
-          shiftsOverlap({
-            startTime: candidate.startTime,
-            endTime: candidate.endTime,
-            otherStartTime: row.startTime,
-            otherEndTime: row.endTime
-          })
-        );
-      }
+      timeOverlap = !timeRules.ok;
+      timeMessage = timeRules.ok ? null : timeRules.message;
     }
 
     if (sameShiftTypeExists) {
@@ -1155,8 +1165,7 @@ export async function getRosterAmendmentConflictPreview(input: {
       blockReason = dayLimit.message;
     } else if (timeOverlap) {
       blocksSave = true;
-      blockReason =
-        'This shift overlaps another duty already rostered on the same day.';
+      blockReason = timeMessage;
     } else if (allocations.length > 0) {
       const labels = allocations
         .map((row) => `${row.shiftLabel} (${row.startTime}–${row.endTime})`)
@@ -1855,6 +1864,18 @@ async function applyApprovedAmendment(
       throw new Error('Replacement staff not found');
     }
 
+    // The duty moves to the replacement, so check their day limit and overlap.
+    const replacementFit = await assertStaffCanTakeDuty({
+      staffId: amendment.swapStaffId,
+      civilDate: dutyDate,
+      startTime: allocation.shiftType.startTime,
+      endTime: allocation.shiftType.endTime,
+      rosterCode: snapshot.roster
+    });
+    if (!replacementFit.ok) {
+      throw new Error(replacementFit.message);
+    }
+
     await tx.rosterAllocation.update({
       where: { id: allocation.id },
       data: {
@@ -1884,6 +1905,35 @@ async function applyApprovedAmendment(
     );
     if (!primary || !secondary) {
       throw new Error('Both staff must have published allocations to swap');
+    }
+
+    // Each person takes the other's shift times, so check both for day limit and overlap.
+    // Each one's own row is excluded: it is the row being changed.
+    const [primarySnapshot, secondarySnapshot] = await Promise.all([
+      getStaffSnapshot(amendment.staffId),
+      getStaffSnapshot(amendment.swapStaffId)
+    ]);
+    const primaryFit = await assertStaffCanTakeDuty({
+      staffId: amendment.staffId,
+      civilDate: dutyDate,
+      startTime: secondary.shiftType.startTime,
+      endTime: secondary.shiftType.endTime,
+      rosterCode: primarySnapshot?.roster,
+      excludeAllocationId: primary.id
+    });
+    if (!primaryFit.ok) {
+      throw new Error(primaryFit.message);
+    }
+    const secondaryFit = await assertStaffCanTakeDuty({
+      staffId: amendment.swapStaffId,
+      civilDate: dutyDate,
+      startTime: primary.shiftType.startTime,
+      endTime: primary.shiftType.endTime,
+      rosterCode: secondarySnapshot?.roster,
+      excludeAllocationId: secondary.id
+    });
+    if (!secondaryFit.ok) {
+      throw new Error(secondaryFit.message);
     }
 
     await tx.rosterAllocation.update({
@@ -1969,6 +2019,7 @@ async function applyApprovedAmendment(
     const dayLimit = await assertStaffDayShiftLimit({
       staffId: amendment.staffId,
       date: dutyDate,
+      startTime: shiftType.startTime,
       rosterCode,
       issueField: 'dutyDate'
     });
@@ -1976,29 +2027,14 @@ async function applyApprovedAmendment(
       throw new Error(dayLimit.message);
     }
 
-    const sameDayOthers = await tx.rosterAllocation.findMany({
-      where: {
-        staffId: amendment.staffId,
-        date: dutyDate
-      },
-      select: {
-        shiftType: { select: { name: true, startTime: true, endTime: true } }
-      }
+    const timeRules = await assertDutyTimeRules({
+      staffId: amendment.staffId,
+      civilDate: dutyDate,
+      startTime: shiftType.startTime,
+      endTime: shiftType.endTime
     });
-    const overlapping = sameDayOthers.find((row) =>
-      shiftsOverlap({
-        startTime: shiftType.startTime,
-        endTime: shiftType.endTime,
-        otherStartTime: row.shiftType.startTime,
-        otherEndTime: row.shiftType.endTime
-      })
-    );
-    if (overlapping) {
-      const otherName = overlapping.shiftType.name || 'another shift';
-      const otherWindow = `${overlapping.shiftType.startTime}–${overlapping.shiftType.endTime}`;
-      throw new Error(
-        `Extra duty overlaps ${otherName} (${otherWindow}) on the same day`
-      );
+    if (!timeRules.ok) {
+      throw new Error(timeRules.message);
     }
 
     const department =
