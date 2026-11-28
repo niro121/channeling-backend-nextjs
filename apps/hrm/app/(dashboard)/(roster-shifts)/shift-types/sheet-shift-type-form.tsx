@@ -19,7 +19,7 @@ import {
 } from '@archmage/ui';
 import { formatAuditDateTime } from '@/lib/utils/date';
 import { calcTotalWorkingHours } from '@/lib/helpers/roster/shift-duration.helper';
-import { explainDutyWindow } from '@/lib/helpers/timeframe-policy.helper';
+import { explainShiftTypeWindow } from '@/lib/helpers/timeframe-policy.helper';
 import {
   shiftTypeFormValuesToPayload,
   shiftTypeRecordToFormValues
@@ -123,11 +123,7 @@ const validationSchema = Yup.object({
       function (endTime) {
         const startTime = this.parent.startTime as string | undefined;
         if (!startTime || !endTime) return true;
-        return explainDutyWindow({
-          civilDateUtc: new Date(Date.UTC(2026, 0, 5)),
-          startTime,
-          endTime
-        }).ok;
+        return explainShiftTypeWindow(startTime, endTime).ok;
       }
     ),
   breakMinutes: Yup.number()
@@ -244,6 +240,8 @@ export default function SheetShiftTypeForm({
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const copy = sheetCopy(mode);
+  // Duplicate creates a new type, so only an edit of a type in use is locked.
+  const timesLocked = mode === 'edit' && Boolean(record?.inUse);
 
   const initialValues = useMemo(() => {
     if (record && (mode === 'edit' || mode === 'duplicate')) {
@@ -386,6 +384,7 @@ export default function SheetShiftTypeForm({
                     onChange={formik.handleChange}
                     onBlur={formik.handleBlur}
                     required
+                    disabled={timesLocked}
                     styleClasses={fieldStyleClasses}
                   />
                   <CustomFormField
@@ -396,8 +395,16 @@ export default function SheetShiftTypeForm({
                     onChange={formik.handleChange}
                     onBlur={formik.handleBlur}
                     required
+                    disabled={timesLocked}
                     styleClasses={fieldStyleClasses}
                   />
+                  {timesLocked ? (
+                    <p className="text-xs text-muted-foreground sm:col-span-2">
+                      Start and end times are locked because this shift type is
+                      used by assignments, allocations, or amendments. Create a
+                      new shift type to use different times.
+                    </p>
+                  ) : null}
                   <CustomFormField
                     id="breakMinutes"
                     type="number"

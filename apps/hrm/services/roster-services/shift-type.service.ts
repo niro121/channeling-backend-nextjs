@@ -10,7 +10,7 @@ import {
   calcTotalWorkingHours,
   normalizeShiftTime
 } from '@/lib/helpers/roster/shift-duration.helper';
-import { explainDutyWindow } from '@/lib/helpers/timeframe-policy.helper';
+import { explainShiftTypeWindow } from '@/lib/helpers/timeframe-policy.helper';
 import {
   HOLIDAY_MODES,
   type HolidayMode,
@@ -74,11 +74,7 @@ const shiftTypeBaseSchema = z.object({
 
 /** Create payload: base fields plus the roster-day (07:00 to 07:00) window rule. */
 const shiftTypePayloadSchema = shiftTypeBaseSchema.superRefine((data, ctx) => {
-  const windowCheck = explainDutyWindow({
-    civilDateUtc: new Date(Date.UTC(2026, 0, 5)),
-    startTime: data.startTime,
-    endTime: data.endTime
-  });
+  const windowCheck = explainShiftTypeWindow(data.startTime, data.endTime);
   if (!windowCheck.ok) {
     ctx.addIssue({
       code: 'custom',
@@ -127,6 +123,53 @@ function toIsoString(value: Date | string | null | undefined): string {
   if (value instanceof Date) return value.toISOString();
   return String(value);
 }
+
+/**
+ * Which of `ids` are used by assignments, allocations or amendments.
+ * One definition of "in use" for the delete guard, the edit lock and the
+ * register flag, so they cannot drift apart.
+ */
+async function findShiftTypeIdsInUse(ids: string[]): Promise<Set<string>> {
+  const used = new Set<string>();
+  if (ids.length === 0) return used;
+
+  const [assignments, allocations, amendmentsFrom, amendmentsTo] =
+    await Promise.all([
+      prisma.staffShiftAssignment.findMany({
+        where: { shiftTypeId: { in: ids } },
+        select: { shiftTypeId: true },
+        distinct: ['shiftTypeId']
+      }),
+      prisma.rosterAllocation.findMany({
+        where: { shiftTypeId: { in: ids } },
+        select: { shiftTypeId: true },
+        distinct: ['shiftTypeId']
+      }),
+      prisma.rosterAmendment.findMany({
+        where: { originalShiftTypeId: { in: ids } },
+        select: { originalShiftTypeId: true },
+        distinct: ['originalShiftTypeId']
+      }),
+      prisma.rosterAmendment.findMany({
+        where: { amendedShiftTypeId: { in: ids } },
+        select: { amendedShiftTypeId: true },
+        distinct: ['amendedShiftTypeId']
+      })
+    ]);
+
+  for (const row of assignments) used.add(row.shiftTypeId);
+  for (const row of allocations) used.add(row.shiftTypeId);
+  for (const row of amendmentsFrom) {
+    if (row.originalShiftTypeId) used.add(row.originalShiftTypeId);
+  }
+  for (const row of amendmentsTo) {
+    if (row.amendedShiftTypeId) used.add(row.amendedShiftTypeId);
+  }
+  return used;
+}
+
+const SHIFT_TYPE_TIME_LOCK_MESSAGE =
+  'Start and end times cannot be changed while this shift type is used by assignments, allocations, or amendments. Create a new shift type instead.';
 
 function mapShiftTypeRecord(record: any): ShiftTypeRecord {
   return {
@@ -258,10 +301,14 @@ export async function getShiftTypes(params: GetShiftTypesParams): Promise<{
     ]);
 
     const recordsWithUsers = await resolveAuthUsers(records);
+    const usedIds = await findShiftTypeIdsInUse(records.map((row) => row.id));
     return {
       success: true,
       data: {
-        records: recordsWithUsers.map(mapShiftTypeRecord),
+        records: recordsWithUsers.map((row) => ({
+          ...mapShiftTypeRecord(row),
+          inUse: usedIds.has(row.id)
+        })),
         totalRecords
       },
       message: 'Shift types fetched successfully'
@@ -316,9 +363,10 @@ export async function getShiftTypeById(id: string): Promise<{
     }
 
     const [record] = await resolveAuthUsers([shiftType]);
+    const usedIds = await findShiftTypeIdsInUse([id]);
     return {
       success: true,
-      data: mapShiftTypeRecord(record),
+      data: { ...mapShiftTypeRecord(record), inUse: usedIds.has(id) },
       message: 'Shift type fetched successfully'
     };
   } catch (error: any) {
@@ -541,11 +589,7 @@ export async function updateShiftType(
 
     const startTime = data.startTime ?? existing.startTime;
     const endTime = data.endTime ?? existing.endTime;
-    const windowCheck = explainDutyWindow({
-      civilDateUtc: new Date(Date.UTC(2026, 0, 5)),
-      startTime,
-      endTime
-    });
+    const windowCheck = explainShiftTypeWindow(startTime, endTime);
     if (!windowCheck.ok) {
       return {
         success: false,
@@ -555,6 +599,27 @@ export async function updateShiftType(
         }
       };
     }
+
+    // Saved duties, assignments and amendments keep pointing at this type, so
+    // its times must not move under them. Same rule family as the delete guard.
+    const startChanged = startTime !== existing.startTime;
+    const endChanged = endTime !== existing.endTime;
+    if (startChanged || endChanged) {
+      const usedIds = await findShiftTypeIdsInUse([id]);
+      if (usedIds.has(id)) {
+        return {
+          success: false,
+          error: {
+            message: SHIFT_TYPE_TIME_LOCK_MESSAGE,
+            issues: {
+              ...(startChanged && { startTime: [SHIFT_TYPE_TIME_LOCK_MESSAGE] }),
+              ...(endChanged && { endTime: [SHIFT_TYPE_TIME_LOCK_MESSAGE] })
+            }
+          }
+        };
+      }
+    }
+
     const breakMinutes = data.breakMinutes ?? existing.breakMinutes;
     const isOvernight = data.isOvernight ?? existing.isOvernight;
     const holidayFlags = resolveHolidayFlags({
@@ -631,17 +696,8 @@ export async function updateShiftType(
  * assignment / allocation / amendment → ShiftType FKs (Prisma Client emulation on Mongo).
  */
 async function assertShiftTypeDeletable(id: string): Promise<string | null> {
-  const [assignmentCount, allocationCount, amendmentCount] = await Promise.all([
-    prisma.staffShiftAssignment.count({ where: { shiftTypeId: id } }),
-    prisma.rosterAllocation.count({ where: { shiftTypeId: id } }),
-    prisma.rosterAmendment.count({
-      where: {
-        OR: [{ originalShiftTypeId: id }, { amendedShiftTypeId: id }]
-      }
-    })
-  ]);
-
-  if (assignmentCount > 0 || allocationCount > 0 || amendmentCount > 0) {
+  const usedIds = await findShiftTypeIdsInUse([id]);
+  if (usedIds.has(id)) {
     return 'Cannot delete a shift type that is used by assignments, allocations, or amendments.';
   }
 
@@ -692,25 +748,9 @@ export async function deleteShiftTypes(ids: string[]): Promise<{
       };
     }
 
-    const [assignmentCount, allocationCount, amendmentCount] =
-      await Promise.all([
-        prisma.staffShiftAssignment.count({
-          where: { shiftTypeId: { in: ids } }
-        }),
-        prisma.rosterAllocation.count({
-          where: { shiftTypeId: { in: ids } }
-        }),
-        prisma.rosterAmendment.count({
-          where: {
-            OR: [
-              { originalShiftTypeId: { in: ids } },
-              { amendedShiftTypeId: { in: ids } }
-            ]
-          }
-        })
-      ]);
+    const usedIds = await findShiftTypeIdsInUse(ids);
 
-    if (assignmentCount > 0 || allocationCount > 0 || amendmentCount > 0) {
+    if (usedIds.size > 0) {
       return {
         success: false,
         error: {

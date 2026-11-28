@@ -1,14 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { findUnique, update, create } = vi.hoisted(() => ({
+const {
+  findUnique,
+  update,
+  create,
+  assignmentFindMany,
+  allocationFindMany,
+  amendmentFindMany
+} = vi.hoisted(() => ({
   findUnique: vi.fn(),
   update: vi.fn(),
-  create: vi.fn()
+  create: vi.fn(),
+  assignmentFindMany: vi.fn(),
+  allocationFindMany: vi.fn(),
+  amendmentFindMany: vi.fn()
 }));
 
 vi.mock('@/lib/prisma', () => ({
   default: {
-    shiftType: { findUnique, update, create }
+    shiftType: { findUnique, update, create },
+    staffShiftAssignment: { findMany: assignmentFindMany },
+    rosterAllocation: { findMany: allocationFindMany },
+    rosterAmendment: { findMany: amendmentFindMany }
   },
   Prisma: {}
 }));
@@ -35,6 +48,9 @@ describe('shift-type.service module', () => {
     findUnique.mockReset();
     update.mockReset();
     create.mockReset();
+    assignmentFindMany.mockReset().mockResolvedValue([]);
+    allocationFindMany.mockReset().mockResolvedValue([]);
+    amendmentFindMany.mockReset().mockResolvedValue([]);
   });
 
   it('loads without throwing (schemas build at import time)', () => {
@@ -59,6 +75,60 @@ describe('shift-type.service module', () => {
     expect(bad.success).toBe(false);
     expect(bad.error?.issues?.endTime?.length).toBeGreaterThan(0);
     expect(update).not.toHaveBeenCalled();
+  });
+
+  describe('time lock while the shift type is in use', () => {
+    it('blocks a time change when duties use the shift type', async () => {
+      findUnique.mockResolvedValue(existing);
+      allocationFindMany.mockResolvedValue([{ shiftTypeId: 'st1' }]);
+
+      const result = await updateShiftType('st1', { endTime: '15:00' });
+
+      expect(result.success).toBe(false);
+      expect(result.error?.issues?.endTime?.length).toBeGreaterThan(0);
+      expect(result.error?.issues?.startTime).toBeUndefined();
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('blocks a time change when only an amendment uses the shift type', async () => {
+      findUnique.mockResolvedValue(existing);
+      amendmentFindMany
+        .mockResolvedValueOnce([{ originalShiftTypeId: 'st1' }])
+        .mockResolvedValueOnce([]);
+
+      const result = await updateShiftType('st1', { startTime: '08:00' });
+
+      expect(result.success).toBe(false);
+      expect(result.error?.issues?.startTime?.length).toBeGreaterThan(0);
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('allows other edits when the times are unchanged', async () => {
+      findUnique.mockResolvedValue(existing);
+      allocationFindMany.mockResolvedValue([{ shiftTypeId: 'st1' }]);
+      update.mockResolvedValue({ ...existing, name: 'Day shift' });
+
+      const result = await updateShiftType('st1', {
+        name: 'Day shift',
+        startTime: '07:00',
+        endTime: '19:00'
+      });
+
+      expect(result.success).toBe(true);
+      expect(update).toHaveBeenCalledTimes(1);
+      // Unchanged times never trigger the usage lookup.
+      expect(allocationFindMany).not.toHaveBeenCalled();
+    });
+
+    it('allows a time change when nothing uses the shift type', async () => {
+      findUnique.mockResolvedValue(existing);
+      update.mockResolvedValue({ ...existing, endTime: '15:00' });
+
+      const result = await updateShiftType('st1', { endTime: '15:00' });
+
+      expect(result.success).toBe(true);
+      expect(update).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('update rejects changing only startTime so the duty crosses 07:00', async () => {

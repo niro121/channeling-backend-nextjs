@@ -117,6 +117,27 @@ export function explainDutyWindow(
   return { ok: true, window };
 }
 
+/**
+ * A shift type has no date of its own. Any civil date gives the same answer
+ * (Asia/Colombo has no daylight saving), so the window check uses this one.
+ */
+const SHIFT_TYPE_CHECK_DATE_UTC = new Date(Date.UTC(2026, 0, 5));
+
+/**
+ * Window rule for a shift type's start and end times. The Shift Types form and
+ * the shift-type service both call this, so the rule lives in one place.
+ */
+export function explainShiftTypeWindow(
+  startTime: string,
+  endTime: string
+): { ok: true; window: DutyWindow } | { ok: false; message: string } {
+  return explainDutyWindow({
+    civilDateUtc: SHIFT_TYPE_CHECK_DATE_UTC,
+    startTime,
+    endTime
+  });
+}
+
 /** [start, end) overlap. Touching at the boundary is not an overlap. */
 export function dutyWindowsOverlap(a: DutyWindow, b: DutyWindow): boolean {
   return a.start.getTime() < b.end.getTime() && b.start.getTime() < a.end.getTime();

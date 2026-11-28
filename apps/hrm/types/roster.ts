@@ -128,6 +128,11 @@ export type ShiftTypeRecord = RosterAuditFields & {
   holidayEligible: boolean;
   holidayMode: HolidayMode | string;
   status: ShiftTypeStatus | string;
+  /**
+   * True when assignments, allocations or amendments use this type. Start and
+   * end times are locked while it is true. Set by the list and by-id queries.
+   */
+  inUse?: boolean;
 };
 
 export type ShiftTypePayload = {

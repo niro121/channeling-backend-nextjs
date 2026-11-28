@@ -1,18 +1,23 @@
-/** Local calendar midnight (strips time for inclusive day math). */
-export function startOfLocalDay(value: Date): Date {
-  return new Date(value.getFullYear(), value.getMonth(), value.getDate());
-}
+import { colomboCivilDayUtc } from '@/lib/helpers/attendance-timezone.helper';
 
-/** Inclusive whole calendar days between from and to (ignores weekends/holidays). */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Inclusive whole calendar days between from and to (ignores weekends/holidays).
+ *
+ * Days are Asia/Colombo civil dates, so the count does not depend on the
+ * timezone of the server or the browser. Each date is turned into UTC midnight
+ * of its Colombo civil date first, and UTC has no daylight saving, so a range
+ * that crosses a clock change on the host still counts whole days.
+ */
 export function computeInclusiveCalendarDays(fromDate: Date, toDate: Date): number {
-  const from = startOfLocalDay(fromDate).getTime();
-  const to = startOfLocalDay(toDate).getTime();
-  if (Number.isNaN(from) || Number.isNaN(to) || to < from) return 0;
-  return Math.floor((to - from) / (24 * 60 * 60 * 1000)) + 1;
-}
-
-export function isSameLocalDay(a: Date, b: Date): boolean {
-  return startOfLocalDay(a).getTime() === startOfLocalDay(b).getTime();
+  if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+    return 0;
+  }
+  const from = colomboCivilDayUtc(fromDate).getTime();
+  const to = colomboCivilDayUtc(toDate).getTime();
+  if (to < from) return 0;
+  return Math.round((to - from) / DAY_MS) + 1;
 }
 
 /**

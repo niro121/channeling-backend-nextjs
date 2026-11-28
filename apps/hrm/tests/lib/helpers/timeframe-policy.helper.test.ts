@@ -4,9 +4,33 @@ import {
   dutyFitsRosterDay,
   dutyWindowsOverlap,
   explainDutyWindow,
+  explainShiftTypeWindow,
   minRestShortfallMinutes,
   rosterDayOfStart
 } from '@/lib/helpers/timeframe-policy.helper';
+
+describe('explainShiftTypeWindow', () => {
+  it('allows shifts inside one roster day', () => {
+    expect(explainShiftTypeWindow('07:00', '15:00').ok).toBe(true);
+    expect(explainShiftTypeWindow('19:00', '07:00').ok).toBe(true);
+    expect(explainShiftTypeWindow('07:00', '07:00').ok).toBe(true);
+  });
+
+  it('blocks shifts that cross 07:00', () => {
+    expect(explainShiftTypeWindow('05:00', '13:00').ok).toBe(false);
+    expect(explainShiftTypeWindow('06:00', '14:00').ok).toBe(false);
+    expect(explainShiftTypeWindow('19:00', '08:00').ok).toBe(false);
+  });
+
+  it('gives the same answer as the dated check', () => {
+    const dated = explainDutyWindow({
+      civilDateUtc: new Date('2026-07-15T00:00:00.000Z'),
+      startTime: '19:00',
+      endTime: '08:00'
+    });
+    expect(explainShiftTypeWindow('19:00', '08:00').ok).toBe(dated.ok);
+  });
+});
 
 const monday = new Date('2026-03-02T00:00:00.000Z'); // Monday
 const sunday = new Date('2026-03-01T00:00:00.000Z');
