@@ -125,7 +125,7 @@ export async function updatePatientBillDetailsAction(
   details: Pick<
     PatientBillDraft,
     'admissionDate' | 'dischargeDate' | 'customerName' | 'customerNicPhone' | 'customerAddress'
-  >
+  > & { mrn?: string }
 ) {
   await requirePermission('patient-bills', 'edit');
   const session = await fetchServerSession();

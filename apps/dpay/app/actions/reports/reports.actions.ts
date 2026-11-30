@@ -299,6 +299,7 @@ export async function getAdmissionListReportExportAction(
     const data: AdmissionListReportExportRow[] = items.map((item) => ({
       billNumber: item.billNumber,
       bxtNumber: item.bxtNumber,
+      mrn: item.mrn || '—',
       patientName: item.patientName,
       patientNicPhone: item.patientNicPhone || '—',
       patientAddress: item.patientAddress || '—',

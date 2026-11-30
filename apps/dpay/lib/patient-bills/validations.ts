@@ -5,6 +5,7 @@ import type {
   PatientBillFormErrors,
 } from '@/types/patient-bill';
 import { isLineItemFilled } from '@/lib/patient-bills/calculations';
+import { validateMrn } from '@/lib/patient-bills/mrn';
 
 export function clampAmount(value: number): number {
   if (!Number.isFinite(value) || value < 0) return 0;
@@ -108,9 +109,19 @@ export function isDischargeBeforeAdmission(
  * Validates admission and customer fields only (edit bill page).
  */
 export function validatePatientBillDetailsForm(
-  draft: Pick<PatientBillDraft, 'admissionDate' | 'dischargeDate' | 'customerName'>
+  draft: Pick<PatientBillDraft, 'admissionDate' | 'dischargeDate' | 'customerName'> & {
+    mrn?: string;
+  },
+  options: { mrnRequired?: boolean } = {}
 ): PatientBillFormErrors {
   const errors: PatientBillFormErrors = {};
+
+  // Legacy bills without an MRN may be edited without entering one;
+  // a value, when entered, must still match the MRN format.
+  const mrnError = validateMrn(draft.mrn, { required: options.mrnRequired ?? false });
+  if (mrnError) {
+    errors.mrn = mrnError;
+  }
 
   if (!draft.admissionDate) {
     errors.admissionDate = 'Admission date is required';
@@ -128,7 +139,9 @@ export function validatePatientBillDetailsForm(
 }
 
 export function hasPatientBillDetailsErrors(errors: PatientBillFormErrors): boolean {
-  return Boolean(errors.admissionDate || errors.dischargeDate || errors.customerName);
+  return Boolean(
+    errors.mrn || errors.admissionDate || errors.dischargeDate || errors.customerName
+  );
 }
 
 /**
@@ -143,6 +156,11 @@ export function validatePatientBillForm(draft: PatientBillDraft): PatientBillFor
     errors.bxtNumber = 'BHT number is required';
   } else if (!/^[A-Za-z0-9/-]{3,30}$/.test(bhtNo)) {
     errors.bxtNumber = 'Use 3-30 letters, numbers, "/" or "-" only';
+  }
+
+  const mrnError = validateMrn(draft.mrn, { required: true });
+  if (mrnError) {
+    errors.mrn = mrnError;
   }
 
   if (!draft.admissionDate) {
@@ -176,7 +194,13 @@ export function validatePatientBillForm(draft: PatientBillDraft): PatientBillFor
 }
 
 export function hasValidationErrors(errors: PatientBillFormErrors): boolean {
-  if (errors.bxtNumber || errors.admissionDate || errors.dischargeDate || errors.customerName) {
+  if (
+    errors.bxtNumber ||
+    errors.mrn ||
+    errors.admissionDate ||
+    errors.dischargeDate ||
+    errors.customerName
+  ) {
     return true;
   }
   if (errors.lineItems && Object.keys(errors.lineItems).length > 0) return true;

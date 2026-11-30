@@ -50,7 +50,12 @@ export function PatientBillForm({ bill, isEditPage = false }: PatientBillFormPro
 
     const stored = loadDraft();
     if (stored) {
-      setDraft({ ...stored, billNumber: '', admissionDate: new Date().toISOString() });
+      setDraft({
+        ...stored,
+        mrn: stored.mrn ?? '',
+        billNumber: '',
+        admissionDate: new Date().toISOString(),
+      });
     }
     setHydrated(true);
   }, [isEditPage, loadDraft]);
@@ -69,7 +74,7 @@ export function PatientBillForm({ bill, isEditPage = false }: PatientBillFormPro
 
   const handleSaveBill = () => {
     const validationErrors = isEditPage
-      ? validatePatientBillDetailsForm(draft)
+      ? validatePatientBillDetailsForm(draft, { mrnRequired: Boolean(bill?.mrn?.trim()) })
       : validatePatientBillForm(draft);
     setErrors(validationErrors);
 
@@ -94,6 +99,7 @@ export function PatientBillForm({ bill, isEditPage = false }: PatientBillFormPro
           customerName: draft.customerName,
           customerNicPhone: draft.customerNicPhone,
           customerAddress: draft.customerAddress,
+          mrn: draft.mrn,
         });
         if (!result.success) {
           toast({
@@ -179,6 +185,7 @@ export function PatientBillForm({ bill, isEditPage = false }: PatientBillFormPro
             errors={errors}
             onChange={updateDraft}
             lockAdmissionDate={!isEditPage}
+            mrnRequired={!isEditPage || Boolean(bill?.mrn?.trim())}
           />
         </div>
         {!isEditPage && <BillSummaryCard summary={summary} />}
