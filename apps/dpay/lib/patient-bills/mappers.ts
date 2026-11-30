@@ -8,6 +8,7 @@ import type {
 import { calculateSubtotal, isLineItemFilled } from '@/lib/patient-bills/calculations';
 import { computeBillPaymentStatus } from '@/lib/patient-bills/payment-status';
 import { normalizeLineItemStatus } from '@/lib/patient-bills/line-item-status';
+import { normalizeMrn } from '@/lib/patient-bills/mrn';
 
 type BillWithItems = {
   id: string;
@@ -36,6 +37,7 @@ type BillDetailRecord = {
   customerName: string;
   customerNicPhone: string | null;
   customerAddress: string | null;
+  mrn?: string | null;
   totalAmount: number;
   paidAmount: number;
   outstandingAmount: number;
@@ -173,6 +175,7 @@ export function mapPatientBillDetail(record: BillDetailRecord): PatientBillDetai
     customerName: record.customerName,
     customerNicPhone: record.customerNicPhone,
     customerAddress: record.customerAddress,
+    mrn: record.mrn ?? null,
     admissionDate: record.admissionDate.toISOString(),
     dischargeDate: record.dischargeDate?.toISOString() ?? null,
     totalAmount: record.totalAmount,
@@ -200,6 +203,7 @@ export function recordToDraft(record: PatientBillDetail): PatientBillDraft {
     customerName: record.customerName,
     customerNicPhone: record.customerNicPhone ?? '',
     customerAddress: record.customerAddress ?? '',
+    mrn: record.mrn ?? '',
     lineItems: record.lineItems,
   };
 }
@@ -228,6 +232,7 @@ export function draftToCreatePayload(draft: PatientBillDraft) {
     customerName: draft.customerName.trim(),
     customerNicPhone: draft.customerNicPhone.trim() || null,
     customerAddress: draft.customerAddress.trim() || null,
+    mrn: normalizeMrn(draft.mrn) || null,
     totalAmount,
     paidAmount: 0,
     outstandingAmount: totalAmount,

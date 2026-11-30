@@ -3,7 +3,9 @@ import { requireActiveShift } from '@/lib/dpay-shift';
 import type { PatientBillDraft } from '@/types/patient-bill';
 import { draftToCreatePayload } from '@/lib/patient-bills/mappers';
 import { BILL_LINE_ITEM_STATUS } from '@/lib/patient-bills/line-item-status';
-import { getNextSequenceNumber, isUniqueConstraintError } from '@/lib/patient-bills/sequence';
+import { isUniqueConstraintError } from '@/lib/patient-bills/sequence';
+import { reserveNextBillNumber } from '@/lib/patient-bills/bill-number';
+import { validateMrn } from '@/lib/patient-bills/mrn';
 import {
   DISCHARGE_BEFORE_ADMISSION,
   isDischargeBeforeAdmission,
@@ -14,7 +16,6 @@ export type CreatePatientBillResult =
   | { success: false; message: string };
 
 const MAX_NUMBER_RETRIES = 3;
-const BILL_SCOPE_KEY = 'patient-bill-bill';
 
 function isBhtDuplicateError(error: unknown): boolean {
   if (!isUniqueConstraintError(error)) return false;
@@ -42,6 +43,11 @@ export async function createPatientBill(
       return { success: false, message: 'BHT number is required.' };
     }
 
+    const mrnError = validateMrn(draft.mrn, { required: true });
+    if (mrnError) {
+      return { success: false, message: mrnError };
+    }
+
     if (isDischargeBeforeAdmission(draft.admissionDate, draft.dischargeDate)) {
       return { success: false, message: DISCHARGE_BEFORE_ADMISSION };
     }
@@ -55,14 +61,14 @@ export async function createPatientBill(
     }
 
     for (let attempt = 1; attempt <= MAX_NUMBER_RETRIES; attempt++) {
-      const billResult = await getNextSequenceNumber(BILL_SCOPE_KEY, { startFrom: 1 });
+      const billResult = await reserveNextBillNumber();
       if (!billResult.success) {
         return {
           success: false,
-          message: 'Unable to generate bill number. Please try again.',
+          message: 'Monthly bill number limit reached. Please contact support.',
         };
       }
-      const billNumber = `BILL-${String(billResult.value).padStart(6, '0')}`;
+      const billNumber = billResult.billNumber;
 
       try {
         const bill = await prisma.$transaction(async (tx) => {
@@ -75,6 +81,7 @@ export async function createPatientBill(
               customerName: payload.customerName,
               customerNicPhone: payload.customerNicPhone,
               customerAddress: payload.customerAddress,
+              mrn: payload.mrn,
               totalAmount: payload.totalAmount,
               paidAmount: payload.paidAmount,
               outstandingAmount: payload.outstandingAmount,

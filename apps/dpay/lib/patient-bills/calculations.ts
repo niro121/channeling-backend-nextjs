@@ -1,11 +1,13 @@
 import type { BillLineItem, PatientBillSummary } from '@/types/patient-bill';
+import { DEFAULT_LINE_ITEM_DESCRIPTION } from '@/lib/patient-bills/line-item-defaults';
 
 export function isLineItemFilled(item: BillLineItem): boolean {
-  return (
-    item.doctorName.trim() !== '' ||
-    item.description.trim() !== '' ||
-    item.amount > 0
-  );
+  const description = item.description.trim();
+  // The pre-filled default description alone does not make a row "filled".
+  const hasCustomDescription =
+    description !== '' && description !== DEFAULT_LINE_ITEM_DESCRIPTION;
+
+  return item.doctorName.trim() !== '' || hasCustomDescription || item.amount > 0;
 }
 
 export function countFilledLineItems(lineItems: BillLineItem[]): number {

@@ -81,6 +81,13 @@ export function PatientBillDetailView({ bill }: PatientBillDetailViewProps) {
               <span className="mx-2 text-border">·</span>
               <span className="font-medium">Bill</span>{' '}
               <span className="font-mono font-medium text-foreground">{bill.billNumber}</span>
+              {bill.mrn ? (
+                <>
+                  <span className="mx-2 text-border">·</span>
+                  <span className="font-medium">MRN</span>{' '}
+                  <span className="font-mono font-medium text-foreground">{bill.mrn}</span>
+                </>
+              ) : null}
             </p>
             {isDraft ? (
               <p className="text-sm text-sky-800">

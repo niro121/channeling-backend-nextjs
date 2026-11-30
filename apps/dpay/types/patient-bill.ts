@@ -128,6 +128,7 @@ export type PatientBillDetail = {
   customerName: string;
   customerNicPhone?: string | null;
   customerAddress?: string | null;
+  mrn?: string | null;
   admissionDate: string;
   dischargeDate?: string | null;
   totalAmount: number;
@@ -221,6 +222,7 @@ export type PatientBillDraft = {
   customerName: string;
   customerNicPhone: string;
   customerAddress: string;
+  mrn: string;
   lineItems: BillLineItem[];
 };
 
@@ -233,6 +235,7 @@ export type PatientBillSummary = {
 
 export type PatientBillFormErrors = {
   bxtNumber?: string;
+  mrn?: string;
   admissionDate?: string;
   dischargeDate?: string;
   customerName?: string;
