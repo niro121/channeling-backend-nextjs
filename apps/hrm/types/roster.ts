@@ -506,6 +506,13 @@ export type ShiftCell = {
   updatedAt?: string | null;
   createdUser?: AuthUserSummary | null;
   updatedUser?: AuthUserSummary | null;
+  /** Duty place and supervisor names for the read-only details sheet. */
+  dutyLocation?: string;
+  supervisorName?: string;
+  /** Shift Roster may replace or remove this duty here (draft, no PH / night / overnight data). */
+  editableHere?: boolean;
+  /** Module that owns a duty this grid cannot change. */
+  ownerModule?: 'roster_amendments' | 'public_holiday' | 'night' | 'overnight' | null;
 };
 
 export type RosterStaffRow = {
@@ -527,6 +534,13 @@ export type RosterStaffRow = {
    * (Allocate hidden; use Roster Amendments → Extra Duty).
    */
   publishedLockByDay?: Record<string, boolean>;
+  /** Day ISO → cell context (weekly off, holiday, roster day limit). */
+  dayContext?: Record<string, RosterDayCellContext>;
+  /** Active standing assignments overlapping the loaded range. */
+  assignments?: RosterRowAssignment[];
+  /** The staff member's own Manage Roster code ('' when none). */
+  rosterCode?: string;
+  hasHomeRoster?: boolean;
   totalHours: number;
   otHours: number;
   status: 'published' | 'draft' | 'amended' | 'none';
@@ -566,6 +580,57 @@ export type ShiftTypeChip = {
   name: string;
   timeRange: string;
   durationHours: number;
+  /** `works_through` runs on gazetted holidays; `observes` (default) does not. */
+  holidayMode?: string | null;
+  /** Observes shifts that Public Holiday Shifts may staff on a holiday. */
+  holidayEligible?: boolean;
+};
+
+/**
+ * A duty a standing Shift Assignment plans for an empty day.
+ * Nothing is saved until the row is filled; the grid shows it as a ghost chip.
+ */
+export type PlannedDutyCell = {
+  assignmentId: string;
+  assignmentCode: string;
+  shiftTypeId: string;
+  shiftCode: string;
+  shiftName: string;
+  timeRange: string;
+  /** `works_through` shifts keep rostering on gazetted holidays. */
+  holidayMode: string | null;
+  autoAssign: boolean;
+  /** Department of the Manage Roster this assignment belongs to. */
+  rosterDepartmentId: string;
+  rosterDepartmentName: string;
+};
+
+/** Standing assignment facts shown in the row's fill and view sheets. */
+export type RosterRowAssignment = {
+  id: string;
+  code: string;
+  shiftName: string;
+  shiftCode: string;
+  timeRange: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  weeklyOffDay: string;
+  autoAssign: boolean;
+  rotationPattern: string;
+};
+
+/** Per staff × day facts the grid needs to decide what a cell offers. */
+export type RosterDayCellContext = {
+  /** Duty a standing assignment plans here (empty days only). */
+  planned?: PlannedDutyCell | null;
+  /** Standing weekly off day. */
+  weeklyOff: boolean;
+  /** Gazetted holiday name on this day, if any. */
+  holidayName: string | null;
+  /** Duties already on this roster day (07:00 → 07:00), all shifts. */
+  rosterUsed: number;
+  /** Manage Roster shifts-per-person-per-day for this staff member. */
+  rosterLimit: number;
 };
 
 /** Print / Excel / PDF row cap chosen in the export scope dialog. */
@@ -625,7 +690,7 @@ export type LoadRosterResult = {
   holidayByDay?: Record<string, string>;
 };
 
-export const ROSTER_ALLOCATION_SOURCES = ['standing', 'adhoc'] as const;
+export const ROSTER_ALLOCATION_SOURCES = ['standing', 'adhoc', 'extra'] as const;
 export type RosterAllocationSource = (typeof ROSTER_ALLOCATION_SOURCES)[number];
 
 /** Live INT-L2 leave hint for duty-writing sheets (not Shift Assignment). */
@@ -653,8 +718,6 @@ export type SaveRosterAllocationDraftPayload = {
   unit?: string | null;
   designation?: string | null;
   roster?: string | null;
-  isLeave?: boolean;
-  otHours?: number;
   comments?: string | null;
   dutyLocation?: string | null;
   dutyLocationDepartmentId?: string | null;
@@ -734,6 +797,8 @@ export type DutyRosterFilterOptions = {
 export type DutyRosterShiftOption = RosterFilterOption & {
   startTime: string;
   endTime: string;
+  /** Net working hours (times minus break). Used for Total Hours on Shift Roster. */
+  durationHours?: number;
 };
 
 export type DutyRosterStaffOption = RosterFilterOption & {
@@ -875,11 +940,6 @@ export type ReplaceDutyPayload = {
 export type UpdateDutyAttendancePayload = {
   allocationId: string;
   attendance: DutyAttendance | string | null;
-};
-
-export type ToggleRosterAllocationLeavePayload = {
-  allocationId: string;
-  isLeave: boolean;
 };
 
 /* ---------------------------------

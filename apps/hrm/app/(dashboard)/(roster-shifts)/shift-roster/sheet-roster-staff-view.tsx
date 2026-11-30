@@ -89,6 +89,20 @@ export default function SheetRosterStaffView({
         ? dayLabel(rangeDays[0])
         : `${dayLabel(rangeDays[0])} – ${dayLabel(rangeDays[rangeDays.length - 1])}`;
 
+  const plannedDays = useMemo(() => {
+    if (!record?.dayContext) return [] as string[];
+    return rangeDays.filter((d) => record.dayContext?.[d]?.planned);
+  }, [rangeDays, record]);
+
+  const statusCounts = useMemo(() => {
+    const counts = { draft: 0, published: 0, amended: 0 };
+    for (const { shift } of duties) {
+      const key = String(shift.status) as keyof typeof counts;
+      if (key in counts) counts[key]++;
+    }
+    return counts;
+  }, [duties]);
+
   const approvedLeaveDays = useMemo(() => {
     if (!record?.approvedLeaveByDay) return [] as string[];
     return rangeDays.filter((d) => record.approvedLeaveByDay?.[d]);
@@ -154,6 +168,84 @@ export default function SheetRosterStaffView({
                     {approvedLeaveDays
                       .map((d) => format(parseISO(d), 'dd MMM'))
                       .join(', ')}
+                  </p>
+                ) : null}
+              </section>
+
+              <section className="space-y-3">
+                <h3 className="text-sm font-semibold text-foreground">
+                  Standing assignments
+                </h3>
+                {record.assignments?.length ? (
+                  <ul className="space-y-2">
+                    {record.assignments.map((assignment) => (
+                      <li
+                        key={assignment.id}
+                        className="rounded-md border border-border bg-background px-3 py-2.5"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <p className="text-sm font-medium text-foreground">
+                            {assignment.code} · {assignment.shiftName}
+                            <span className="text-muted-foreground">
+                              {' '}
+                              · {assignment.timeRange}
+                            </span>
+                          </p>
+                          <Badge
+                            variant="secondary"
+                            className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                          >
+                            {assignment.autoAssign
+                              ? 'Auto Assign on'
+                              : 'Auto Assign off'}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {assignment.effectiveFrom} –{' '}
+                          {assignment.effectiveTo ?? 'open'} · weekly off{' '}
+                          {assignment.weeklyOffDay || 'none'}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="rounded-md border border-dashed border-border bg-muted/20 px-3 py-4 text-sm text-muted-foreground">
+                    No active standing assignment in this range.
+                  </p>
+                )}
+                <div className="grid grid-cols-2 gap-3 rounded-md border border-border bg-muted/20 px-3 py-2.5 text-xs text-muted-foreground sm:grid-cols-4">
+                  <p>
+                    <span className="block text-sm font-semibold text-foreground">
+                      {statusCounts.draft}
+                    </span>
+                    Draft
+                  </p>
+                  <p>
+                    <span className="block text-sm font-semibold text-foreground">
+                      {statusCounts.published}
+                    </span>
+                    Published
+                  </p>
+                  <p>
+                    <span className="block text-sm font-semibold text-foreground">
+                      {statusCounts.amended}
+                    </span>
+                    Amended
+                  </p>
+                  <p>
+                    <span className="block text-sm font-semibold text-foreground">
+                      {plannedDays.length}
+                    </span>
+                    Planned, not filled
+                  </p>
+                </div>
+                {plannedDays.length > 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    Planned, not yet on the roster:{' '}
+                    {plannedDays
+                      .map((d) => format(parseISO(d), 'dd MMM'))
+                      .join(', ')}
+                    . Use Allocate days on the row to fill them.
                   </p>
                 ) : null}
               </section>

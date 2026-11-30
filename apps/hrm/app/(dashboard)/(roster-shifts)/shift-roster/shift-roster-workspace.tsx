@@ -35,6 +35,9 @@ import SectionRosterFilters, {
 import SectionRosterGrid from './section-roster-grid';
 import SectionRosterInstructions from './section-roster-instructions';
 import SectionRosterSummary from './section-roster-summary';
+import SheetDutyDetails from './sheet-duty-details';
+import SheetExtraDutyForm from './sheet-extra-duty-form';
+import SheetFillRow from './sheet-fill-row';
 import SheetRosterAllocationForm from './sheet-roster-allocation-form';
 import SheetRosterAllocationHistory from './sheet-roster-allocation-history';
 import SheetRosterStaffView from './sheet-roster-staff-view';
@@ -339,7 +342,31 @@ function ShiftRosterWorkspaceInner({
         onExportRoster={loadExportBundle}
       />
 
-      {formTarget ? (
+      {formTarget && formTarget.mode === 'extra' && formTarget.row && formTarget.dateIso ? (
+        <SheetExtraDutyForm
+          open
+          row={formTarget.row}
+          dateIso={formTarget.dateIso}
+          shift={formTarget.shift}
+          shiftTypes={data.shiftTypes}
+          holidayName={
+            formTarget.row.dayContext?.[formTarget.dateIso]?.holidayName ??
+            data.holidayByDay?.[formTarget.dateIso] ??
+            null
+          }
+          workingDepartmentId={
+            formOptions.staff.find((s) => s.id === formTarget.row?.staffId)
+              ?.workingDepartmentId ?? ''
+          }
+          periodFromDate={filters.fromDate}
+          periodToDate={filters.toDate}
+          onOpenChange={(next) => {
+            if (!next) closeFormSheet();
+          }}
+        />
+      ) : null}
+
+      {formTarget && formTarget.mode !== 'extra' ? (
         <SheetRosterAllocationForm
           open
           target={formTarget}
@@ -360,6 +387,14 @@ function ShiftRosterWorkspaceInner({
         onOpenChange={(next) => {
           if (!next) closeHistorySheet();
         }}
+      />
+
+      <SheetDutyDetails />
+
+      <SheetFillRow
+        dayIsos={data.dayIsos}
+        holidayByDay={data.holidayByDay ?? {}}
+        formOptions={formOptions}
       />
 
       <SheetRosterStaffView

@@ -10,6 +10,8 @@ import { buildManageRosterFilterOptions } from '@/lib/helpers/roster/manage-rost
 import { assertLeaveSoftWarn } from '@/lib/helpers/roster/leave-roster-soft-warn.helper';
 import { assertWeeklyOffSoftWarn } from '@/lib/helpers/roster/weekly-off-soft-warn.helper';
 import { assertStaffDayShiftLimit } from '@/lib/helpers/roster/shifts-per-person-per-day.helper';
+import { assignmentEffectiveToLowerBound } from '@/lib/helpers/attendance-timezone.helper';
+import { isDutyInsideStandingWindow } from '@/lib/helpers/roster/roster-day-rules';
 import { assertDutyTimeRules } from '@/lib/helpers/roster/roster-duty-time.helper';
 import { getDepartmentOptions } from '@/services/organization-services/department.service';
 import { getRoomOptions } from '@/services/organization-services/room.service';
@@ -371,7 +373,10 @@ export async function getDutyRoster(params: GetDutyRosterParams): Promise<{
     const assignmentWhere: Prisma.StaffShiftAssignmentWhereInput = {
       status: 'active',
       effectiveFrom: { lte: toUtc },
-      OR: [{ effectiveTo: null }, { effectiveTo: { gte: fromUtc } }]
+      OR: [
+        { effectiveTo: null },
+        { effectiveTo: { gte: assignmentEffectiveToLowerBound(fromUtc) } }
+      ]
     };
     if (params.department) assignmentWhere.department = params.department;
     if (params.unit) assignmentWhere.unit = params.unit;
@@ -561,7 +566,8 @@ export async function getDutyRosterFormOptions(): Promise<{
             name: true,
             code: true,
             startTime: true,
-            endTime: true
+            endTime: true,
+            durationHours: true
           }
         }),
         prisma.department.findMany({
@@ -657,7 +663,8 @@ export async function getDutyRosterFormOptions(): Promise<{
           id: shift.id,
           name: shift.code ? `${shift.code} — ${shift.name}` : shift.name,
           startTime: shift.startTime,
-          endTime: shift.endTime
+          endTime: shift.endTime,
+          durationHours: shift.durationHours
         })),
         supervisors: staff.map((record) => ({
           id: record.id,
@@ -725,7 +732,10 @@ export async function getStaffStandingAssignmentsForDuty(
         staffId: id,
         status: { in: ['active', 'pending'] },
         effectiveFrom: { lt: nextDay },
-        OR: [{ effectiveTo: null }, { effectiveTo: { gte: day } }]
+        OR: [
+          { effectiveTo: null },
+          { effectiveTo: { gte: assignmentEffectiveToLowerBound(day) } }
+        ]
       },
       orderBy: [{ effectiveFrom: 'desc' }],
       select: {
@@ -757,6 +767,13 @@ export async function getStaffStandingAssignmentsForDuty(
 
     const data: DutyRosterStandingAssignmentOption[] = rows
       .filter((row) => row.shiftType.status === 'active')
+      .filter((row) =>
+        isDutyInsideStandingWindow({
+          dutyDate: day,
+          effectiveFrom: row.effectiveFrom,
+          effectiveTo: row.effectiveTo
+        })
+      )
       .map((row) => {
         const shiftLabel = row.shiftType.code
           ? `${row.shiftType.code} — ${row.shiftType.name}`

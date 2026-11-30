@@ -379,6 +379,19 @@ function parseInstitutionId(value: string | null | undefined): number | null {
   return Number.isFinite(parsed) && parsed >= 0 && parsed <= 3 ? parsed : null;
 }
 
+const OBJECT_ID_PATTERN = /^[a-f0-9]{24}$/i;
+
+/** Returns the department name for a department id; other values are returned unchanged. */
+async function resolveRosterDepartmentName(value: string): Promise<string> {
+  const trimmed = value.trim();
+  if (!trimmed || !OBJECT_ID_PATTERN.test(trimmed)) return trimmed;
+  const department = await prisma.department.findUnique({
+    where: { id: trimmed },
+    select: { name: true }
+  });
+  return department?.name?.trim() || trimmed;
+}
+
 async function resolveDutyLocationDepartment(
   departmentId: string | null | undefined
 ): Promise<
@@ -2037,19 +2050,30 @@ async function applyApprovedAmendment(
       throw new Error(timeRules.message);
     }
 
-    const department =
+    // Staff profiles store the department as an id; published rosters store its name.
+    const department = await resolveRosterDepartmentName(
       amendment.department?.trim() ||
-      snapshot?.department ||
-      '';
-    const publishedPeriod = await prisma.shiftRoster.findFirst({
-      where: {
-        status: 'published',
-        fromDate: { lte: dutyDate },
-        toDate: { gte: dutyDate },
-        ...(department ? { department } : {})
-      },
-      orderBy: { updatedAt: 'desc' }
-    });
+        snapshot?.department ||
+        ''
+    );
+    const periodWhere = {
+      status: 'published',
+      fromDate: { lte: dutyDate },
+      toDate: { gte: dutyDate },
+      ...(department ? { department } : {})
+    };
+    // Prefer the staff member's home roster; fall back to any published period of the department.
+    const publishedPeriod =
+      (rosterCode
+        ? await prisma.shiftRoster.findFirst({
+            where: { ...periodWhere, roster: rosterCode },
+            orderBy: { updatedAt: 'desc' }
+          })
+        : null) ??
+      (await prisma.shiftRoster.findFirst({
+        where: periodWhere,
+        orderBy: { updatedAt: 'desc' }
+      }));
     if (!publishedPeriod) {
       throw new Error('No published roster period found for this duty date');
     }

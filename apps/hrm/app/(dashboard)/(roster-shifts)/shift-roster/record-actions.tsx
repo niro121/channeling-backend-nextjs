@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Clock3, Eye, Pencil, Trash2 } from 'lucide-react';
+import { CalendarPlus, Clock3, Eye, Trash2 } from 'lucide-react';
 import { Button, CustomAlertDialog, useToast } from '@archmage/ui';
 import { usePermissions } from '@/components/hooks/use-permissions';
 import { deleteShiftRosterStaffAllocationsAction } from '@/app/actions/roster-actions/shift-roster.actions';
@@ -22,20 +22,20 @@ export default function RosterRecordActions({
   const { toast } = useToast();
   const router = useRouter();
   const { has } = usePermissions();
-  const { openEdit, openHistory, openView } = useShiftRosterUi();
+  const { openFillRow, openHistory, openView } = useShiftRosterUi();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const canEdit = has('shift-roster', 'edit');
+  const canAdd = has('shift-roster', 'add');
   const canDelete = has('shift-roster', 'delete');
 
   const cells = useMemo(
     () => dayIsos.flatMap((d) => record.shifts[d] ?? []),
     [dayIsos, record.shifts]
   );
-  const editableCells = cells.filter(
-    (cell) => cell.status !== 'published' && cell.status !== 'amended'
-  );
+  // Only drafts Shift Roster owns can be removed here (not published/amended
+  // duties, nor Public Holiday, Night or Overnight rows).
+  const editableCells = cells.filter((cell) => cell.editableHere !== false);
   const draftCount = editableCells.length;
   const lockedCount = cells.length - draftCount;
   const hasAllocations = cells.length > 0;
@@ -44,37 +44,18 @@ export default function RosterRecordActions({
   const fromDate = dayIsos[0] ?? '';
   const toDate = dayIsos[dayIsos.length - 1] ?? '';
 
-  const handleEdit = () => {
-    for (const dateIso of dayIsos) {
-      const shift = (record.shifts[dateIso] ?? []).find(
-        (cell) => cell.status !== 'published' && cell.status !== 'amended'
-      );
-      if (shift) {
-        openEdit({ row: record, dateIso, shift });
-        return;
-      }
-    }
-    if (onlyLocked) {
-      toast({
-        variant: 'destructive',
-        title: 'Locked cells',
-        description:
-          'All duties this week are published or amended. Use Roster Amendments.'
-      });
-      return;
-    }
-    toast({
-      title: 'No shift allocated this week',
-      description: 'Use Allocate Shift or click an empty day cell.'
-    });
-  };
+  const deleteDisabledReason = !hasAllocations
+    ? 'No duties to delete in this range'
+    : onlyLocked
+      ? 'These duties are published or owned by another module, so they cannot be deleted here'
+      : null;
 
   const deleteDescription = !hasAllocations
     ? `No allocations found for ${record.staffName} (${record.staffCode}) in this range.`
     : onlyLocked
-      ? `Published/amended cells for ${record.staffName} (${record.staffCode}) cannot be removed here. Use a roster amendment.`
+      ? `The duties for ${record.staffName} (${record.staffCode}) are published or owned by Public Holiday, Night or Overnight Shifts, so they cannot be removed here.`
       : lockedCount > 0
-        ? `This will remove ${draftCount} draft allocation(s) for ${record.staffName} (${record.staffCode}). ${lockedCount} published/amended cell(s) will be left unchanged.`
+        ? `This will remove ${draftCount} Shift Roster draft duty(ies) for ${record.staffName} (${record.staffCode}). ${lockedCount} published, amended or other-module duty(ies) will be left unchanged.`
         : `This will remove ${draftCount} draft allocation(s) for ${record.staffName} (${record.staffCode}) in this range.`;
 
   return (
@@ -90,25 +71,28 @@ export default function RosterRecordActions({
         >
           <Eye className="h-3.5 w-3.5" />
         </Button>
-        {canEdit && !onlyLocked ? (
+        {canAdd && !onlyLocked ? (
           <Button
             type="button"
             size="icon"
             variant="ghost"
             className="h-8 w-8 rounded-full border border-border"
-            aria-label={`Edit roster for ${record.staffName}`}
-            onClick={handleEdit}
+            aria-label={`Allocate days for ${record.staffName}`}
+            title="Allocate days for this row"
+            onClick={() => openFillRow(record)}
           >
-            <Pencil className="h-3.5 w-3.5" />
+            <CalendarPlus className="h-3.5 w-3.5" />
           </Button>
         ) : null}
-        {canDelete && !onlyLocked ? (
+        {canDelete ? (
           <Button
             type="button"
             size="icon"
             variant="ghost"
             className="h-8 w-8 rounded-full border border-border text-destructive hover:bg-destructive/10 hover:text-destructive"
             aria-label={`Delete roster for ${record.staffName}`}
+            title={deleteDisabledReason ?? 'Delete draft duties in this range'}
+            disabled={draftCount === 0}
             onClick={() => setOpen(true)}
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -177,7 +161,7 @@ export default function RosterRecordActions({
           setOpen(false);
           router.refresh();
         }}
-        className={{ actionButton: buttonStyles.delete.danger }}
+        className={{ actionButton: buttonStyles.delete.danger, cancelButton: "h-9" }}
       />
     </>
   );

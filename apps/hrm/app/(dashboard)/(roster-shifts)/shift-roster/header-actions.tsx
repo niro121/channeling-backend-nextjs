@@ -72,8 +72,6 @@ export function ShiftRosterHeaderActions({
   const [confirmTitle, setConfirmTitle] = useState('Confirm');
   const [confirmWarnings, setConfirmWarnings] = useState<string[]>([]);
   const [confirmLoading, setConfirmLoading] = useState(false);
-  const [allowMarkLeaveOnApproved, setAllowMarkLeaveOnApproved] =
-    useState(false);
   const [fillIntroOpen, setFillIntroOpen] = useState(false);
   const [fillIntroLoading, setFillIntroLoading] = useState(false);
   const [publishIntroOpen, setPublishIntroOpen] = useState(false);
@@ -138,19 +136,14 @@ export function ShiftRosterHeaderActions({
   const runWorkflow = async (
     action: SoftAckAction,
     acknowledgedWarnings = false,
-    markLeaveOnApprovedLeave = false,
     filtersOverride?: WorkflowFilters
   ) => {
     const filters = filtersOverride ?? currentFilters;
     pendingFiltersRef.current = filters;
 
-    const isAutoFill = action === 'fillNew' || action === 'createFixed';
     const payload = {
       ...filters,
-      ...(acknowledgedWarnings ? { acknowledgedWarnings: true } : {}),
-      ...(isAutoFill && markLeaveOnApprovedLeave
-        ? { markLeaveOnApprovedLeave: true }
-        : {})
+      ...(acknowledgedWarnings ? { acknowledgedWarnings: true } : {})
     };
     const result =
       action === 'fillNew' || action === 'createFixed'
@@ -186,7 +179,6 @@ export function ShiftRosterHeaderActions({
             )
           : [];
         pendingActionRef.current = action;
-        setAllowMarkLeaveOnApproved(isAutoFill);
         setConfirmTitle(
           action === 'createFixed'
             ? 'Leave / weekly off overlaps Create Fixed Roster'
@@ -231,16 +223,40 @@ export function ShiftRosterHeaderActions({
         ? Number(result.data.skippedOccupied ?? 0)
         : 0;
 
+    const fillCount = (key: string) =>
+      result.data && key in result.data
+        ? Number((result.data as Record<string, unknown>)[key] ?? 0)
+        : 0;
+    const fillNotes = [
+      skippedOccupied ? `${skippedOccupied} occupied day(s)` : '',
+      fillCount('skippedWeeklyOff')
+        ? `${fillCount('skippedWeeklyOff')} weekly-off day(s)`
+        : '',
+      fillCount('skippedHoliday')
+        ? `${fillCount('skippedHoliday')} holiday(s)`
+        : '',
+      fillCount('skippedHardFail')
+        ? `${fillCount('skippedHardFail')} day(s) that failed a roster rule`
+        : '',
+      fillCount('skippedNotAutoAssign')
+        ? `${fillCount('skippedNotAutoAssign')} standing assignment(s) with Auto Assign off (use the planned chip or "Allocate days" on the row)`
+        : ''
+    ].filter(Boolean);
+    const filledMessage = `Created ${created} draft cell(s)${
+      fillCount('flaggedOnLeave')
+        ? `, ${fillCount('flaggedOnLeave')} flagged as leave`
+        : ''
+    }${fillNotes.length ? `. Skipped: ${fillNotes.join('; ')}` : ''}.`;
+
     toast({
       variant: 'success',
-      title: 'Success',
+      title:
+        (action === 'fillNew' || action === 'createFixed') && created === 0
+          ? 'Nothing was created'
+          : 'Success',
       description:
         action === 'fillNew' || action === 'createFixed'
-          ? `Created ${created} draft cell(s)${
-              skippedOccupied
-                ? `; skipped ${skippedOccupied} occupied day(s)`
-                : ''
-            }.`
+          ? filledMessage
           : action === 'fillOld'
             ? `Copied ${
                 result.data && 'copied' in result.data ? result.data.copied : 0
@@ -254,7 +270,7 @@ export function ShiftRosterHeaderActions({
     setCreateFixedLoading(true);
     try {
       setCreateFixedOpen(false);
-      await runWorkflow('createFixed', false, false, {
+      await runWorkflow('createFixed', false, {
         roster: values.roster,
         fromDate: values.fromDate,
         toDate: values.toDate,
@@ -481,17 +497,17 @@ export function ShiftRosterHeaderActions({
                 <span className="font-semibold">active</span>,{' '}
                 <span className="font-semibold">Fixed</span>,{' '}
                 <span className="font-semibold">Auto Assign</span> standing
-                assignment are included.
+                assignment are included. Assignments with Auto Assign off show as
+                planned chips; fill them from the row.
               </li>
               <li>
-                <span className="font-semibold">Leave days</span> — if approved
-                or pending leave overlaps a day, you will get a soft warning and
-                can Continue.
+                <span className="font-semibold">Leave days</span> — template
+                duties are still written; if approved leave covers a day the
+                chip is flagged as leave. Leave is never prompted here.
               </li>
               <li>
-                <span className="font-semibold">Weekly off days</span> — if a
-                day matches the standing weekly off, you will get a soft warning
-                and can Continue.
+                <span className="font-semibold">Weekly off days</span> — skipped
+                silently and counted in the result message.
               </li>
             </ul>
           </div>
@@ -543,17 +559,15 @@ export function ShiftRosterHeaderActions({
         title={confirmTitle}
         warnings={confirmWarnings}
         loading={confirmLoading}
-        allowMarkLeaveOnApproved={allowMarkLeaveOnApproved}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) {
             pendingActionRef.current = null;
             pendingFiltersRef.current = null;
             setConfirmWarnings([]);
-            setAllowMarkLeaveOnApproved(false);
           }
           setConfirmOpen(nextOpen);
         }}
-        onContinue={async ({ markLeaveOnApprovedLeave }) => {
+        onContinue={async () => {
           const action = pendingActionRef.current;
           if (!action) {
             setConfirmOpen(false);
@@ -565,7 +579,6 @@ export function ShiftRosterHeaderActions({
             await runWorkflow(
               action,
               true,
-              markLeaveOnApprovedLeave,
               pendingFiltersRef.current ?? undefined
             );
           } finally {

@@ -128,6 +128,22 @@ export async function hasApprovedLeaveOverlappingDuty(input: {
 }
 
 /**
+ * Approved leave covering a duty's roster day (07:00 → 07:00).
+ * Approved leave is a hard rule for manual and extra duties; pending leave is ignored here.
+ */
+export async function findApprovedLeaveForDuty(input: {
+  staffId: string;
+  date: Date;
+  startTime?: string | null;
+}): Promise<LeaveSoftWarnHit[]> {
+  const hits = await findStaffLeaveOverlappingDay({
+    staffId: input.staffId,
+    date: resolveRosterDay(input.date, input.startTime)
+  });
+  return hits.filter((hit) => hit.status === 'approved');
+}
+
+/**
  * Batch-load **approved** leave applications overlapping a roster range
  * (one query for the paged staff set). Used by Shift Roster grid amber hints.
  */

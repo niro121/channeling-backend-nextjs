@@ -16,8 +16,8 @@ import {
   getShiftRosterStaffHistory,
   loadRoster,
   publishRoster,
-  saveRosterAllocationDraft,
-  toggleRosterAllocationLeave
+  removeRosterAllocationDraft,
+  saveRosterAllocationDraft
 } from '@/services/roster-services/shift-roster.service';
 import type {
   DeleteShiftRosterStaffAllocationsPayload,
@@ -27,8 +27,7 @@ import type {
   RosterLeavePreview,
   SaveRosterAllocationDraftPayload,
   ShiftRosterExportScope,
-  ShiftRosterHistoryEntry,
-  ToggleRosterAllocationLeavePayload
+  ShiftRosterHistoryEntry
 } from '@/types/roster';
 
 type RosterWorkflowPayload = {
@@ -38,7 +37,6 @@ type RosterWorkflowPayload = {
   fromDate: string;
   toDate: string;
   acknowledgedWarnings?: boolean;
-  markLeaveOnApprovedLeave?: boolean;
 };
 
 function softAckErrors(error?: {
@@ -200,56 +198,6 @@ export async function saveRosterAllocationDraftAction(
   }
 }
 
-export async function toggleRosterAllocationLeaveAction(
-  data: ToggleRosterAllocationLeavePayload
-) {
-  await requirePermission('shift-roster', 'edit');
-  try {
-    const auditUser = await getAuditUser();
-    const result = await toggleRosterAllocationLeave(data, auditUser);
-
-    if (!result.success) {
-      return {
-        isError: true,
-        data: {},
-        errors:
-          result.error?.issues ?? {
-            message:
-              result.error?.message ??
-              'Something went wrong. Please try again later'
-          }
-      };
-    }
-
-    if (auditUser?.id) {
-      logActivityNonBlocking({
-        userId: auditUser.id,
-        action: 'shift.rosterAllocation.leaveToggled',
-        entityType: 'RosterAllocation',
-        entityId: result.data?.id,
-        importance: 'medium',
-        metadata: { isLeave: result.data?.isLeave ?? false }
-      });
-    }
-
-    revalidatePath('/shift-roster');
-    return {
-      isError: false,
-      data: { saved: true, id: result.data?.id, isLeave: result.data?.isLeave },
-      errors: {}
-    };
-  } catch (error: any) {
-    console.error('toggleRosterAllocationLeaveAction error:', error);
-    return {
-      isError: true,
-      data: null,
-      errors: {
-        message: error.message ?? 'Something went wrong. Please try again later'
-      }
-    };
-  }
-}
-
 export async function fillNewRosterDraftAction(data: RosterWorkflowPayload) {
   await requirePermission('shift-roster', 'add');
   try {
@@ -299,7 +247,6 @@ export async function autoAssignRosterDraftAction(data: {
   roster?: string;
   assignmentIds?: string[];
   acknowledgedWarnings?: boolean;
-  markLeaveOnApprovedLeave?: boolean;
 }) {
   await requirePermission('shift-roster', 'add');
   try {
@@ -347,6 +294,93 @@ export async function autoAssignRosterDraftAction(data: {
       errors: {
         message: error.message ?? 'Failed to auto-assign draft cells'
       }
+    };
+  }
+}
+
+/**
+ * Grid "Fill this row": write draft duties for one staff member's empty days from
+ * their standing assignments, regardless of the Auto Assign flag (the manager asked
+ * for it explicitly). Same generator and rules as Fill New.
+ */
+export async function fillRosterRowAction(data: {
+  staffId: string;
+  staffName: string;
+  staffCode: string;
+  fromDate: string;
+  toDate: string;
+  /** Optional: one duty place for every filled day. Omit to keep the staff member's own department. */
+  dutyLocationDepartmentId?: string | null;
+  dutyZoneId?: string | null;
+  dutyRoomId?: string | null;
+  supervisorId?: string | null;
+}) {
+  await requirePermission('shift-roster', 'add');
+  try {
+    if (!data.staffId?.trim()) {
+      return {
+        isError: true,
+        data: null,
+        errors: { message: 'Staff member is required' }
+      };
+    }
+    const auditUser = await getAuditUser();
+    const result = await generateAutoAssignDraftCells(
+      {
+        fromDate: data.fromDate,
+        toDate: data.toDate,
+        staffId: data.staffId,
+        includeManual: true,
+        dutyLocationDepartmentId: data.dutyLocationDepartmentId || null,
+        dutyZoneId: data.dutyZoneId || null,
+        dutyRoomId: data.dutyRoomId || null,
+        supervisorId: data.supervisorId || null,
+        acknowledgedWarnings: true,
+        strategy: 'fixed'
+      },
+      auditUser
+    );
+
+    if (!result.success) {
+      return {
+        isError: true,
+        data: null,
+        errors: softAckErrors(result.error)
+      };
+    }
+
+    if (auditUser?.id) {
+      logActivityNonBlocking({
+        userId: auditUser.id,
+        action: 'shift.rosterRow.filled',
+        entityType: 'RosterAllocation',
+        importance: 'medium',
+        metadata: {
+          staffId: data.staffId,
+          staffCode: data.staffCode,
+          staffName: data.staffName,
+          fromDate: data.fromDate,
+          toDate: data.toDate,
+          dutyPlaceOverridden: Boolean(data.dutyLocationDepartmentId),
+          dutyLocationDepartmentId: data.dutyLocationDepartmentId || null,
+          dutyZoneId: data.dutyZoneId || null,
+          dutyRoomId: data.dutyRoomId || null,
+          supervisorId: data.supervisorId || null,
+          created: result.data?.created ?? 0,
+          skippedHardFail: result.data?.skippedHardFail ?? 0
+        }
+      });
+    }
+
+    revalidatePath('/shift-roster');
+    revalidatePath('/duty-roster');
+    return { isError: false, data: result.data ?? null, errors: {} };
+  } catch (error: any) {
+    console.error('fillRosterRowAction error:', error);
+    return {
+      isError: true,
+      data: null,
+      errors: { message: error.message ?? 'Failed to fill the roster row' }
     };
   }
 }
@@ -613,6 +647,59 @@ export async function deleteShiftRosterStaffAllocationsAction(
       data: null,
       errors: {
         message: error.message ?? 'Something went wrong. Please try again later'
+      }
+    };
+  }
+}
+
+/** Details sheet → Remove duty. Draft Shift Roster duties only (enforced in the service). */
+export async function removeRosterAllocationDraftAction(input: {
+  allocationId: string;
+  staffName?: string;
+  staffCode?: string;
+  rosterDate?: string;
+}) {
+  await requirePermission('shift-roster', 'delete');
+  try {
+    const auditUser = await getAuditUser();
+    const result = await removeRosterAllocationDraft(input.allocationId);
+
+    if (!result.success) {
+      return {
+        isError: true,
+        data: null,
+        errors: {
+          message:
+            result.error?.message ?? 'Roster allocation could not be removed.'
+        }
+      };
+    }
+
+    if (auditUser?.id) {
+      logActivityNonBlocking({
+        userId: auditUser.id,
+        action: 'shift.rosterAllocation.deleted',
+        entityType: 'RosterAllocation',
+        entityId: input.allocationId,
+        importance: 'high',
+        metadata: {
+          staffName: input.staffName,
+          staffCode: input.staffCode,
+          rosterDate: input.rosterDate
+        }
+      });
+    }
+
+    revalidatePath('/shift-roster');
+    revalidatePath('/duty-roster');
+    return { isError: false, data: { removed: true }, errors: {} };
+  } catch (error: any) {
+    console.error('removeRosterAllocationDraftAction error:', error);
+    return {
+      isError: true,
+      data: null,
+      errors: {
+        message: error.message ?? 'Roster allocation could not be removed.'
       }
     };
   }

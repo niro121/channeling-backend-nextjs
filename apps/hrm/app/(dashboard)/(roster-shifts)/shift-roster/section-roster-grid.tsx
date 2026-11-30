@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { format, parseISO } from 'date-fns';
 import {
   FileSpreadsheet,
@@ -19,7 +19,6 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
-  CustomAlertDialog,
   Select,
   SelectContent,
   SelectItem,
@@ -28,9 +27,9 @@ import {
   useToast
 } from '@archmage/ui';
 import {
-  saveRosterAllocationDraftAction,
-  toggleRosterAllocationLeaveAction
-} from '@/app/actions/roster-actions/shift-roster.actions';
+  extraDutyAvailability,
+  type ExtraDutyAvailability
+} from '@/lib/helpers/roster/roster-day-rules';
 import { cn } from '@/lib/utils';
 import { formatAuditDateTime } from '@/lib/utils/date';
 import {
@@ -51,8 +50,6 @@ import {
 import { usePermissions } from '@/components/hooks/use-permissions';
 import type {
   RosterStaffRow,
-  SaveRosterAllocationDraftPayload,
-  ShiftCell,
   ShiftRosterPeriodAudit,
   ShiftTypeChip
 } from '@/types/roster';
@@ -61,18 +58,9 @@ import {
   RosterColumnHeader,
   type SortDirection
 } from './roster-column-header';
-import { ShiftChip } from './shift-chip';
+import { PlannedChip, ShiftChip } from './shift-chip';
 import { ShiftLegend } from './shift-legend';
 import { useShiftRosterUi } from './shift-roster-ui-context';
-
-const DRAG_MIME = 'application/x-shift-roster-drag';
-
-type DragPayload = {
-  allocationId: string;
-  sourceStaffId: string;
-  sourceDateIso: string;
-  shift: ShiftCell;
-};
 
 type SectionRosterGridProps = {
   weekLabel: string;
@@ -139,8 +127,39 @@ const STATUS_LABELS: Record<RowStatus, string> = {
 const CELL_SEP = 'border-r border-border';
 const EMPTY_CELL_NOTICE =
   'group flex min-h-14 w-full items-center justify-between rounded-md border border-dashed border-primary/20 bg-primary/5 px-2 py-2 text-left text-xs font-medium text-primary/80 transition-all hover:border-primary/40 hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/40';
-const EMPTY_CELL_APPROVED_LEAVE =
-  'group flex min-h-14 w-full items-center justify-between rounded-md border border-dashed border-amber-300 bg-amber-50 px-2 py-2 text-left text-xs font-medium text-amber-950 transition-all hover:border-amber-400 hover:bg-amber-100/80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400/50';
+/** Row colour follows the staff member's roster status (draft / published / amended / none). */
+const ROW_TINT: Record<RowStatus, string> = {
+  published: 'bg-emerald-50 dark:bg-emerald-950/30',
+  draft: 'bg-amber-50/70 dark:bg-amber-950/20',
+  amended: 'bg-sky-50 dark:bg-sky-950/30',
+  none: 'bg-background'
+};
+/**
+ * Opaque row tint for pinned cells (staff ID, name, actions). Pinned cells must
+ * hide day cells that scroll underneath them, so they cannot use the translucent ROW_TINT.
+ */
+const ROW_PINNED_BG: Record<RowStatus, string> = {
+  published: 'bg-emerald-50 dark:bg-emerald-950',
+  draft: 'bg-amber-50 dark:bg-amber-950',
+  amended: 'bg-sky-50 dark:bg-sky-950',
+  none: 'bg-background'
+};
+const PINNED_RIGHT_EDGE =
+  'border-l border-border shadow-[-6px_0_8px_-6px_rgba(0,0,0,0.15)]';
+const ROW_STRIPE: Record<RowStatus, string> = {
+  published: 'border-l-4 border-l-emerald-500',
+  draft: 'border-l-4 border-l-amber-400',
+  amended: 'border-l-4 border-l-sky-500',
+  none: 'border-l-4 border-l-transparent'
+};
+const CELL_WEEKLY_OFF =
+  'flex min-h-14 w-full items-center rounded-md border border-dashed border-border bg-muted/60 px-2 py-2 text-[10px] font-medium text-muted-foreground';
+const CELL_HOLIDAY_BLOCKED =
+  'flex min-h-14 w-full flex-col justify-center gap-0.5 rounded-md border border-dashed border-rose-300 bg-rose-50 px-2 py-2 text-[10px] font-medium text-rose-900';
+const EXTRA_DUTY_BUTTON =
+  'inline-flex items-center gap-1 rounded-md border border-sky-300 bg-sky-50 px-1.5 py-1 text-[11px] font-medium text-sky-900 hover:bg-sky-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400/60';
+const EXTRA_DUTY_DISABLED =
+  'inline-flex items-center gap-1 rounded-md border border-dashed border-border px-1.5 py-1 text-[11px] font-medium text-muted-foreground';
 
 function dayHeader(dayIso: string): string {
   return format(parseISO(dayIso), 'EEE dd MMM').toUpperCase();
@@ -201,6 +220,40 @@ function matchesFilter(value: string, query: string): boolean {
   return value.toLowerCase().includes(q);
 }
 
+/** Legend for row colours (roster status) and typed cells (leave / weekly off / holiday / extra). */
+function RosterGridStatusLegend() {
+  const rowItems: Array<{ label: string; swatch: string }> = [
+    { label: 'Draft row', swatch: 'bg-amber-200 border-amber-400' },
+    { label: 'Published row', swatch: 'bg-emerald-200 border-emerald-500' },
+    { label: 'Amended row', swatch: 'bg-sky-200 border-sky-500' },
+    { label: 'Not rostered', swatch: 'bg-background border-border' }
+  ];
+  const cellItems: Array<{ label: string; swatch: string }> = [
+    { label: 'Approved leave', swatch: 'bg-amber-50 border-amber-300 border-dashed' },
+    { label: 'Weekly off', swatch: 'bg-muted border-border border-dashed' },
+    { label: 'Holiday (observes, not eligible)', swatch: 'bg-rose-50 border-rose-300 border-dashed' },
+    { label: 'Extra duty', swatch: 'bg-background border-sky-400 ring-1 ring-sky-400/60' }
+  ];
+  const renderItem = (item: { label: string; swatch: string }) => (
+    <span key={item.label} className="inline-flex items-center gap-1.5">
+      <span className={cn('h-3 w-3 rounded-sm border', item.swatch)} />
+      {item.label}
+    </span>
+  );
+  return (
+    <div className="flex flex-col gap-1.5 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="font-semibold text-foreground">Rows:</span>
+        {rowItems.map(renderItem)}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="font-semibold text-foreground">Cells:</span>
+        {cellItems.map(renderItem)}
+      </div>
+    </div>
+  );
+}
+
 export default function SectionRosterGrid({
   weekLabel,
   dayIsos,
@@ -219,34 +272,25 @@ export default function SectionRosterGrid({
   onExportRoster
 }: SectionRosterGridProps) {
   const { toast } = useToast();
-  const router = useRouter();
   const { has } = usePermissions();
-  const { openAdd, openEdit } = useShiftRosterUi();
+  const { openAdd, openDetails, openExtra } = useShiftRosterUi();
   const canEdit = has('shift-roster', 'edit');
+  const canAdd = has('shift-roster', 'add');
   const periodPublished = Boolean(periodAudit?.publishedLabel);
+  const worksThroughShiftCount = useMemo(
+    () => shiftTypes.filter((s) => s.holidayMode === 'works_through').length,
+    [shiftTypes]
+  );
   const [pageSize, setPageSize] = useState(10);
   const [pageIndex, setPageIndex] = useState(0);
   const [exporting, setExporting] = useState<'print' | 'excel' | 'pdf' | null>(
     null
-  );
-  const [leaveOverrides, setLeaveOverrides] = useState<Record<string, boolean>>(
-    {}
   );
   const [sortKey, setSortKey] = useState<SortableKey | null>('staffCode');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
   const [columnFilters, setColumnFilters] = useState<ColumnFilters>(() =>
     emptyFilters(dayIsos)
   );
-  const [dragOverKey, setDragOverKey] = useState<string | null>(null);
-  const [draggingAllocationId, setDraggingAllocationId] = useState<
-    string | null
-  >(null);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [confirmDescription, setConfirmDescription] = useState('');
-  const [confirmLoading, setConfirmLoading] = useState(false);
-  const suppressClickRef = useRef(false);
-  const pendingMoveRef = useRef<SaveRosterAllocationDraftPayload | null>(null);
-
   useEffect(() => {
     setColumnFilters((prev) => ({
       ...emptyFilters(dayIsos),
@@ -383,231 +427,25 @@ export default function SectionRosterGrid({
     }
   };
 
-  const toggleLeave = async (
-    allocationId: string,
-    current: boolean
-  ) => {
-    setLeaveOverrides((prev) => ({ ...prev, [allocationId]: !current }));
-    const result = await toggleRosterAllocationLeaveAction({
-      allocationId,
-      isLeave: !current
+  /**
+   * Whether "+ Extra duty" is available on this cell. Mirrors the server rules
+   * (published, approved leave, home roster, holiday, roster-day limit).
+   */
+  const extraStateFor = (
+    row: RosterStaffRow,
+    dayIso: string
+  ): ExtraDutyAvailability => {
+    const ctx = row.dayContext?.[dayIso];
+    return extraDutyAvailability({
+      published: periodPublished || row.publishedLockByDay?.[dayIso] === true,
+      onApprovedLeave: row.approvedLeaveByDay?.[dayIso] === true,
+      hasHomeRoster: row.hasHomeRoster === true,
+      holidayName: ctx?.holidayName ?? holidayByDay[dayIso] ?? null,
+      worksThroughShiftCount,
+      rosterUsed: ctx?.rosterUsed ?? 0,
+      rosterLimit: ctx?.rosterLimit ?? 1,
+      rosterCode: row.rosterCode ?? ''
     });
-    if (result.isError) {
-      setLeaveOverrides((prev) => ({ ...prev, [allocationId]: current }));
-      toast({
-        variant: 'destructive',
-        title: 'Error',
-        description:
-          (result.errors.message as string) ?? 'Could not update leave flag.'
-      });
-      return;
-    }
-    toast({
-      variant: 'success',
-      title: 'Success',
-      description: !current ? 'Leave enabled.' : 'Leave removed.'
-    });
-  };
-
-  const buildMovePayload = (
-    drag: DragPayload,
-    target: RosterStaffRow,
-    targetDateIso: string,
-    acknowledgedWarnings = false
-  ): SaveRosterAllocationDraftPayload => {
-    const crossStaff = drag.sourceStaffId !== target.staffId;
-    const source = drag.shift.allocationSource === 'standing' ? 'standing' : 'adhoc';
-    // Standing assignment belongs to the source staff — switch to ad-hoc on cross-staff move.
-    const allocationSource = crossStaff ? 'adhoc' : source;
-    return {
-      allocationId: drag.allocationId,
-      staffId: target.staffId,
-      shiftTypeId: drag.shift.shiftTypeId,
-      rosterDate: targetDateIso,
-      periodFromDate,
-      periodToDate,
-      department: target.department || null,
-      unit: target.unit || null,
-      designation: target.designation || null,
-      roster: rosterValue || null,
-      isLeave: drag.shift.isLeave,
-      otHours: drag.shift.otHours,
-      comments: drag.shift.comments ?? null,
-      dutyLocationDepartmentId: drag.shift.dutyLocationDepartmentId ?? null,
-      dutyZoneId: drag.shift.dutyZoneId ?? null,
-      dutyRoomId: drag.shift.dutyRoomId ?? null,
-      supervisorId: drag.shift.supervisorId ?? null,
-      allocationSource,
-      staffShiftAssignmentId: crossStaff
-        ? null
-        : (drag.shift.staffShiftAssignmentId ?? null),
-      ...(acknowledgedWarnings ? { acknowledgedWarnings: true } : {})
-    };
-  };
-
-  const runMove = async (
-    payload: SaveRosterAllocationDraftPayload,
-    acknowledgedWarnings = false
-  ) => {
-    const result = await saveRosterAllocationDraftAction({
-      ...payload,
-      ...(acknowledgedWarnings ? { acknowledgedWarnings: true } : {})
-    });
-
-    if (result.isError) {
-      const errorMap = result.errors as Record<
-        string,
-        string | string[] | boolean | undefined
-      >;
-
-      if (errorMap.requiresAck) {
-        const softWarnings = Array.isArray(errorMap.softWarnings)
-          ? errorMap.softWarnings.filter(
-              (item): item is string => typeof item === 'string'
-            )
-          : [];
-        pendingMoveRef.current = payload;
-        setConfirmDescription(
-          softWarnings.join(' ') ||
-            (typeof errorMap.message === 'string'
-              ? errorMap.message
-              : 'Staff leave or weekly off overlaps this cell. Continue anyway?')
-        );
-        setConfirmOpen(true);
-        return;
-      }
-
-      toast({
-        variant: 'destructive',
-        title: 'Could not move shift',
-        description:
-          (typeof errorMap.message === 'string'
-            ? errorMap.message
-            : undefined) ?? 'Drag reassignment failed.'
-      });
-      return;
-    }
-
-    pendingMoveRef.current = null;
-    toast({
-      variant: 'success',
-      title: 'Shift moved',
-      description: 'Draft allocation updated.'
-    });
-    router.refresh();
-  };
-
-  const parseDragPayload = (event: React.DragEvent): DragPayload | null => {
-    try {
-      const raw =
-        event.dataTransfer.getData(DRAG_MIME) ||
-        event.dataTransfer.getData('text/plain');
-      if (!raw) return null;
-      return JSON.parse(raw) as DragPayload;
-    } catch {
-      return null;
-    }
-  };
-
-  const handleChipDragStart = (
-    event: React.DragEvent<HTMLDivElement>,
-    payload: DragPayload
-  ) => {
-    if (!canEdit) {
-      event.preventDefault();
-      return;
-    }
-    if (
-      payload.shift.status === 'published' ||
-      payload.shift.status === 'amended'
-    ) {
-      event.preventDefault();
-      toast({
-        variant: 'destructive',
-        title: 'Cannot move',
-        description:
-          'Published or amended cells cannot be dragged. Use Roster Amendments.'
-      });
-      return;
-    }
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData(DRAG_MIME, JSON.stringify(payload));
-    event.dataTransfer.setData('text/plain', JSON.stringify(payload));
-    setDraggingAllocationId(payload.allocationId);
-    suppressClickRef.current = true;
-  };
-
-  const handleChipDragEnd = () => {
-    setDraggingAllocationId(null);
-    setDragOverKey(null);
-    window.setTimeout(() => {
-      suppressClickRef.current = false;
-    }, 0);
-  };
-
-  const handleCellDragOver = (
-    event: React.DragEvent,
-    cellKey: string
-  ) => {
-    if (!canEdit) return;
-    const types = Array.from(event.dataTransfer.types ?? []);
-    if (
-      !types.includes(DRAG_MIME) &&
-      !types.includes('text/plain') &&
-      !draggingAllocationId
-    ) {
-      return;
-    }
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    if (dragOverKey !== cellKey) setDragOverKey(cellKey);
-  };
-
-  const handleCellDrop = async (
-    event: React.DragEvent,
-    target: RosterStaffRow,
-    targetDateIso: string
-  ) => {
-    event.preventDefault();
-    setDragOverKey(null);
-    setDraggingAllocationId(null);
-
-    if (!canEdit) return;
-
-    const drag = parseDragPayload(event);
-    if (!drag) return;
-
-    if (periodPublished || target.publishedLockByDay?.[targetDateIso]) {
-      toast({
-        variant: 'destructive',
-        title: 'Published period',
-        description:
-          'This day is published. Use Roster Amendments → Extra Duty to add a duty.'
-      });
-      return;
-    }
-
-    if (
-      drag.sourceStaffId === target.staffId &&
-      drag.sourceDateIso === targetDateIso
-    ) {
-      return;
-    }
-
-    if (
-      drag.shift.status === 'published' ||
-      drag.shift.status === 'amended'
-    ) {
-      toast({
-        variant: 'destructive',
-        title: 'Cannot move',
-        description:
-          'Published or amended cells cannot be dragged. Use Roster Amendments.'
-      });
-      return;
-    }
-
-    await runMove(buildMovePayload(drag, target, targetDateIso));
   };
 
   const handleSort = (key: string) => {
@@ -652,8 +490,10 @@ export default function SectionRosterGrid({
             {weekLabel || 'Shift Roster'}
           </CardTitle>
           <CardDescription>
-            Drag a draft shift chip to another cell to reassign. Published /
-            amended cells stay locked. Tick &apos;Leave&apos; to mark leave-covered.
+            Click a duty to see its details. Draft duties can be replaced or
+            removed there. Published and amended duties are read-only; change
+            them in Roster Amendments. Leave comes from approved leave
+            applications.
           </CardDescription>
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
@@ -722,8 +562,9 @@ export default function SectionRosterGrid({
         </div>
       </CardHeader>
 
-      <div className="px-6 pb-3">
+      <div className="space-y-2 px-6 pb-3">
         <ShiftLegend shiftTypes={shiftTypes} />
+        <RosterGridStatusLegend />
       </div>
 
       <CardContent className="px-0 pb-0">
@@ -866,7 +707,12 @@ export default function SectionRosterGrid({
                         filterPlaceholder="Status…"
                       />
                     </TableHead>
-                    <TableHead className="min-w-30 text-right">
+                    <TableHead
+                      className={cn(
+                        'sticky right-0 z-20 w-44 min-w-44 bg-background text-right',
+                        PINNED_RIGHT_EDGE
+                      )}
+                    >
                       <RosterColumnHeader label="Actions" align="right" />
                     </TableHead>
                   </TableRow>
@@ -874,10 +720,12 @@ export default function SectionRosterGrid({
                 <TableBody>
                   {pageRows.length ? (
                     pageRows.map((row) => (
-                      <TableRow key={row.staffId}>
+                      <TableRow key={row.staffId} className={ROW_TINT[row.status]}>
                         <TableCell
                           className={cn(
-                            'sticky left-0 z-10 bg-background font-medium',
+                            'sticky left-0 z-10 font-medium',
+                            ROW_PINNED_BG[row.status],
+                            ROW_STRIPE[row.status],
                             CELL_SEP
                           )}
                         >
@@ -885,7 +733,8 @@ export default function SectionRosterGrid({
                         </TableCell>
                         <TableCell
                           className={cn(
-                            'sticky left-32 z-10 bg-background',
+                            'sticky left-32 z-10',
+                            ROW_PINNED_BG[row.status],
                             CELL_SEP
                           )}
                         >
@@ -904,174 +753,188 @@ export default function SectionRosterGrid({
                         ) : null}
                         {dayIsos.map((dayIso) => {
                           const dayShifts = row.shifts[dayIso] ?? [];
-                          const cellKey = `${row.staffId}:${dayIso}`;
-                          const isDropTarget = dragOverKey === cellKey;
                           const dayHasApprovedLeave =
                             row.approvedLeaveByDay?.[dayIso] === true;
                           const dayPublishedLocked =
                             periodPublished ||
                             row.publishedLockByDay?.[dayIso] === true;
                           if (!dayShifts.length) {
+                            const ctx = row.dayContext?.[dayIso];
+                            const holidayName =
+                              ctx?.holidayName ?? holidayByDay[dayIso] ?? null;
+                            const isWeeklyOff = ctx?.weeklyOff === true;
+                            // Observes-only shift types cannot run on a gazetted holiday.
+                            const holidayBlocked =
+                              Boolean(holidayName) && worksThroughShiftCount === 0;
+                            const extra = extraStateFor(row, dayIso);
+                            // On an empty day "Allocate shift" / the planned chip is the
+                            // right action. Extra duty is offered here only on a weekly
+                            // off day, where no regular allocation is available.
+                            const showExtra =
+                              canEdit &&
+                              !dayPublishedLocked &&
+                              isWeeklyOff &&
+                              extra.ok;
+
+                            let body: React.ReactNode;
+                            if (dayPublishedLocked) {
+                              body = (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded-md border border-dashed border-muted-foreground/30 px-2 py-1 text-[10px] font-medium text-muted-foreground"
+                                  title="Published period — use Roster Amendments → Extra Duty to add a duty."
+                                >
+                                  <Lock className="h-3 w-3" />
+                                  Published
+                                </span>
+                              );
+                            } else if (dayHasApprovedLeave) {
+                              body = (
+                                <span
+                                  className="rounded-md border border-dashed border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-medium text-amber-950"
+                                  title="Approved leave covers this day. Cancel it in Leave Applications to roster a duty."
+                                >
+                                  Approved leave
+                                </span>
+                              );
+                            } else if (holidayBlocked) {
+                              body = (
+                                <div className={CELL_HOLIDAY_BLOCKED}>
+                                  <span>Holiday · {holidayName}</span>
+                                  <span className="font-normal">
+                                    Duties here only via{' '}
+                                    <Link
+                                      href="/public-holiday-shifts"
+                                      className="underline underline-offset-2"
+                                    >
+                                      Public Holiday Shifts
+                                    </Link>
+                                  </span>
+                                </div>
+                              );
+                            } else if (isWeeklyOff) {
+                              body = (
+                                <span className={CELL_WEEKLY_OFF}>
+                                  Weekly off
+                                </span>
+                              );
+                            } else if (ctx?.planned) {
+                              body = (
+                                <PlannedChip
+                                  planned={ctx.planned}
+                                  onClick={
+                                    canAdd && ctx.planned
+                                      ? () =>
+                                          openAdd({
+                                            row,
+                                            dateIso: dayIso,
+                                            planned: ctx.planned,
+                                            lock: {
+                                              staff: true,
+                                              date: true,
+                                              standing: 'standing'
+                                            }
+                                          })
+                                      : undefined
+                                  }
+                                />
+                              );
+                            } else if (canEdit) {
+                              body = (
+                                <button
+                                  type="button"
+                                  className={EMPTY_CELL_NOTICE}
+                                  onClick={() =>
+                                    openAdd({
+                                      row,
+                                      dateIso: dayIso,
+                                      lock: {
+                                        staff: true,
+                                        date: true,
+                                        standing: 'adhoc'
+                                      }
+                                    })
+                                  }
+                                  aria-label={`Allocate shift for ${row.staffName} on ${dayIso}`}
+                                >
+                                  <span>Allocate shift</span>
+                                  <Plus className="h-3.5 w-3.5 opacity-70 transition-transform group-hover:translate-x-0.5" />
+                                </button>
+                              );
+                            } else {
+                              body = '—';
+                            }
+
                             return (
                               <TableCell
                                 key={dayIso}
                                 className={cn(
-                                  'text-xs text-muted-foreground',
-                                  CELL_SEP,
-                                  isDropTarget &&
-                                    'bg-primary/5 ring-1 ring-inset ring-primary/30'
+                                  'align-top text-xs text-muted-foreground',
+                                  CELL_SEP
                                 )}
-                                onDragOver={(e) =>
-                                  handleCellDragOver(e, cellKey)
-                                }
-                                onDragLeave={() => {
-                                  if (dragOverKey === cellKey) {
-                                    setDragOverKey(null);
-                                  }
-                                }}
-                                onDrop={(e) =>
-                                  void handleCellDrop(e, row, dayIso)
-                                }
                               >
-                                {canEdit && !dayPublishedLocked ? (
-                                  <button
-                                    type="button"
-                                    className={
-                                      dayHasApprovedLeave
-                                        ? EMPTY_CELL_APPROVED_LEAVE
-                                        : EMPTY_CELL_NOTICE
-                                    }
-                                    onClick={() =>
-                                      openAdd({ row, dateIso: dayIso })
-                                    }
-                                    aria-label={
-                                      dayHasApprovedLeave
-                                        ? `Allocate shift for ${row.staffName} on ${dayIso} (approved leave)`
-                                        : `Allocate shift for ${row.staffName} on ${dayIso}`
-                                    }
-                                  >
-                                    <span>
-                                      {dayHasApprovedLeave
-                                        ? 'Approved leave'
-                                        : 'Allocate shift'}
-                                    </span>
-                                    <Plus className="h-3.5 w-3.5 opacity-70 transition-transform group-hover:translate-x-0.5" />
-                                  </button>
-                                ) : dayHasApprovedLeave ? (
-                                  <span className="rounded-md border border-dashed border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-medium text-amber-950">
-                                    Approved leave
-                                  </span>
-                                ) : dayPublishedLocked ? (
-                                  <span
-                                    className="inline-flex items-center gap-1 rounded-md border border-dashed border-muted-foreground/30 px-2 py-1 text-[10px] font-medium text-muted-foreground"
-                                    title="Published period — use Roster Amendments → Extra Duty to add a duty."
-                                  >
-                                    <Lock className="h-3 w-3" />
-                                    Published
-                                  </span>
-                                ) : (
-                                  '—'
-                                )}
+                                <div className="flex flex-col gap-1.5">
+                                  {body}
+                                  {showExtra ? (
+                                    <button
+                                      type="button"
+                                      className={EXTRA_DUTY_BUTTON}
+                                      onClick={() =>
+                                        openExtra({ row, dateIso: dayIso })
+                                      }
+                                      aria-label={`Add extra duty for ${row.staffName} on ${dayIso}`}
+                                    >
+                                      <Plus className="h-3 w-3" />
+                                      Extra duty
+                                    </button>
+                                  ) : null}
+                                </div>
                               </TableCell>
                             );
                           }
                           return (
                             <TableCell
                               key={dayIso}
-                              className={cn(
-                                'align-top',
-                                CELL_SEP,
-                                isDropTarget &&
-                                  'bg-primary/5 ring-1 ring-inset ring-primary/30'
-                              )}
-                              onDragOver={(e) =>
-                                handleCellDragOver(e, cellKey)
-                              }
-                              onDragLeave={() => {
-                                if (dragOverKey === cellKey) {
-                                  setDragOverKey(null);
-                                }
-                              }}
-                              onDrop={(e) =>
-                                void handleCellDrop(e, row, dayIso)
-                              }
+                              className={cn('align-top', CELL_SEP)}
                             >
                               <div className="flex flex-col gap-1.5">
-                                {dayShifts.map((shift) => {
-                                  const isLeave =
-                                    leaveOverrides[shift.allocationId] ??
-                                    shift.isLeave;
-                                  const cellLocked =
-                                    shift.status === 'published' ||
-                                    shift.status === 'amended';
-                                  const canDrag = canEdit && !cellLocked;
-                                  return (
-                                    <ShiftChip
-                                      key={shift.allocationId}
-                                      shift={{ ...shift, isLeave }}
-                                      draggable={canDrag}
-                                      onDragStart={(e) =>
-                                        handleChipDragStart(e, {
-                                          allocationId: shift.allocationId,
-                                          sourceStaffId: row.staffId,
-                                          sourceDateIso: dayIso,
-                                          shift: { ...shift, isLeave }
-                                        })
-                                      }
-                                      onDragEnd={handleChipDragEnd}
-                                      onLeaveToggle={() => {
-                                        if (cellLocked) {
-                                          toast({
-                                            variant: 'destructive',
-                                            title: 'Locked cell',
-                                            description:
-                                              'Published or amended duties cannot be changed here. Use Roster Amendments.'
-                                          });
-                                          return;
-                                        }
-                                        void toggleLeave(
-                                          shift.allocationId,
-                                          isLeave
-                                        );
-                                      }}
-                                      onClick={
-                                        canEdit
-                                          ? () => {
-                                              if (suppressClickRef.current) {
-                                                return;
-                                              }
-                                              if (cellLocked) {
-                                                toast({
-                                                  variant: 'destructive',
-                                                  title: 'Locked cell',
-                                                  description:
-                                                    'Published or amended duties cannot be edited here. Use Roster Amendments.'
-                                                });
-                                                return;
-                                              }
-                                              openEdit({
-                                                row,
-                                                dateIso: dayIso,
-                                                shift
-                                              });
-                                            }
-                                          : undefined
-                                      }
-                                    />
-                                  );
-                                })}
-                                {canEdit && !dayPublishedLocked ? (
-                                  <button
-                                    type="button"
-                                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-primary/80 hover:bg-primary/5 hover:text-primary"
+                                {dayShifts.map((shift) => (
+                                  <ShiftChip
+                                    key={shift.allocationId}
+                                    shift={shift}
                                     onClick={() =>
-                                      openAdd({ row, dateIso: dayIso })
+                                      openDetails({
+                                        row,
+                                        dateIso: dayIso,
+                                        shift
+                                      })
                                     }
-                                    aria-label={`Add another shift for ${row.staffName} on ${dayIso}`}
-                                  >
-                                    <Plus className="h-3 w-3" />
-                                    Add shift
-                                  </button>
+                                  />
+                                ))}
+                                {canEdit && !dayPublishedLocked ? (
+                                  (() => {
+                                    const extra = extraStateFor(row, dayIso);
+                                    return extra.ok ? (
+                                      <button
+                                        type="button"
+                                        className={EXTRA_DUTY_BUTTON}
+                                        onClick={() =>
+                                          openExtra({ row, dateIso: dayIso })
+                                        }
+                                        aria-label={`Add extra duty for ${row.staffName} on ${dayIso}`}
+                                      >
+                                        <Plus className="h-3 w-3" />
+                                        Extra duty
+                                      </button>
+                                    ) : (
+                                      <span
+                                        className={EXTRA_DUTY_DISABLED}
+                                        title={extra.reason}
+                                      >
+                                        <Plus className="h-3 w-3" />
+                                        Extra duty unavailable
+                                      </span>
+                                    );
+                                  })()
                                 ) : null}
                               </div>
                             </TableCell>
@@ -1093,7 +956,13 @@ export default function SectionRosterGrid({
                             {STATUS_LABELS[row.status]}
                           </Badge>
                         </TableCell>
-                        <TableCell className="text-right">
+                        <TableCell
+                          className={cn(
+                            'sticky right-0 z-10 text-right',
+                            ROW_PINNED_BG[row.status],
+                            PINNED_RIGHT_EDGE
+                          )}
+                        >
                           <RosterRecordActions
                             record={row}
                             dayIsos={dayIsos}
@@ -1120,9 +989,13 @@ export default function SectionRosterGrid({
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2 text-xs text-muted-foreground">
               <p>
-                Drag a <span className="font-medium text-foreground">draft</span>{' '}
-                shift chip to another staff/day cell to reassign. Tick
-                &apos;Leave&apos; to mark the cell as leave-covered.
+                Click a duty chip for its details. A dashed{' '}
+                <span className="font-medium text-foreground">Planned</span> chip
+                comes from a Shift Assignment and is not saved yet; click it to
+                allocate that day only (use the row action to fill every day). Use{' '}
+                <span className="font-medium text-foreground">+ Extra duty</span>{' '}
+                for a one-off duty on a day that already has a duty, or on a
+                weekly off day.
               </p>
               {hasActiveColumnFilters ? (
                 <Button
@@ -1246,33 +1119,6 @@ export default function SectionRosterGrid({
         </div>
       </div>
     </Card>
-
-    <CustomAlertDialog
-      open={confirmOpen}
-      title="Staff leave / weekly off overlaps"
-      description={confirmDescription}
-      loading={confirmLoading}
-      handleVisibilityChange={(nextOpen) => {
-        if (!nextOpen) {
-          pendingMoveRef.current = null;
-        }
-        setConfirmOpen(nextOpen);
-      }}
-      handleContinue={async () => {
-        const payload = pendingMoveRef.current;
-        if (!payload) {
-          setConfirmOpen(false);
-          return;
-        }
-        setConfirmLoading(true);
-        setConfirmOpen(false);
-        try {
-          await runMove(payload, true);
-        } finally {
-          setConfirmLoading(false);
-        }
-      }}
-    />
     </>
   );
 }

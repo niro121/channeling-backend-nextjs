@@ -5,6 +5,7 @@ import prisma, { Prisma } from '@/lib/prisma';
 import type { AuditUser } from '@/lib/audit-user';
 import { toAuditUser } from '@/lib/audit-user';
 import { resolveAuthUsers } from '@/lib/helpers/resolve-auth-users.helper';
+import { colomboCivilDayUtc } from '@/lib/helpers/attendance-timezone.helper';
 import { generateRecordCode } from '@/lib/conventions/record-code-generator';
 import {
   SHIFT_ASSIGNMENT_CODE_PREFIX,
@@ -79,9 +80,19 @@ function rangesOverlap(
   fromB: Date,
   toB: Date | null | undefined
 ): boolean {
-  const endA = toA ?? new Date('9999-12-31T23:59:59.999Z');
-  const endB = toB ?? new Date('9999-12-31T23:59:59.999Z');
-  return fromA.getTime() <= endB.getTime() && fromB.getTime() <= endA.getTime();
+  const startA = colomboCivilDayUtc(fromA);
+  const startB = colomboCivilDayUtc(fromB);
+  const endA = toA
+    ? colomboCivilDayUtc(toA)
+    : new Date('9999-12-31T00:00:00.000Z');
+  const endB = toB
+    ? colomboCivilDayUtc(toB)
+    : new Date('9999-12-31T00:00:00.000Z');
+  return startA.getTime() <= endB.getTime() && startB.getTime() <= endA.getTime();
+}
+
+function sameCivilDay(a: Date, b: Date): boolean {
+  return colomboCivilDayUtc(a).getTime() === colomboCivilDayUtc(b).getTime();
 }
 
 async function getStaffSnapshot(staffId: string): Promise<{
@@ -255,10 +266,6 @@ const assignmentInclude = {
   manageRoster: { select: { id: true, code: true, name: true } },
   _count: { select: { rosterAllocations: true } }
 } as const;
-
-function sameDateTime(a: Date, b: Date): boolean {
-  return a.getTime() === b.getTime();
-}
 
 async function resolveManageRoster(manageRosterId: string): Promise<
   | { ok: true; id: string; code: string }
@@ -740,6 +747,12 @@ async function createAssignmentRecord(
   }
 
   const data = parsed.data;
+  // Store the Colombo civil day as UTC midnight, so later window checks and the
+  // grid agree on the first and last day the manager picked.
+  data.effectiveFrom = colomboCivilDayUtc(data.effectiveFrom);
+  data.effectiveTo = data.effectiveTo
+    ? colomboCivilDayUtc(data.effectiveTo)
+    : null;
   if (data.effectiveTo && data.effectiveTo < data.effectiveFrom) {
     return {
       success: false,
@@ -1021,7 +1034,7 @@ export async function updateShiftAssignment(
       }
       if (
         data.effectiveFrom !== undefined &&
-        !sameDateTime(data.effectiveFrom, existing.effectiveFrom)
+        !sameCivilDay(data.effectiveFrom, existing.effectiveFrom)
       ) {
         identityIssues.effectiveFrom = [
           'Effective From cannot change while roster duties reference this assignment.'
@@ -1041,9 +1054,15 @@ export async function updateShiftAssignment(
 
     const staffId = data.staffId ?? existing.staffId;
     const shiftTypeId = data.shiftTypeId ?? existing.shiftTypeId;
-    const effectiveFrom = data.effectiveFrom ?? existing.effectiveFrom;
+    const effectiveFrom = colomboCivilDayUtc(
+      data.effectiveFrom ?? existing.effectiveFrom
+    );
     const effectiveTo =
-      data.effectiveTo !== undefined ? data.effectiveTo : existing.effectiveTo;
+      data.effectiveTo !== undefined
+        ? data.effectiveTo
+          ? colomboCivilDayUtc(data.effectiveTo)
+          : null
+        : existing.effectiveTo;
 
     if (effectiveTo && effectiveTo < effectiveFrom) {
       return {
@@ -1193,9 +1212,9 @@ export async function updateShiftAssignment(
           rotationPattern: data.rotationPattern
         }),
         ...(data.effectiveFrom !== undefined && {
-          effectiveFrom: data.effectiveFrom
+          effectiveFrom
         }),
-        ...(data.effectiveTo !== undefined && { effectiveTo: data.effectiveTo }),
+        ...(data.effectiveTo !== undefined && { effectiveTo }),
         ...(data.weeklyOffDay !== undefined && {
           weeklyOffDay: data.weeklyOffDay
         }),

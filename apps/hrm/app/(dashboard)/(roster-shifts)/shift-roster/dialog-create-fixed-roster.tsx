@@ -102,7 +102,7 @@ export default function DialogCreateFixedRoster({
           <div className="rounded-md border border-border bg-muted/30 px-3 py-3 text-sm">
             <ul className="list-disc space-y-1.5 pl-4 text-foreground">
               <li>Empty days only — existing cells stay unchanged.</li>
-              <li>Leave / weekly-off overlaps show a soft warning before continue.</li>
+              <li>Weekly-off days are skipped silently; approved leave flags the chip (no prompt).</li>
               <li>Does not create a separate template collection.</li>
             </ul>
           </div>

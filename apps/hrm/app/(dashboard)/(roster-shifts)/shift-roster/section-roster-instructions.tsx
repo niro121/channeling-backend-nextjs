@@ -46,9 +46,11 @@ export default function SectionRosterInstructions() {
                 </p>
                 <p>
                   <span className="font-medium text-foreground">3. Edit allocations:</span>{' '}
-                  Click an empty day cell to allocate a shift, click an existing
-                  chip to edit it, and use the `Leave` checkbox when the cell
-                  should be recorded as leave-covered.
+                  Click `Allocate shift +` or a dashed Planned chip to allocate that
+                  day, click an existing chip for its details. Use `+ Extra duty`
+                  to add a one-off duty on a day that already has a duty, or on a
+                  weekly off day. Leave comes from approved
+                  leave applications and cannot be toggled here.
                 </p>
                 <p>
                   <span className="font-medium text-foreground">4. Save behavior:</span>{' '}
@@ -59,8 +61,8 @@ export default function SectionRosterInstructions() {
                 <p>
                   <span className="font-medium text-foreground">5. Publish:</span>{' '}
                   Use `Publish Roster` after review. Published dates become
-                  locked for direct allocate/edit/leave-toggle changes and later
-                  changes should go through amendments.
+                  locked for direct allocate, edit and extra-duty changes; later
+                  changes should go through Roster Amendments.
                 </p>
                 <p>
                   <span className="font-medium text-foreground">6. Copy safety:</span>{' '}

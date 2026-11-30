@@ -16,6 +16,7 @@ import {
   toColomboDateIso
 } from '@/lib/helpers/attendance-timezone.helper';
 import { computeLeaveApplicationDays } from '@/lib/helpers/leave-application-days.helper';
+import { syncRosterLeaveFlagsSafely } from '@/services/roster-services/roster-leave-sync.service';
 import { resolveAuthUsers } from '@/lib/helpers/resolve-auth-users.helper';
 import { hasPermission } from '@/lib/permissions';
 import { userTypes } from '@/lib/roles';
@@ -1274,6 +1275,12 @@ export async function approveLeaveApplication(
       return { success: false, error: { message: result.message } };
     }
 
+    await syncRosterLeaveFlagsSafely({
+      staffId: result.record.staffId,
+      fromDate: result.record.fromDate,
+      toDate: result.record.toDate
+    });
+
     return {
       success: true,
       data: mapApplicationRecord(result.record),
@@ -1454,6 +1461,12 @@ export async function cancelLeaveApplication(
     if (!result.ok) {
       return { success: false, error: { message: result.message } };
     }
+
+    await syncRosterLeaveFlagsSafely({
+      staffId: result.record.staffId,
+      fromDate: result.record.fromDate,
+      toDate: result.record.toDate
+    });
 
     return {
       success: true,

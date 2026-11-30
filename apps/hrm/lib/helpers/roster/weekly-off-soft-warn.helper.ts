@@ -1,10 +1,12 @@
 import { format, parseISO } from 'date-fns';
 import prisma from '@/lib/prisma';
 import {
+  assignmentEffectiveToLowerBound,
   colomboCivilDayUtc,
   getColomboWeekdayId,
   toColomboDateIso
 } from '@/lib/helpers/attendance-timezone.helper';
+import { isDutyInsideStandingWindow } from '@/lib/helpers/roster/roster-day-rules';
 import { rosterDayOfStart } from '@/lib/helpers/timeframe-policy.helper';
 import { SHIFT_ASSIGNMENT_WEEKLY_OFF_DAYS } from '@/types/roster';
 
@@ -65,13 +67,18 @@ export async function findCoveringStandingAssignments(input: {
       staffId: input.staffId,
       status: { in: ['active', 'pending'] },
       effectiveFrom: { lt: nextDay },
-      OR: [{ effectiveTo: null }, { effectiveTo: { gte: civil } }]
+      OR: [
+        { effectiveTo: null },
+        { effectiveTo: { gte: assignmentEffectiveToLowerBound(civil) } }
+      ]
     },
     orderBy: [{ effectiveFrom: 'desc' }],
     select: {
       id: true,
       code: true,
       weeklyOffDay: true,
+      effectiveFrom: true,
+      effectiveTo: true,
       shiftType: { select: { name: true, code: true, status: true } }
     },
     take: 20
@@ -79,6 +86,13 @@ export async function findCoveringStandingAssignments(input: {
 
   return rows
     .filter((row) => row.shiftType.status === 'active')
+    .filter((row) =>
+      isDutyInsideStandingWindow({
+        dutyDate: civil,
+        effectiveFrom: row.effectiveFrom,
+        effectiveTo: row.effectiveTo
+      })
+    )
     .map((row) => ({
       id: row.id,
       code: row.code ?? '',

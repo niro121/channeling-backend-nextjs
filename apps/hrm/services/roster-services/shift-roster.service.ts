@@ -21,10 +21,23 @@ import { resolveAuthUsers } from '@/lib/helpers/resolve-auth-users.helper';
 import { buildManageRosterFilterOptions } from '@/lib/helpers/roster/manage-roster-filter-options.helper';
 import {
   approvedLeaveHitsCoverDuty,
-  assertLeaveSoftWarn,
-  assertLeaveSoftWarnForAllocations,
+  findApprovedLeaveForDuty,
   loadApprovedLeaveHitsByStaffInRange
 } from '@/lib/helpers/roster/leave-roster-soft-warn.helper';
+import {
+  assignmentEffectiveToLowerBound,
+  toColomboDateIso
+} from '@/lib/helpers/attendance-timezone.helper';
+import {
+  decideFillDay,
+  derivedOtHours,
+  dutyOwnerModule,
+  isDutyInsideStandingWindow,
+  isShiftRosterDutyEditable,
+  isWeeklyOffOnCivilDay,
+  pickHomeRosterCode,
+  pickPlannedAssignmentForDay
+} from '@/lib/helpers/roster/roster-day-rules';
 import {
   assertWeeklyOffSoftWarn,
   assertWeeklyOffSoftWarnForAllocations
@@ -58,11 +71,11 @@ import type {
   RosterFilterOptions,
   RosterConflictItem,
   RosterGridSummary,
+  RosterDayCellContext,
   RosterStaffRow,
   SaveRosterAllocationDraftPayload,
   ShiftCell,
-  ShiftTypeChip,
-  ToggleRosterAllocationLeavePayload
+  ShiftTypeChip
 } from '@/types/roster';
 import {
   DUTY_ATTENDANCE_VALUES,
@@ -318,8 +331,8 @@ const saveDraftSchema = z.object({
   unit: z.string().optional().nullable(),
   designation: z.string().optional().nullable(),
   roster: z.string().optional().nullable(),
-  isLeave: z.boolean().optional().default(false),
-  otHours: z.coerce.number().min(0, 'OT hours must be 0 or greater').optional().default(0),
+  // isLeave and OT are not accepted from the client. Leave comes from approved
+  // leave applications; OT is derived from extra duties (see derivedOtHours).
   comments: z.string().max(500).optional().nullable(),
   dutyLocation: z.string().optional().nullable(),
   dutyLocationDepartmentId: z.string().optional().nullable(),
@@ -327,14 +340,10 @@ const saveDraftSchema = z.object({
   dutyRoomId: z.string().optional().nullable(),
   supervisorId: z.string().optional().nullable(),
   attendance: z.enum(DUTY_ATTENDANCE_VALUES).optional().nullable(),
-  allocationSource: z.enum(['standing', 'adhoc']).optional().nullable(),
+  /** extra = one-off duty added from a cell "+" (counts toward the day limit, OT = hours). */
+  allocationSource: z.enum(['standing', 'adhoc', 'extra']).optional().nullable(),
   staffShiftAssignmentId: z.string().optional().nullable(),
   acknowledgedWarnings: z.boolean().optional()
-});
-
-const toggleLeaveSchema = z.object({
-  allocationId: z.string().min(1, 'Allocation is required'),
-  isLeave: z.boolean()
 });
 
 const workflowRangeSchema = z.object({
@@ -343,9 +352,7 @@ const workflowRangeSchema = z.object({
   roster: z.string().optional(),
   fromDate: z.string().min(1, 'From date is required'),
   toDate: z.string().min(1, 'To date is required'),
-  acknowledgedWarnings: z.boolean().optional(),
-  /** Fill New — mark isLeave on cells overlapping approved leave. */
-  markLeaveOnApprovedLeave: z.boolean().optional()
+  acknowledgedWarnings: z.boolean().optional()
 });
 
 function normalizeRangeInput(input: z.infer<typeof workflowRangeSchema>) {
@@ -379,7 +386,14 @@ async function getScopedStaffForRange(input: {
         where: {
           status: 'active',
           effectiveFrom: { lte: input.toDate },
-          OR: [{ effectiveTo: null }, { effectiveTo: { gte: input.fromDate } }]
+          OR: [
+            { effectiveTo: null },
+            {
+              effectiveTo: {
+                gte: assignmentEffectiveToLowerBound(input.fromDate)
+              }
+            }
+          ]
         },
         select: {
           department: true,
@@ -493,7 +507,7 @@ export async function loadRoster(
       effectiveFrom: { lte: toUtc },
       OR: [
         { effectiveTo: null },
-        { effectiveTo: { gte: fromUtc } }
+        { effectiveTo: { gte: assignmentEffectiveToLowerBound(fromUtc) } }
       ]
     };
 
@@ -530,7 +544,9 @@ export async function loadRoster(
             select: {
               department: true,
               unit: true,
-              designation: true
+              designation: true,
+              weeklyOffDay: true,
+              manageRoster: { select: { code: true } }
             },
             take: 1
           }
@@ -546,7 +562,9 @@ export async function loadRoster(
           name: true,
           startTime: true,
           endTime: true,
-          durationHours: true
+          durationHours: true,
+          holidayMode: true,
+          holidayEligible: true
         }
       }),
       getDepartmentOptions(),
@@ -615,6 +633,8 @@ export async function loadRoster(
         department: string;
         unit: string;
         designation: string;
+        weeklyOffDay: string;
+        manageRoster: { code: string } | null;
       }>;
     };
 
@@ -640,7 +660,10 @@ export async function loadRoster(
                 snap?.dutyRoomId ||
                 employment?.unit ||
                 '',
-              designation: employment?.staffDesignation || ''
+              designation: employment?.staffDesignation || '',
+              // Allocation-only staff have no standing assignment, so no weekly off or roster code here.
+              weeklyOffDay: '',
+              manageRoster: null
             }
           ]
         };
@@ -716,6 +739,39 @@ export async function loadRoster(
     const pagedStaff = gridStaff.slice(skip, skip + pageSize);
     const staffIds = pagedStaff.map((s) => s.id);
 
+    // Each staff member's own Manage Roster drives the day limit shown on "+ Extra duty".
+    const homeRosterByStaff = new Map<string, string>();
+    for (const staff of pagedStaff) {
+      const assignment = staff.shiftAssignments[0];
+      const employment = (staff.employmentDetails as {
+        employment?: { roster?: string | null };
+      } | null)?.employment;
+      homeRosterByStaff.set(
+        staff.id,
+        pickHomeRosterCode({
+          assignmentRoster: assignment?.manageRoster?.code,
+          employmentRoster:
+            employment?.roster ?? orgSnapshotByStaff.get(staff.id)?.roster
+        })
+      );
+    }
+    const rosterLimitByCode = new Map<string, number>();
+    const homeRosterCodes = [...new Set(homeRosterByStaff.values())].filter(
+      Boolean
+    );
+    if (homeRosterCodes.length) {
+      const manageRosters = await prisma.manageRoster.findMany({
+        where: { code: { in: homeRosterCodes } },
+        select: { code: true, shiftsPerPersonPerDay: true }
+      });
+      for (const roster of manageRosters) {
+        rosterLimitByCode.set(
+          roster.code,
+          Math.max(1, Math.floor(roster.shiftsPerPersonPerDay || 1))
+        );
+      }
+    }
+
     // 3. Load allocations for these staff in date range
     const allocations = staffIds.length
       ? await prisma.rosterAllocation.findMany({
@@ -743,7 +799,11 @@ export async function loadRoster(
             createdAt: true,
             updatedAt: true,
             createdBy: true,
-            updatedBy: true
+            updatedBy: true,
+            dutyLocation: true,
+            supervisorName: true,
+            nightHours: true,
+            startAt: true
           },
           orderBy: { date: 'asc' }
         })
@@ -779,6 +839,101 @@ export async function loadRoster(
       fromDate: fromUtc,
       toDate: toUtc
     });
+
+    // Standing assignments overlapping the range: they plan duties on empty days
+    // (ghost chips) until a row is filled. Nothing is written here.
+    const standingAssignments = staffIds.length
+      ? await prisma.staffShiftAssignment.findMany({
+          where: {
+            staffId: { in: staffIds },
+            status: 'active',
+            effectiveFrom: { lte: toUtc },
+            OR: [
+              { effectiveTo: null },
+              { effectiveTo: { gte: assignmentEffectiveToLowerBound(fromUtc) } }
+            ]
+          },
+          select: {
+            id: true,
+            code: true,
+            staffId: true,
+            shiftTypeId: true,
+            rotationPattern: true,
+            effectiveFrom: true,
+            effectiveTo: true,
+            weeklyOffDay: true,
+            autoAssign: true,
+            shiftType: {
+              select: {
+                code: true,
+                name: true,
+                startTime: true,
+                endTime: true,
+                status: true,
+                holidayMode: true
+              }
+            },
+            manageRoster: {
+              select: {
+                department: { select: { id: true, name: true, status: true } }
+              }
+            }
+          },
+          orderBy: { effectiveFrom: 'asc' }
+        })
+      : [];
+    const planByStaff = new Map<
+      string,
+      Array<{
+        id: string;
+        code: string;
+        shiftTypeId: string;
+        rotationPattern: string;
+        effectiveFromIso: string;
+        effectiveToIso: string | null;
+        weeklyOffDay: string;
+        autoAssign: boolean;
+        shiftActive: boolean;
+        shiftCode: string;
+        shiftName: string;
+        timeRange: string;
+        holidayMode: string | null;
+        rosterDepartmentId: string;
+        rosterDepartmentName: string;
+      }>
+    >();
+    for (const sa of standingAssignments) {
+      const list = planByStaff.get(sa.staffId) ?? [];
+      list.push({
+        id: sa.id,
+        code: sa.code,
+        shiftTypeId: sa.shiftTypeId,
+        rotationPattern: sa.rotationPattern,
+        effectiveFromIso: toColomboDateIso(sa.effectiveFrom),
+        effectiveToIso: sa.effectiveTo
+          ? toColomboDateIso(sa.effectiveTo)
+          : null,
+        weeklyOffDay: sa.weeklyOffDay,
+        autoAssign: sa.autoAssign,
+        shiftActive: sa.shiftType.status === 'active',
+        shiftCode: sa.shiftType.code,
+        shiftName: sa.shiftType.name,
+        timeRange:
+          sa.shiftType.startTime && sa.shiftType.endTime
+            ? `${sa.shiftType.startTime}-${sa.shiftType.endTime}`
+            : '—',
+        holidayMode: sa.shiftType.holidayMode ?? null,
+        rosterDepartmentId:
+          sa.manageRoster?.department?.status === 1
+            ? sa.manageRoster.department.id
+            : '',
+        rosterDepartmentName:
+          sa.manageRoster?.department?.status === 1
+            ? sa.manageRoster.department.name
+            : ''
+      });
+      planByStaff.set(sa.staffId, list);
+    }
 
     // 4. Build grid rows
     const weekMeta = buildWeekMeta(fromDate, toDate);
@@ -829,6 +984,19 @@ export async function loadRoster(
           })
         ])
       );
+      // Duties per roster day (07:00 → 07:00), for the Manage Roster day limit.
+      const rosterUsedByDay: Record<string, number> = {};
+      for (const alloc of staffAllocations) {
+        const st = shiftTypeMap.get(alloc.shiftTypeId);
+        const rosterDay = st?.startTime
+          ? rosterDayOfStart(alloc.date, st.startTime)
+          : null;
+        const key = (rosterDay ?? alloc.date).toISOString().slice(0, 10);
+        rosterUsedByDay[key] = (rosterUsedByDay[key] ?? 0) + 1;
+      }
+      const rowRosterCode = homeRosterByStaff.get(staff.id) ?? '';
+      const rowRosterLimit = rosterLimitByCode.get(rowRosterCode) ?? 1;
+
       let rowTotalHours = 0;
       let rowOtHours = 0;
       let rowStatus: RosterStaffRow['status'] = 'none';
@@ -870,11 +1038,16 @@ export async function loadRoster(
             createdAt: alloc.createdAt.toISOString(),
             updatedAt: alloc.updatedAt.toISOString(),
             createdUser: allocAudit?.createdUser ?? null,
-            updatedUser: allocAudit?.updatedUser ?? null
+            updatedUser: allocAudit?.updatedUser ?? null,
+            dutyLocation: alloc.dutyLocation ?? '',
+            supervisorName: alloc.supervisorName ?? '',
+            editableHere: isShiftRosterDutyEditable(alloc),
+            ownerModule: dutyOwnerModule(alloc)
           };
           shifts[dateKey] = [...shifts[dateKey], cell];
           totalShifts++;
-          rowTotalHours += alloc.hours;
+          // Leave duties are not hours worked.
+          if (!alloc.isLeave) rowTotalHours += alloc.hours;
           rowOtHours += alloc.otHours;
 
           const times = st?.timeRange?.split('-');
@@ -931,6 +1104,46 @@ export async function loadRoster(
 
       totalHoursSum += rowTotalHours;
 
+      const staffPlans = planByStaff.get(staff.id) ?? [];
+      const plannedFor = (dayIso: string) => {
+        // Only an empty day is planned; any duty on the day already fills it.
+        if ((shifts[dayIso] ?? []).length > 0) return null;
+        const pick = pickPlannedAssignmentForDay({
+          dayIso,
+          assignments: staffPlans
+        });
+        return pick
+          ? {
+              assignmentId: pick.id,
+              assignmentCode: pick.code,
+              shiftTypeId: pick.shiftTypeId,
+              shiftCode: pick.shiftCode,
+              shiftName: pick.shiftName,
+              timeRange: pick.timeRange,
+              holidayMode: pick.holidayMode,
+              autoAssign: pick.autoAssign,
+              rosterDepartmentId: pick.rosterDepartmentId,
+              rosterDepartmentName: pick.rosterDepartmentName
+            }
+          : null;
+      };
+
+      const dayContext: Record<string, RosterDayCellContext> = Object.fromEntries(
+        weekMeta.dayIsos.map((dayIso) => [
+          dayIso,
+          {
+            planned: plannedFor(dayIso),
+            weeklyOff: isWeeklyOffOnCivilDay(
+              assignment?.weeklyOffDay,
+              new Date(`${dayIso}T00:00:00.000Z`)
+            ),
+            holidayName: null,
+            rosterUsed: rosterUsedByDay[dayIso] ?? 0,
+            rosterLimit: rowRosterLimit
+          }
+        ])
+      );
+
       return {
         staffId: staff.id,
         staffCode: staff.code ?? '',
@@ -940,6 +1153,21 @@ export async function loadRoster(
         designation,
         shifts,
         approvedLeaveByDay,
+        dayContext,
+        assignments: staffPlans.map((plan) => ({
+          id: plan.id,
+          code: plan.code,
+          shiftName: plan.shiftName,
+          shiftCode: plan.shiftCode,
+          timeRange: plan.timeRange,
+          effectiveFrom: plan.effectiveFromIso,
+          effectiveTo: plan.effectiveToIso,
+          weeklyOffDay: plan.weeklyOffDay,
+          autoAssign: plan.autoAssign,
+          rotationPattern: plan.rotationPattern
+        })),
+        rosterCode: rowRosterCode,
+        hasHomeRoster: Boolean(rowRosterCode),
         totalHours: rowTotalHours,
         otHours: rowOtHours,
         status: rowStatus
@@ -1025,6 +1253,13 @@ export async function loadRoster(
     for (const row of holidayRows) {
       holidayByDay[row.date.toISOString().slice(0, 10)] = row.name;
     }
+    for (const row of rows) {
+      const dayContext = row.dayContext;
+      if (!dayContext) continue;
+      for (const dayIso of Object.keys(dayContext)) {
+        dayContext[dayIso].holidayName = holidayByDay[dayIso] ?? null;
+      }
+    }
 
     const periodAudit = await loadPeriodAudit({
       department: params.department?.trim() ?? '',
@@ -1063,7 +1298,47 @@ export async function loadRoster(
  * Internal-only options. Never forwarded from client actions — callers on the
  * server (Public Holiday Shifts) pass `holidayDuty: true` to skip the holiday rule.
  */
-export type SaveRosterAllocationDraftOptions = { holidayDuty?: boolean };
+/** The Manage Roster a staff member belongs to on a day (active assignment, then employment). */
+async function resolveHomeRosterCode(input: {
+  staffId: string;
+  rosterDate: Date;
+  employmentRoster?: string | null;
+}): Promise<string> {
+  const assignment = await prisma.staffShiftAssignment.findFirst({
+    where: {
+      staffId: input.staffId,
+      status: 'active',
+      effectiveFrom: { lte: input.rosterDate },
+      OR: [
+        { effectiveTo: null },
+        {
+          effectiveTo: {
+            gte: assignmentEffectiveToLowerBound(input.rosterDate)
+          }
+        }
+      ]
+    },
+    orderBy: { effectiveFrom: 'desc' },
+    select: { manageRoster: { select: { code: true } } }
+  });
+  return pickHomeRosterCode({
+    assignmentRoster: assignment?.manageRoster?.code,
+    employmentRoster: input.employmentRoster
+  });
+}
+
+export type SaveRosterAllocationDraftOptions = {
+  /** Public Holiday Shifts saves its own holiday duties. */
+  holidayDuty?: boolean;
+  /**
+   * Fill / Auto Assign / Copy. Writes the template chip even on approved leave
+   * (flagged as leave) and skips the manual weekly-off prompt. Callers must
+   * already have skipped weekly-off and holiday days.
+   */
+  systemFill?: boolean;
+};
+
+const LEAVE_BLOCK_HINT = 'Cancel the leave in Leave Applications to roster a duty.';
 
 export async function saveRosterAllocationDraft(
   payload: SaveRosterAllocationDraftPayload,
@@ -1071,7 +1346,7 @@ export async function saveRosterAllocationDraft(
   options?: SaveRosterAllocationDraftOptions
 ): Promise<{
   success: boolean;
-  data?: { id: string; shiftRosterId: string };
+  data?: { id: string; shiftRosterId: string; isLeave?: boolean };
   message?: string;
   error?: {
     message?: string;
@@ -1134,8 +1409,12 @@ export async function saveRosterAllocationDraft(
       };
     }
 
-    const allocationSource =
-      data.allocationSource === 'standing' ? 'standing' : 'adhoc';
+    const allocationSource: 'standing' | 'adhoc' | 'extra' =
+      data.allocationSource === 'standing'
+        ? 'standing'
+        : data.allocationSource === 'extra'
+          ? 'extra'
+          : 'adhoc';
     const staffShiftAssignmentId =
       data.staffShiftAssignmentId?.trim() || null;
 
@@ -1152,11 +1431,11 @@ export async function saveRosterAllocationDraft(
         }
       };
     }
-    if (allocationSource === 'adhoc' && staffShiftAssignmentId) {
+    if (allocationSource !== 'standing' && staffShiftAssignmentId) {
       return {
         success: false,
         error: {
-          message: 'Ad-hoc duty cannot link a standing assignment',
+          message: 'Only standing duties can link a standing assignment',
           issues: {
             staffShiftAssignmentId: ['Clear standing assignment for ad-hoc']
           }
@@ -1258,23 +1537,16 @@ export async function saveRosterAllocationDraft(
           }
         };
       }
-      const assignFrom = new Date(
-        Date.UTC(
-          standingAssignment.effectiveFrom.getUTCFullYear(),
-          standingAssignment.effectiveFrom.getUTCMonth(),
-          standingAssignment.effectiveFrom.getUTCDate()
-        )
-      );
-      const assignTo = standingAssignment.effectiveTo
-        ? new Date(
-            Date.UTC(
-              standingAssignment.effectiveTo.getUTCFullYear(),
-              standingAssignment.effectiveTo.getUTCMonth(),
-              standingAssignment.effectiveTo.getUTCDate()
-            )
-          )
-        : null;
-      if (rosterDate < assignFrom || (assignTo && rosterDate > assignTo)) {
+      // Colombo civil day, not UTC calendar parts. A date picker stores local
+      // midnight, which is 18:30 the previous day in UTC, so getUTCDate() reads
+      // the assignment's last day as the day before.
+      if (
+        !isDutyInsideStandingWindow({
+          dutyDate: rosterDate,
+          effectiveFrom: standingAssignment.effectiveFrom,
+          effectiveTo: standingAssignment.effectiveTo
+        })
+      ) {
         return {
           success: false,
           error: {
@@ -1289,12 +1561,31 @@ export async function saveRosterAllocationDraft(
 
     const employment = (staff.employmentDetails as { employment?: { roster?: string | null } } | null)?.employment;
     // Manage Roster codes → uppercase; legacy placeholders (e.g. roster_a) unchanged.
-    const rosterRaw = (
+    let rosterRaw = (
       data.roster ??
       standingAssignment?.manageRoster?.code ??
       employment?.roster ??
       ''
     ).trim();
+    if (allocationSource === 'extra') {
+      // Extra duty counts against the staff member's own roster, not the roster on screen.
+      const homeRoster = await resolveHomeRosterCode({
+        staffId: data.staffId,
+        rosterDate,
+        employmentRoster: employment?.roster
+      });
+      if (!homeRoster) {
+        return {
+          success: false,
+          error: {
+            message:
+              'This staff member has no Manage Roster. Assign one before adding an extra duty.',
+            issues: { staffId: ['Assign a Manage Roster to this staff member'] }
+          }
+        };
+      }
+      rosterRaw = homeRoster;
+    }
     const rosterValue = rosterRaw.includes('_')
       ? rosterRaw
       : rosterRaw.toUpperCase();
@@ -1388,6 +1679,9 @@ export async function saveRosterAllocationDraft(
             id: true,
             shiftRosterId: true,
             status: true,
+            staffId: true,
+            shiftTypeId: true,
+            date: true,
             dutyLocation: true,
             dutyLocationDepartmentId: true,
             dutyZoneId: true,
@@ -1396,7 +1690,10 @@ export async function saveRosterAllocationDraft(
             supervisorName: true,
             attendance: true,
             allocationSource: true,
-            staffShiftAssignmentId: true
+            staffShiftAssignmentId: true,
+            holidayId: true,
+            nightHours: true,
+            startAt: true
           }
         })
       : null;
@@ -1487,37 +1784,69 @@ export async function saveRosterAllocationDraft(
         : staff.name
       : undefined;
 
-    // INT-L2 — soft warn when whole-day leave covers this duty day.
-    const leaveWarn = await assertLeaveSoftWarn({
+    // Leave is derived, never typed. Approved leave covering the duty's roster day
+    // flags the cell as leave. Pending leave is information only.
+    const approvedLeave = await findApprovedLeaveForDuty({
       staffId: data.staffId,
       date: rosterDate,
-      startTime: shiftType.startTime,
-      acknowledgedWarnings: data.acknowledgedWarnings,
-      staffLabel
+      startTime: shiftType.startTime
     });
+    const isLeave = approvedLeave.length > 0;
 
-    // Weekly off — soft warn when the duty's roster day is a standing off day.
-    const weeklyOffWarn = await assertWeeklyOffSoftWarn({
-      staffId: data.staffId,
-      date: rosterDate,
-      startTime: shiftType.startTime,
-      acknowledgedWarnings: data.acknowledgedWarnings,
-      staffLabel
-    });
-
-    if (!leaveWarn.ok || !weeklyOffWarn.ok) {
-      const softWarnings = [
-        ...(!leaveWarn.ok ? leaveWarn.softWarnings : []),
-        ...(!weeklyOffWarn.ok ? weeklyOffWarn.softWarnings : [])
-      ];
+    // Approved leave is a hard rule for creating or moving a duty by hand. Fill and Copy
+    // write the template chip flagged as leave instead. Editing a duty that is already
+    // in place (same staff, day and shift type) stays allowed.
+    // Replace / extra-duty edit: only Shift Roster's own drafts may be changed here.
+    if (
+      existingAllocation &&
+      !isShiftRosterDutyEditable(existingAllocation)
+    ) {
       return {
         success: false,
         error: {
-          message: softWarnings[0] ?? 'Acknowledge warnings to continue',
-          softWarnings,
-          requiresAck: true
+          message:
+            'This duty is managed in another module. Change it there instead.'
         }
       };
+    }
+
+    const isNewOrMoved =
+      !existingAllocation ||
+      existingAllocation.staffId !== data.staffId ||
+      existingAllocation.shiftTypeId !== data.shiftTypeId ||
+      existingAllocation.date.getTime() !== rosterDate.getTime();
+    if (isLeave && isNewOrMoved && !options?.systemFill) {
+      const leaveName = approvedLeave[0]?.leaveTypeName ?? 'Leave';
+      const dayLabel = format(rosterDate, 'dd MMM yyyy');
+      return {
+        success: false,
+        error: {
+          message: `Approved ${leaveName} covers ${dayLabel} for this staff member. ${LEAVE_BLOCK_HINT}`,
+          issues: { rosterDate: [`Approved leave covers this day (${leaveName})`] }
+        }
+      };
+    }
+
+    // Weekly off — soft warn for manual saves. Fill / Copy skip weekly-off days themselves.
+    if (!options?.systemFill) {
+      const weeklyOffWarn = await assertWeeklyOffSoftWarn({
+        staffId: data.staffId,
+        date: rosterDate,
+        startTime: shiftType.startTime,
+        acknowledgedWarnings: data.acknowledgedWarnings,
+        staffLabel
+      });
+
+      if (!weeklyOffWarn.ok) {
+        return {
+          success: false,
+          error: {
+            message: weeklyOffWarn.softWarnings[0] ?? 'Acknowledge warnings to continue',
+            softWarnings: weeklyOffWarn.softWarnings,
+            requiresAck: true
+          }
+        };
+      }
     }
 
     // Same staff + date + shift type is not allowed.
@@ -1591,9 +1920,12 @@ export async function saveRosterAllocationDraft(
       unit,
       roster: rosterValue,
       status: 'draft',
-      isLeave: data.isLeave ?? false,
+      isLeave,
       hours: shiftType.durationHours ?? 0,
-      otHours: data.otHours ?? 0,
+      otHours: derivedOtHours({
+        allocationSource,
+        hours: shiftType.durationHours ?? 0
+      }),
       comments: data.comments?.trim() ?? '',
       dutyLocation: resolvedDutyLocation,
       dutyLocationDepartmentId:
@@ -1629,12 +1961,16 @@ export async function saveRosterAllocationDraft(
       const updated = await prisma.rosterAllocation.update({
         where: { id: data.allocationId },
         data: allocationData,
-        select: { id: true, shiftRosterId: true }
+        select: { id: true, shiftRosterId: true, isLeave: true }
       });
 
       return {
         success: true,
-        data: { id: updated.id, shiftRosterId: updated.shiftRosterId },
+        data: {
+          id: updated.id,
+          shiftRosterId: updated.shiftRosterId,
+          isLeave: updated.isLeave
+        },
         message: 'Roster allocation updated'
       };
     }
@@ -1644,12 +1980,16 @@ export async function saveRosterAllocationDraft(
         ...allocationData,
         createdBy: auditUser?.id
       },
-      select: { id: true, shiftRosterId: true }
+      select: { id: true, shiftRosterId: true, isLeave: true }
     });
 
     return {
       success: true,
-      data: { id: created.id, shiftRosterId: created.shiftRosterId },
+      data: {
+        id: created.id,
+        shiftRosterId: created.shiftRosterId,
+        isLeave: created.isLeave
+      },
       message: 'Roster allocation created'
     };
   } catch (error: any) {
@@ -1674,72 +2014,8 @@ export async function saveRosterAllocationDraft(
   }
 }
 
-export async function toggleRosterAllocationLeave(
-  payload: ToggleRosterAllocationLeavePayload,
-  user?: AuditUser
-): Promise<{
-  success: boolean;
-  data?: { id: string; isLeave: boolean };
-  message?: string;
-  error?: { message?: string; issues?: Record<string, string[]> };
-}> {
-  try {
-    const parsed = toggleLeaveSchema.safeParse(payload);
-    if (!parsed.success) {
-      return {
-        success: false,
-        error: {
-          message: 'Validation failed',
-          issues: parsed.error.flatten().fieldErrors as Record<string, string[]>
-        }
-      };
-    }
-
-    const existing = await prisma.rosterAllocation.findUnique({
-      where: { id: parsed.data.allocationId },
-      select: {
-        id: true,
-        shiftRoster: { select: { status: true } }
-      }
-    });
-
-    if (!existing) {
-      return { success: false, error: { message: 'Roster allocation not found' } };
-    }
-    if (existing.shiftRoster.status === 'published') {
-      return {
-        success: false,
-        error: {
-          message:
-            'This date is already published. Use a roster amendment before changing it.',
-          issues: { allocationId: ['Published roster dates cannot be changed directly'] }
-        }
-      };
-    }
-
-    const auditUser = toAuditUser(user);
-    const updated = await prisma.rosterAllocation.update({
-      where: { id: parsed.data.allocationId },
-      data: {
-        isLeave: parsed.data.isLeave,
-        updatedBy: auditUser?.id
-      },
-      select: { id: true, isLeave: true }
-    });
-
-    return {
-      success: true,
-      data: updated,
-      message: 'Leave flag updated'
-    };
-  } catch (error: any) {
-    console.error('toggleRosterAllocationLeave error:', error);
-    return {
-      success: false,
-      error: { message: error.message || 'Failed to update leave flag' }
-    };
-  }
-}
+// Manual leave toggle removed. Leave is mirrored from approved leave applications
+// (see roster-leave-sync.service.ts).
 
 export async function fillNewRosterDraft(
   input: z.infer<typeof workflowRangeSchema>,
@@ -1753,6 +2029,9 @@ export async function fillNewRosterDraft(
     skippedIneligible: number;
     skippedHardFail: number;
     skippedHoliday?: number;
+    skippedWeeklyOff?: number;
+    skippedNotAutoAssign?: number;
+    flaggedOnLeave?: number;
   };
   message?: string;
   error?: {
@@ -1797,7 +2076,6 @@ export async function fillNewRosterDraft(
         unit: parsed.data.unit,
         roster: parsed.data.roster,
         acknowledgedWarnings: parsed.data.acknowledgedWarnings,
-        markLeaveOnApprovedLeave: parsed.data.markLeaveOnApprovedLeave,
         strategy: 'fixed'
       },
       user
@@ -1817,7 +2095,11 @@ export async function fillNewRosterDraft(
         created: generated.data?.created ?? 0,
         skippedOccupied: generated.data?.skippedOccupied ?? 0,
         skippedIneligible: generated.data?.skippedIneligible ?? 0,
-        skippedHardFail: generated.data?.skippedHardFail ?? 0
+        skippedHardFail: generated.data?.skippedHardFail ?? 0,
+        skippedHoliday: generated.data?.skippedHoliday ?? 0,
+        skippedWeeklyOff: generated.data?.skippedWeeklyOff ?? 0,
+        skippedNotAutoAssign: generated.data?.skippedNotAutoAssign ?? 0,
+        flaggedOnLeave: generated.data?.flaggedOnLeave ?? 0
       },
       message:
         generated.message ??
@@ -2025,7 +2307,8 @@ export async function publishRoster(
         }
       }
 
-      // INT-L2 + weekly-off soft warn before publish.
+      // Weekly-off soft warn before publish. Leave is no longer prompted here:
+      // approved leave is already flagged on the duty, pending leave is information only.
       const publishSoftRows = draftAllocations.map((row) => ({
         staffId: row.staffId,
         date: row.date,
@@ -2034,19 +2317,12 @@ export async function publishRoster(
           ? `${row.staffName} (${row.staffCode})`
           : row.staffName || row.staffId
       }));
-      const leaveWarn = await assertLeaveSoftWarnForAllocations({
-        rows: publishSoftRows,
-        acknowledgedWarnings: parsed.data.acknowledgedWarnings
-      });
       const weeklyOffWarn = await assertWeeklyOffSoftWarnForAllocations({
         rows: publishSoftRows,
         acknowledgedWarnings: parsed.data.acknowledgedWarnings
       });
-      if (!leaveWarn.ok || !weeklyOffWarn.ok) {
-        const softWarnings = [
-          ...(!leaveWarn.ok ? leaveWarn.softWarnings : []),
-          ...(!weeklyOffWarn.ok ? weeklyOffWarn.softWarnings : [])
-        ];
+      if (!weeklyOffWarn.ok) {
+        const softWarnings = [...weeklyOffWarn.softWarnings];
         return {
           success: false,
           error: {
@@ -2111,6 +2387,38 @@ export async function publishRoster(
   }
 }
 
+/** Standing weekly-off day ids per staff (active assignments overlapping the range). */
+async function loadWeeklyOffDaysByStaff(input: {
+  staffIds: string[];
+  fromDate: Date;
+  toDate: Date;
+}): Promise<Map<string, string[]>> {
+  const result = new Map<string, string[]>();
+  if (!input.staffIds.length) return result;
+  const rows = await prisma.staffShiftAssignment.findMany({
+    where: {
+      staffId: { in: input.staffIds },
+      status: 'active',
+      effectiveFrom: { lte: input.toDate },
+      OR: [
+        { effectiveTo: null },
+        {
+          effectiveTo: {
+            gte: assignmentEffectiveToLowerBound(input.fromDate)
+          }
+        }
+      ]
+    },
+    select: { staffId: true, weeklyOffDay: true }
+  });
+  for (const row of rows) {
+    const list = result.get(row.staffId) ?? [];
+    list.push(row.weeklyOffDay);
+    result.set(row.staffId, list);
+  }
+  return result;
+}
+
 async function copyRosterPattern(
   input: z.infer<typeof workflowRangeSchema>,
   user: AuditUser | undefined,
@@ -2159,6 +2467,8 @@ async function copyRosterPattern(
   const sourceAllocations = await prisma.rosterAllocation.findMany({
     where: {
       status: 'published',
+      // One-off extra duties are not repeated by copy; they are added by hand.
+      allocationSource: { not: 'extra' },
       date: { gte: sourceFrom, lte: sourceTo },
       ...(range.department ? { department: range.department } : {}),
       ...(range.unit ? { unit: range.unit } : {}),
@@ -2185,52 +2495,13 @@ async function copyRosterPattern(
     };
   }
 
-  // INT-L2 + weekly-off soft-warn once for fill/copy targets.
-  const plannedShiftTypes = await prisma.shiftType.findMany({
-    where: {
-      id: { in: [...new Set(sourceAllocations.map((row) => row.shiftTypeId))] }
-    },
-    select: { id: true, startTime: true }
+  // Weekly-off days are skipped silently (counted in skipped). Approved leave does not
+  // skip: the copied duty is flagged as leave, the same as Fill.
+  const weeklyOffDaysByStaff = await loadWeeklyOffDaysByStaff({
+    staffIds: [...new Set(sourceAllocations.map((row) => row.staffId))],
+    fromDate: range.fromDate,
+    toDate: range.toDate
   });
-  const plannedStartById = new Map(
-    plannedShiftTypes.map((row) => [row.id, row.startTime])
-  );
-  const plannedTargets: Array<{
-    staffId: string;
-    date: Date;
-    startTime?: string;
-  }> = [];
-  for (const alloc of sourceAllocations) {
-    const targetDate = toTargetDate(alloc.date);
-    if (targetDate < range.fromDate || targetDate > range.toDate) continue;
-    plannedTargets.push({
-      staffId: alloc.staffId,
-      date: targetDate,
-      startTime: plannedStartById.get(alloc.shiftTypeId)
-    });
-  }
-  const leaveWarn = await assertLeaveSoftWarnForAllocations({
-    rows: plannedTargets,
-    acknowledgedWarnings
-  });
-  const weeklyOffWarn = await assertWeeklyOffSoftWarnForAllocations({
-    rows: plannedTargets,
-    acknowledgedWarnings
-  });
-  if (!leaveWarn.ok || !weeklyOffWarn.ok) {
-    const softWarnings = [
-      ...(!leaveWarn.ok ? leaveWarn.softWarnings : []),
-      ...(!weeklyOffWarn.ok ? weeklyOffWarn.softWarnings : [])
-    ];
-    return {
-      success: false,
-      error: {
-        message: softWarnings[0] ?? 'Acknowledge warnings to continue',
-        softWarnings,
-        requiresAck: true
-      }
-    };
-  }
 
   await fillNewRosterDraft(parsed.data, user);
 
@@ -2240,6 +2511,12 @@ async function copyRosterPattern(
   for (const alloc of sourceAllocations) {
     const targetDate = toTargetDate(alloc.date);
     if (targetDate < range.fromDate || targetDate > range.toDate) {
+      skipped++;
+      continue;
+    }
+
+    const weeklyOffDays = weeklyOffDaysByStaff.get(alloc.staffId) ?? [];
+    if (weeklyOffDays.some((id) => isWeeklyOffOnCivilDay(id, targetDate))) {
       skipped++;
       continue;
     }
@@ -2266,12 +2543,11 @@ async function copyRosterPattern(
         department: alloc.department,
         unit: alloc.unit,
         roster: alloc.roster,
-        isLeave: alloc.isLeave,
-        otHours: alloc.otHours,
         comments: alloc.comments,
         acknowledgedWarnings
       },
-      user
+      user,
+      { systemFill: true }
     );
 
     if (result.success) copied++;
@@ -2330,6 +2606,60 @@ export async function fillOldRosterDraft(
   }
 }
 
+/**
+ * Remove one Shift Roster draft duty (details sheet → Remove duty).
+ * Refuses published, amended and other-module duties. Audit is written by the action.
+ */
+export async function removeRosterAllocationDraft(
+  allocationId: string
+): Promise<{
+  success: boolean;
+  data?: { id: string; shiftRosterId: string };
+  error?: { message?: string };
+}> {
+  try {
+    const row = await prisma.rosterAllocation.findUnique({
+      where: { id: allocationId },
+      select: {
+        id: true,
+        shiftRosterId: true,
+        status: true,
+        holidayId: true,
+        nightHours: true,
+        startAt: true,
+        shiftRoster: { select: { status: true } }
+      }
+    });
+    if (!row) {
+      return { success: false, error: { message: 'Roster allocation not found' } };
+    }
+    if (
+      row.shiftRoster?.status === 'published' ||
+      !isShiftRosterDutyEditable(row)
+    ) {
+      return {
+        success: false,
+        error: {
+          message:
+            'Only draft duties can be removed here. Published, amended and other-module duties are changed in their own module.'
+        }
+      };
+    }
+
+    await prisma.rosterAllocation.delete({ where: { id: row.id } });
+    return {
+      success: true,
+      data: { id: row.id, shiftRosterId: row.shiftRosterId }
+    };
+  } catch (error: any) {
+    console.error('removeRosterAllocationDraft error:', error);
+    return {
+      success: false,
+      error: { message: error.message || 'Failed to remove roster allocation' }
+    };
+  }
+}
+
 const PUBLISHED_LOCK_MESSAGE =
   'This date is already published. Use a roster amendment before changing it.';
 
@@ -2369,7 +2699,13 @@ export async function deleteShiftRosterStaffAllocations(
         staffId: parsed.data.staffId,
         date: { gte: fromUtc, lte: toUtc }
       },
-      select: { id: true, status: true }
+      select: {
+        id: true,
+        status: true,
+        holidayId: true,
+        nightHours: true,
+        startAt: true
+      }
     });
 
     if (allocations.length === 0) {
@@ -2382,15 +2718,24 @@ export async function deleteShiftRosterStaffAllocations(
       };
     }
 
+    // Shift Roster only removes its own drafts. Published/amended duties belong to
+    // Roster Amendments; Public Holiday, Night and Overnight drafts to their modules.
     const draftIds = allocations
-      .filter((row) => row.status === 'draft')
+      .filter((row) => isShiftRosterDutyEditable(row))
       .map((row) => row.id);
     const skippedLockedCount = allocations.length - draftIds.length;
 
     if (draftIds.length === 0) {
+      const onlyOtherModules = allocations.every(
+        (row) => row.status === 'draft'
+      );
       return {
         success: false,
-        error: { message: PUBLISHED_LOCK_MESSAGE }
+        error: {
+          message: onlyOtherModules
+            ? 'These duties belong to Public Holiday, Night or Overnight Shifts. Change them there.'
+            : PUBLISHED_LOCK_MESSAGE
+        }
       };
     }
 
@@ -2408,7 +2753,7 @@ export async function deleteShiftRosterStaffAllocations(
       },
       message:
         skippedLockedCount > 0
-          ? `Deleted ${draftIds.length} draft allocation(s). ${skippedLockedCount} published/amended cell(s) were left unchanged.`
+          ? `Deleted ${draftIds.length} draft allocation(s). ${skippedLockedCount} cell(s) were left unchanged (published, amended, or owned by another module).`
           : `Deleted ${draftIds.length} draft allocation(s).`
     };
   } catch (error: any) {

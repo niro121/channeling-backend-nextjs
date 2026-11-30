@@ -164,8 +164,8 @@ Manage Rosters (CHN)
 | **INT-R3** | Load roster filter / create-period options from `ManageRoster` | **Done (R7)** |
 | **INT-R3b** | New period + allocation snapshots write roster **code** | Keep string field; dual-read legacy during transition |
 | **INT-R4** | Enforce `shiftsPerPersonPerDay` on allocate / fill / publish for the **roster day** (07:00 → 07:00). Cross-date overlap is enforced on every duty write | **Done** — `assertStaffDayShiftLimit` + `assertDutyTimeRules` |
-| **INT-L2** | Leave Application overlap on calendar allocate / fill / publish — **soft warn + Continue** (not hard block); not on standing Shift Assignment create. Whole-day leave only (no half-day filter) | **Done** — `assertLeaveSoftWarn` + `acknowledgedWarnings` |
-| — | Weekly-off day on covering standing assignment — soft warn + Continue on allocate / fill / publish / Duty Swap / Replace (same `acknowledgedWarnings` ack as INT-L2) | **Done** — `assertWeeklyOffSoftWarn` |
+| **INT-L2** | Leave Application overlap. **Shift Roster** allocate / extra duty: approved leave is a **hard block** (pending is information only; `isLeave` is synced from approved leave, not typed). Fill / Auto Assign / Copy still write the template chip and flag it as leave. Duty Roster, Night, Overnight, Public Holiday, Amendments, Swap and Replace still **soft warn + Continue**. Not on standing Shift Assignment create. Whole-day leave only | **Done** — Shift Roster hard block in `saveRosterAllocationDraft`; other modules `assertLeaveSoftWarn` |
+| — | Weekly-off day on a covering standing assignment. **Shift Roster** Fill / Auto Assign / Copy **skip** the day and report the count. Manual allocate and extra duty still **soft warn + Continue**. Duty Swap / Replace and the other duty screens still soft warn | **Done** — `decideFillDay` skip + `assertWeeklyOffSoftWarn` |
 | **INT-H2** | Server assert: assigned staff’s `employment.roster` = selected Manage Roster **code** (create / bulk / update) | **Done** |
 | **INT-H3** | Legacy null `manageRosterId` — backfill + include in Manage Rosters in-use | **Done** (HR Admin) |
 | **INT-H5** | Reject inactive shift types on assignment create/update | **Done** |
@@ -181,7 +181,9 @@ Full backlog: `HR_ADMINISTRATION_GUIDE.md` §26, §29, §32 (incl. **INT-H*** po
 
 ## 2. UI map — Shift Roster (Phase 0)
 
-> **Live status (Nov 2026):** Load Roster, Allocate / Edit (Duty-parity), View, Delete drafts, History, publish / fill / copy, weekly + monthly views, print / Excel / PDF (export scope dialog), draft-only drag persist, conflict detail card, Fill New + Auto Assign All (E1 Fixed), **Create Fixed Roster** Option B wizard (same E1 engine), leave / weekly-off soft warn, approved-leave amber hints. Prefer this callout + §11.1 over Phase 0 “toast” rows below when they disagree.
+> **Live status (Nov 2026):** Load Roster, Allocate / Edit (Duty-parity), View, Delete drafts, History, publish / fill / copy, weekly + monthly views, print / Excel / PDF (export scope dialog), read-only Duty details on chip click (Replace / Remove for Shift Roster drafts only; drag-and-drop removed), dashed **Planned** ghost chips on empty days a standing assignment covers (click to allocate that one day; staff, date and assignment are locked in the form), **Allocate shift +** on an empty day (staff and date locked, ad-hoc duty), row **Allocate days** sheet (identity and date range read-only; fills the whole row from its standing assignment even when Auto Assign is off, with an optional single duty place for all filled days), Fill New result reports every skip reason, conflict detail card, Fill New + Auto Assign All (E1 Fixed), **Create Fixed Roster** Option B wizard (same E1 engine), **+ Extra duty** sheet on draft cells, approved-leave amber cells (no leave checkbox). Prefer this callout + §11.1 over Phase 0 “toast” rows below when they disagree.
+>
+> **Shift Roster leave and day rules:** approved leave hard-blocks a new or moved manual duty and extra duty. Pending leave is a hint only. `RosterAllocation.isLeave` is written from approved leave (and cleared when that leave is cancelled). Fill / Auto Assign / Copy skip weekly-off days and gazetted holidays the shift does not work through, write the template on approved-leave days, and flag that chip as leave. Manual allocate and extra duty still ask before saving on a weekly-off day. OT is derived: extra duty hours count as OT; template and manual duties do not. Extra duty uses the staff member’s home roster for `shiftsPerPersonPerDay`. On a published period, extra duty goes through Roster Amendments → Extra Duty. A gazetted holiday the shift observes without eligibility is a blocked cell with a link to Public Holiday Shifts; a works-through shift stays a normal day.
 
 Match the Shift Roster mock. Compose like Overtime (`CommonManagerHeader` + count cards + sections).
 
@@ -224,12 +226,13 @@ Key files under `app/(dashboard)/(roster-shifts)/shift-roster/`:
 | `section-roster-filters.tsx` | Search & Filters card |
 | `section-roster-grid.tsx` | Week/month header, legend, **module table**, pagination, audit footer |
 | `roster-column-header.tsx` | Sortable header + per-column filter input |
-| `shift-chip.tsx` | Reusable chip (type, time range, Leave checkbox); amber when leave / approved leave; click → Edit sheet |
+| `shift-chip.tsx` | Chip (type, time range); Extra / Amd / PH badges; amber “Leave (approved)” when `isLeave` or approved leave covers the day. No leave checkbox. Click → Edit sheet |
 | `shift-legend.tsx` | D / E / N / O / L badges |
 | `record-actions.tsx` | View / Edit / Delete / History (sheets + delete confirm) |
 | `shift-roster-workspace.tsx` | Client: filters, Hide/Visible, Load/Clear, sheets provider |
 | `shift-roster-ui-context.tsx` | Open Add / Edit / View / History sheets |
-| `sheet-roster-allocation-form.tsx` | Allocate / Edit allocation sheet (Duty-parity; live save) |
+| `sheet-roster-allocation-form.tsx` | Allocate / Edit sheet. No leave switch and no OT input. Total Hours follows the shift type `durationHours`. Approved leave blocks a new or moved duty |
+| `sheet-extra-duty-form.tsx` | Extra duty on a draft cell: shift type + reason only. Saves `allocationSource: 'extra'` |
 | `sheet-roster-allocation-history.tsx` | Change History sheet; **Cancel only** |
 | `sheet-roster-staff-view.tsx` | View staff + duties for loaded week/month range; **Close only** |
 | `sample-data.ts` | Historical Phase 0 mocks (not used by live Load Roster) |
@@ -244,11 +247,11 @@ Reuse `CommonManagerHeader`:
 
 | Button | Style | Live |
 |--------|-------|------|
-| Fill New | Outline | **Live** — Fixed + `autoAssign` standing rules → empty days (E1); soft warn + Continue |
+| Fill New | Outline | **Live** — Fixed + `autoAssign` standing rules → empty days (E1). Skips weekly off and blocked holidays. Writes a leave-flagged chip on approved leave. Reports skip counts, including standing assignments left out because Auto Assign is off (use the planned chip or row **Allocate days** for those) |
 | Fill Old Roster | Outline | **Live** — copy previous published pattern into empty cells / new range |
-| Create Fixed Roster | Outline + sparkles icon | **Live (Option B)** — dialog: roster + date range (+ optional dept/unit) → same Fixed Auto Assign engine as Fill New; soft warn + Continue |
+| Create Fixed Roster | Outline + sparkles icon | **Live (Option B)** — dialog: roster + date range (+ optional dept/unit) → same Fixed Auto Assign engine as Fill New (weekly-off skip, leave-flagged chips) |
 | Save Draft | Outline + disk icon | **Live** — period + draft cells; published dates guarded |
-| Publish Roster | Primary green + send icon | **Live** — Pending PH pre-check (block dialog + link to `/public-holiday-shifts`); then confirm (full period lock); publish only Approved PH + non-PH drafts. Published period: hide Allocate/Add (also per staff/day via `publishedLockByDay` — empty days inside a published period show a "Published" lock hint → use Roster Amendments → Extra Duty); lock chip edit/leave/drag/drop. Server rejects direct saves when the date is inside a published period matched by dept/unit/roster **or** by the staff's own allocation link |
+| Publish Roster | Primary green + send icon | **Live** — Pending PH pre-check (block dialog + link to `/public-holiday-shifts`); then confirm (full period lock); publish only Approved PH + non-PH drafts. Weekly-off soft warn before publish. Published period: hide Allocate and Extra duty (empty days show “Published” → Roster Amendments → Extra Duty). Server rejects direct saves when the date is inside a published period |
 
 Gate write buttons with `usePermissions().has('shift-roster', 'edit')`.
 
@@ -300,7 +303,7 @@ Row 2: action buttons
 - Title: week/month label from loaded `fromDate`/`toDate`
 - View toggle: **Weekly View** (primary) / **Monthly View** — monthly sets URL range to calendar month and reloads the same grid
 - Actions: **+ Allocate Shift** (Add sheet), Print, Export Excel, Export PDF — live via export action + scope dialog (first 100 / 500 / all matching filters)
-- Legend: D Day 07:00-15:00 (green), E Evening 15:00-23:00 (orange), N Night 23:00-07:00 (purple), O Off (gray), L Leave (dashed / white); amber chip / empty-cell hint when approved leave covers the day
+- Legend: shift-type colours from the loaded types, plus a row/cell legend (draft, published, amended, weekly off, approved leave, gazetted holiday). An approved-leave day shows an amber note and no Allocate or Extra duty. A gazetted holiday the shift only observes shows a rose block with a link to Public Holiday Shifts. Weekly off still offers Extra duty (with a confirm)
 
 #### Columns
 
@@ -316,8 +319,8 @@ Row 2: action buttons
 
 Reusable `ShiftChip`: label (`Day` / `Evening` / `Night` / `Off` / `Leave`), time range, **Leave** checkbox. **Click chip** → Edit Roster Allocation sheet. Empty day cell → Add sheet prefilled with staff + date.
 
-Hint under the table: *Drag a draft shift chip to another cell to reassign. Tick 'Leave' to mark the cell as leave-covered.*  
-**Live:** drag persist is draft-only (published/amended blocked; same upsert as Allocate).
+Hint under the table: *Click a duty chip for its details. Use + Extra duty for a one-off duty on a day that already has a duty, or on a weekly off day.*  
+**Live:** drag-and-drop is removed. A chip click opens read-only **Duty details**. Replace and Remove appear only for Shift Roster draft duties; published, amended, Public Holiday, Night and Overnight duties stay read-only here and show their owning module.
 
 Status colors (align with leave + mock):
 
@@ -336,7 +339,7 @@ Right-side Sheets (same sticky-header pattern as Shift Types).
 | Sheet | Opens from | Footer |
 |-------|------------|--------|
 | Allocate Shift | **+ Allocate Shift**; empty day cell (staff + date prefilled) | Cancel + Save Allocation |
-| Edit Roster Allocation | Chip click; row pencil (first allocated day in loaded range, else toast) | Cancel + Save Changes |
+| Replace Duty | Chip click → Duty details → **Replace duty** (Shift Roster drafts only); row pencil opens the first draft's details | Cancel + Replace Duty (same save path and validation; updates the draft in place) |
 | View Roster | Row eye | Staff header + duties for loaded week/month range; **Close only** |
 | Change History | Row clock | **Cancel only** |
 
@@ -523,8 +526,8 @@ Fields: Roster Group* (Manage Rosters FK — context card: name, code, departmen
 | FK | Create always sets `manageRosterId`; update must keep a resolved roster (legacy null rows backfilled via employment code when edited) |
 | Overlap | Reject only **same staff + same shift type** with overlapping effective date ranges among `active`/`pending` rows (cross-type allowed; `inactive` ignored — INT-H7) |
 | Day limit | Context card shows `shiftsPerPersonPerDay`; **do not** hard-block standing-rule create — allocate / fill-copy / publish enforced (**INT-R4**) |
-| Leave Application | **Do not** hard-block standing Shift Assignment for leave. Calendar allocate / fill / publish: soft warn + Continue if approved or pending leave overlaps that date (**INT-L2**). **Continue ≠ cancel leave** — if staff worked and leave should not count, HR **Cancels** the Leave Application (restores entitlement). Roster does not auto-reverse leave |
-| Weekly off | Standing `weeklyOffDay` is informational on assignment create. Calendar allocate / fill / publish / Duty Swap / Replace: soft warn + Continue when the duty’s Asia/Colombo weekday matches any covering active/pending assignment’s weekly off (same `acknowledgedWarnings` as INT-L2) |
+| Leave Application | **Do not** hard-block standing Shift Assignment for leave. Shift Roster allocate and extra duty **hard-block** approved leave; Fill / Copy write a leave-flagged chip. Pending leave is information only. Other duty screens still soft warn + Continue. **Continue ≠ cancel leave** — if staff worked and leave should not count, HR **Cancels** the Leave Application (restores entitlement). Approving or cancelling leave syncs `isLeave` on existing roster cells |
+| Weekly off | Standing `weeklyOffDay` is informational on assignment create. Shift Roster Fill / Auto Assign / Copy skip that weekday. Manual allocate, extra duty, Duty Swap and Replace: soft warn + Continue when the duty’s Asia/Colombo weekday matches any covering active/pending assignment’s weekly off |
 | Delete | Blocked when roster duties still reference the assignment (`staffShiftAssignmentId`). Does **not** cascade-delete calendar cells — clear / reassign duties first |
 | Edit while in use | **Identity locked:** staff, shift type, roster group, Effective From. **Still editable:** Effective To, weekly off, auto-assign, rotation, status |
 | Shift Types | Templates only; delete blocked when assignments / allocations / amendments reference the type |
@@ -1445,7 +1448,7 @@ HolidayCalendar 1──* RosterAllocation   (optional holidayId on the cell)
 | Status (shift type) | Active / Inactive (or `status` 0\|1 like leave types) |
 | Allocation uniqueness | **`@@unique([staffId, date, shiftTypeId])`** — multiple different shift types/day OK up to INT-R4; same shift type on the same day blocked; overlapping time windows also rejected |
 | Fill / copy | Empty days only (or shifted dates for copy previous week/month); never insert a second row for the same staff+date+**shiftType**; time-overlap still blocked |
-| Leave on a cell | Boolean `isLeave`; does **not** create a Leave Application in v1 |
+| Leave on a cell | `isLeave` is a cache of approved leave covering that duty. The Shift Roster does not create or cancel a Leave Application. Cancel the leave in Leave Applications to roster the day again |
 | Duty extras on the cell | `dutyLocation`, supervisor id/name snapshots, `attendance` (`present` \| `late` \| `absent` \| null), comments |
 | Overnight on the cell | Start/end date-time; stored `day1Hours` / `day2Hours` / `totalHours`; attendance allocation date (`shift_start` \| `shift_end`) |
 | Holiday on the cell | Optional `holidayId`; `payRate` (`1.50` \| `2.00` \| `2.50`); `holidayAllowance`; `grantLieuLeave`; `sendToPayroll`; `dutyLocationDepartmentId` FK + `dutyLocation` name snapshot |
@@ -1533,13 +1536,13 @@ Auto Assign that **creates week cells** waits for D5.
 |-------|------|
 | Service | Create/update `ShiftRoster` as `draft`; upsert/delete allocations; derive hours; reject `staffId+date+shiftType` collisions + time overlap |
 | Actions | `add` / `edit`; strip client audit / status |
-| UI | Allocate Shift sheet, Leave checkbox, Save Draft |
+| UI | Allocate Shift sheet (no leave switch, no OT input), Extra Duty sheet, Save Draft |
 
 | Done when |
 |-----------|
 | [x] Save Draft persists the period + allocations |
 | [x] Reload after Save shows the same chips on Shift Roster |
-| [x] Leave checkbox stores `isLeave` without creating a leave application |
+| [x] Leave is not typed. Approved leave sets `isLeave`; a new or moved manual duty on that day is refused |
 | [x] Duplicate staff+date+shiftType (and time overlap) is rejected safely |
 
 ---
@@ -1675,11 +1678,11 @@ Auto Assign that **creates week cells** waits for D5.
 | Live summary cards + conflicts | **Done** on Shift Roster (service counts + overlap detail list) |
 | Print / PDF / Excel | **Done** on Shift Roster + flat registers |
 | Duty Weekly / Monthly views | **Done** as date-range lists on `/duty-roster`; calendar grid stays on Shift Roster |
-| Drag-and-drop persist | **Done** — draft-only (Phase D) |
+| Drag-and-drop persist | **Removed** — Duty details (Replace / Remove on Shift Roster drafts) replaces it |
 | Create Fixed Roster templates (Option C named templates) | Not in v1 — Option B wizard reuses E1 Fixed Auto Assign |
 | Overtime Process Staff Shift | Still open — replace OT sample fill with published roster **read** (Phase F / Overtime) |
-| Leave overlap (**INT-L2**) | **Done:** soft warn + Continue on allocate / fill / publish **and Duty Swap / Replace** when approved/pending leave covers the duty date (whole-day leave, Colombo civil-day bounds; no half-day handling). Not on standing Shift Assignment create. Cell `isLeave` independent of Leave Application. **Continue ≠ cancel leave** — entitlement undo is Leave **Cancel** only (see `LEAVE_MANAGER_GUIDE.md` §3.6 / Phase 5b). |
-| Weekly-off soft warn | **Done:** soft warn + Continue when covering standing `weeklyOffDay` matches Colombo weekday (same ack as INT-L2). |
+| Leave overlap (**INT-L2**) | **Shift Roster (current):** approved leave hard-blocks a new or moved manual duty and extra duty. Fill / Copy write the chip and set `isLeave`. Pending leave is a hint. `isLeave` is synced when a leave is approved or cancelled. **Still soft warn + Continue:** Duty Roster, Swap, Replace, Night, Overnight, Public Holiday, and Amendments. Not on standing Shift Assignment create. Whole-day leave, Colombo civil-day bounds. **Continue ≠ cancel leave** — entitlement undo is Leave **Cancel** only (see `LEAVE_MANAGER_GUIDE.md` §3.6 / Phase 5b). |
+| Weekly off | **Shift Roster Fill / Auto Assign / Copy:** skip the day and report the count. **Manual allocate and extra duty:** soft warn + Continue. Duty Swap / Replace and the other duty screens still soft warn. |
 | RFID / attendance engine | See `STAFF_ATTENDANCE_ARCHITECTURE.md`; enum on the cell is enough for D7; confirm sync is HR-gated |
 | Real Holiday Date master | **Done** — HR Administration `/holiday-calendar`; keep Roster as read consumer |
 | Department / Unit / Designation / Grade masters | Still open — `HR_ADMINISTRATION_GUIDE.md` §31–32 → roster filter options (Phase F) |
@@ -1754,9 +1757,9 @@ Canonical table: `HR_ADMINISTRATION_GUIDE.md` §32 (**INT-H***). Roster & Shifts
 - [x] **INT-H6** (Should) — case-insensitive roster-code membership in getShiftAssignmentRosterScope (and peer lookups)
 - [x] **INT-H7** (Should) — overlap ignores inactive; ctive/pending still block
 - [x] **INT-R4 / R8** — enforce shiftsPerPersonPerDay on allocate / fill / publish for the roster day (07:00 → 07:00)
-- [x] **INT-L2** — allocate / fill / publish: soft warn + Continue when the duty's roster day is a leave day (not on standing Shift Assignment). Whole-day leave only (half-day removed)
+- [x] **INT-L2** — Shift Roster: approved leave hard-blocks a new or moved manual duty and extra duty; Fill / Copy flag the chip. Other duty screens: soft warn + Continue. Not on standing Shift Assignment. Whole-day leave only (half-day removed)
 - [x] **INT-L2 doc note** — Continue ≠ cancel leave; if staff worked and leave should not count, Cancel from Leave Application / Management (`LEAVE_MANAGER_GUIDE.md` Phase 5b) — documented in §2C Leave Application row + leave-overlap table above
-- [x] **Weekly-off soft warn** — allocate / fill / publish / Duty Swap / Replace when covering standing `weeklyOffDay` matches Colombo weekday
+- [x] **Weekly off** — Shift Roster Fill / Auto Assign / Copy skip the day. Manual allocate, extra duty, Duty Swap and Replace still soft warn + Continue when covering standing `weeklyOffDay` matches the Colombo weekday
 - [x] **INT-H8** — overlap re-check immediately before create/update write (narrow TOCTOU; Mongo standalone has no reliable interactive txn for range-unique)
 - [x] **INT-H9** — `deleteStaff` / `deleteStaffs` refuse while standing assignments or roster allocations exist; schema `onDelete: Restrict` on those Staff FKs (Prisma Client emulation on Mongo)
 
@@ -1772,9 +1775,9 @@ Snapshot of what is still open vs largely done across the eight screens. **Shift
 - **Duty Roster complete** — List / Days / Weeks / Months + assign / swap / replace / attendance / soft warns / export
 - **Shift Types** + **Shift Assignment** complete (incl. delete guards + schema `onDelete: Restrict` where paired)
 - **Public Holiday Shifts complete** — register, filters, Add/Edit/Bulk, duty place, conflict strip, leave/weekly-off soft warn, published lock, export
-- **Shift Roster A–E1** — Duty-parity Allocate, row delete/history/view, print/export + monthly view, draft drag, conflicts, Fixed Auto Assign / Fill New, approved-leave amber
-- **INT-R3 / R7** Manage Rosters filter/codes; **INT-R4 / R8** shifts-per-person-per-day
-- **INT-L2** leave soft warn + **weekly-off** soft warn (allocate / fill / publish / Duty Swap / Replace / Night / Overnight / PH)
+- **Shift Roster A–E1** — Duty-parity Allocate, Extra Duty sheet, row delete/history/view, print/export + monthly view, draft drag, conflicts, Fixed Auto Assign / Fill New, approved-leave cells
+- **INT-R3 / R7** Manage Rosters filter/codes; **INT-R4 / R8** shifts-per-person-per-day (extra duty counts on the staff member’s home roster)
+- **INT-L2** — Shift Roster hard-blocks approved leave on manual and extra duty; Fill / Copy flag the chip. Soft warn remains on Duty Swap / Replace / Night / Overnight / PH / Amendments
 - Multi-shift same day: unique `staffId + date + shiftTypeId` + time-overlap hard block
 - Holiday Calendar master (HR Admin); PH Shifts consumes it
 - **INT-H8 / INT-H9** — assignment overlap re-check before write; staff delete guards for assignments + allocations
@@ -1794,7 +1797,7 @@ Operational Load / allocate draft / publish / fill / copy / View / Auto Assign (
 | 1 | Allocate Shift does **not** include Attendance (Duty owns daily attendance) |
 | 2 | Rotation expansion — **E1 Fixed-like locked for v1**; E2 catalog cycle / E3 multi-row later |
 | 3 | Bulk generate entry point — **both** Shift Roster **Fill New** and Assignment **Auto Assign All** (shared generator) |
-| 4 | Drag-and-drop persist = **draft-only** |
+| 4 | Drag-and-drop **removed**; draft Replace / Remove from Duty details |
 | 5 | **Create Fixed Roster** = Option B wizard over E1 Fixed Auto Assign (no separate template collection in v1) |
 | 6 | Start implementation with **Phase A** (Duty-parity Allocate) |
 
