@@ -734,11 +734,16 @@ export default function SectionRosterGrid({
                     {dayIsos.map((dayIso) => (
                       <TableHead
                         key={dayIso}
-                        className={cn('min-w-36', CELL_SEP)}
+                        className={cn(
+                          'min-w-36',
+                          CELL_SEP,
+                          holidayByDay[dayIso] &&
+                            'border-b-2 border-b-rose-400 bg-rose-50 text-rose-900'
+                        )}
                       >
                         {holidayByDay[dayIso] ? (
                           <span
-                            className="mb-0.5 block w-fit rounded px-1 text-[10px] font-medium text-rose-700 bg-rose-50"
+                            className="mb-0.5 block w-fit rounded bg-rose-100 px-1 text-[10px] font-medium text-rose-700"
                             title={`Gazetted holiday: ${holidayByDay[dayIso]}. Normal duties follow each shift's Holiday Handling.`}
                           >
                             Holiday · {holidayByDay[dayIso]}

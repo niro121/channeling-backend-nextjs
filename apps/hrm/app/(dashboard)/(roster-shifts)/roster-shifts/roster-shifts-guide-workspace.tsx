@@ -71,7 +71,7 @@ const PROCESS_STEPS: ProcessStep[] = [
   {
     n: 3,
     title: 'Plan the week / month',
-    body: 'On Shift Roster: Load filters, Allocate / drag drafts, Fill from Assignments (Fixed + Auto Assign), soft-warn Continue on leave / weekly off, then Publish.',
+    body: 'On Shift Roster: Load filters, then Allocate Shift, Fill from Assignments (Fixed + Auto Assign) or Copy from previous period (previous week / month / period / custom dates, with a preview; published duties by default, drafts opt-in). Each duty sheet saves a draft straight away. Use More → Clear drafts to start over, the Staff details switch for department / unit / designation columns, and Print (filled or blank). Soft-warn Continue on leave / weekly off, then Publish. Gazetted holidays are highlighted in the day header.',
     href: '/shift-roster',
     linkLabel: 'Open Shift Roster'
   },
@@ -128,7 +128,7 @@ const SETUP_NOTES = [
     title: 'B. Standing vs calendar',
     items: [
       'Shift Assignment = standing rule over a date range (feeds Fill / Auto Assign).',
-      'Calendar cells are drafts until Publish; then immutable except via Amendments.',
+      'Calendar cells are drafts until Publish (each duty sheet saves a draft immediately; there is no separate Save step); then immutable except via Amendments.',
       'Auto Assign v1 = Fixed pattern + autoAssign + active; empty days only.'
     ]
   },
@@ -173,7 +173,7 @@ const MODULES: ModuleCard[] = [
     href: '/shift-roster',
     title: 'Shift Roster',
     description:
-      'Week/month planning grid: allocate, fill from assignments, copy, publish, drag drafts, export.',
+      'Week/month planning grid: allocate, fill from assignments, copy from a previous period (with preview), clear drafts, publish, drag drafts, print (filled or blank) and export.',
     step: 'Plan',
     icon: <CalendarRange className="h-5 w-5" />,
     writeHint: 'add / edit / delete'
