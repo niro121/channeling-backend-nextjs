@@ -39,6 +39,14 @@ const generateSchema = z.object({
   dutyZoneId: z.string().optional().nullable(),
   dutyRoomId: z.string().optional().nullable(),
   supervisorId: z.string().optional().nullable(),
+  /**
+   * Header "Allocate Shift": write only these days (yyyy-MM-dd) inside from/to.
+   * Every other rule (holiday, occupied, weekly off) still applies to them.
+   */
+  onlyDates: z.array(z.string()).optional(),
+  /** The loaded roster period the duties are saved under. Defaults to from/to. */
+  periodFromDate: z.string().optional(),
+  periodToDate: z.string().optional(),
   acknowledgedWarnings: z.boolean().optional(),
   strategy: z.enum(['fixed']).optional().default('fixed')
 });
@@ -273,6 +281,9 @@ export async function generateAutoAssignDraftCells(
       )
     );
 
+    const onlyDateKeys = input.onlyDates?.length
+      ? new Set(input.onlyDates)
+      : null;
     const candidates: Candidate[] = [];
     let skippedOccupied = 0;
     let skippedHoliday = 0;
@@ -298,6 +309,7 @@ export async function generateAutoAssignDraftCells(
         if (assignTo && day > assignTo) continue;
 
         const dayIso = format(day, 'yyyy-MM-dd');
+        if (onlyDateKeys && !onlyDateKeys.has(dayIso)) continue;
         // Observes shifts skip gazetted holidays (Public Holiday Shifts owns them).
         // Works-through shifts keep rostering on holidays like any other day.
         const holidayBlocked =
@@ -364,8 +376,12 @@ export async function generateAutoAssignDraftCells(
     let created = 0;
     let skippedHardFail = 0;
     let flaggedOnLeave = 0;
-    const periodFromDate = fromDate;
-    const periodToDate = toDate;
+    const periodFromDate = input.periodFromDate
+      ? civilUtc(startOfDay(new Date(input.periodFromDate)))
+      : fromDate;
+    const periodToDate = input.periodToDate
+      ? civilUtc(startOfDay(new Date(input.periodToDate)))
+      : toDate;
 
     for (const candidate of candidates) {
       const result = await saveRosterAllocationDraft(

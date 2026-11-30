@@ -273,7 +273,8 @@ export default function SectionRosterGrid({
 }: SectionRosterGridProps) {
   const { toast } = useToast();
   const { has } = usePermissions();
-  const { openAdd, openDetails, openExtra } = useShiftRosterUi();
+  const { openAdd, openAllocateShifts, openDetails, openExtra } =
+    useShiftRosterUi();
   const canEdit = has('shift-roster', 'edit');
   const canAdd = has('shift-roster', 'add');
   const periodPublished = Boolean(periodAudit?.publishedLabel);
@@ -520,7 +521,7 @@ export default function SectionRosterGrid({
               type="button"
               size="sm"
               className="h-9 gap-1.5"
-              onClick={() => openAdd()}
+              onClick={() => openAllocateShifts()}
             >
               <Plus className="h-4 w-4" />
               Allocate Shift

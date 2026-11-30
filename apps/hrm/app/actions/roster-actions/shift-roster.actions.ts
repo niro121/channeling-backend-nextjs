@@ -5,6 +5,11 @@ import { logActivityNonBlocking } from '@/lib/activity-log';
 import { getAuditUser } from '@/lib/audit-user';
 import { requirePermission } from '@/lib/server-permissions';
 import { getRosterLeavePreview } from '@/lib/helpers/roster/leave-roster-soft-warn.helper';
+import {
+  allocateRange,
+  listAllocatableAssignments,
+  previewAllocateRange
+} from '@/services/roster-services/allocate-range.service';
 import { generateAutoAssignDraftCells } from '@/services/roster-services/auto-assign-roster.service';
 import {
   copyPreviousMonthRoster,
@@ -20,6 +25,10 @@ import {
   saveRosterAllocationDraft
 } from '@/services/roster-services/shift-roster.service';
 import type {
+  AllocatableAssignment,
+  AllocateRangePreview,
+  AllocateRangeRequest,
+  AllocateRangeResult,
   DeleteShiftRosterStaffAllocationsPayload,
   GetRosterLeavePreviewInput,
   LoadRosterParams,
@@ -381,6 +390,120 @@ export async function fillRosterRowAction(data: {
       isError: true,
       data: null,
       errors: { message: error.message ?? 'Failed to fill the roster row' }
+    };
+  }
+}
+
+/** Header "Allocate Shift": the active Fixed assignments that touch the loaded period. */
+export async function listAllocatableAssignmentsAction(data: {
+  fromDate: string;
+  toDate: string;
+}): Promise<{
+  isError: boolean;
+  data: AllocatableAssignment[] | null;
+  errors: Record<string, string | undefined>;
+}> {
+  try {
+    await requirePermission('shift-roster', 'add');
+    const result = await listAllocatableAssignments(data);
+    if (!result.success || !result.data) {
+      return {
+        isError: true,
+        data: null,
+        errors: { message: result.error?.message ?? 'Failed to load assignments' }
+      };
+    }
+    return { isError: false, data: result.data, errors: {} };
+  } catch (error: any) {
+    console.error('listAllocatableAssignmentsAction error:', error);
+    return {
+      isError: true,
+      data: null,
+      errors: { message: error.message ?? 'Failed to load assignments' }
+    };
+  }
+}
+
+/** Header "Allocate Shift": day-by-day preview. Read-only, nothing is saved. */
+export async function previewAllocateRangeAction(
+  data: AllocateRangeRequest
+): Promise<{
+  isError: boolean;
+  data: AllocateRangePreview | null;
+  errors: Record<string, string | undefined>;
+}> {
+  try {
+    await requirePermission('shift-roster', 'add');
+    const result = await previewAllocateRange(data);
+    if (!result.success || !result.data) {
+      return {
+        isError: true,
+        data: null,
+        errors: { message: result.error?.message ?? 'Failed to preview the days' }
+      };
+    }
+    return { isError: false, data: result.data, errors: {} };
+  } catch (error: any) {
+    console.error('previewAllocateRangeAction error:', error);
+    return {
+      isError: true,
+      data: null,
+      errors: { message: error.message ?? 'Failed to preview the days' }
+    };
+  }
+}
+
+/** Header "Allocate Shift": write draft duties for the ticked days. */
+export async function allocateRangeAction(data: AllocateRangeRequest): Promise<{
+  isError: boolean;
+  data: AllocateRangeResult | null;
+  errors: Record<string, string | undefined>;
+}> {
+  await requirePermission('shift-roster', 'add');
+  try {
+    const auditUser = await getAuditUser();
+    const result = await allocateRange(data, auditUser);
+    if (!result.success || !result.data) {
+      return {
+        isError: true,
+        data: null,
+        errors: { message: result.error?.message ?? 'Failed to allocate the days' }
+      };
+    }
+
+    if (auditUser?.id) {
+      logActivityNonBlocking({
+        userId: auditUser.id,
+        action: 'shift.rosterRange.allocated',
+        entityType: 'RosterAllocation',
+        importance: 'medium',
+        metadata: {
+          mode: data.mode,
+          staffId: data.staffId,
+          assignmentId: data.assignmentId ?? null,
+          shiftTypeId: data.shiftTypeId ?? null,
+          fromDate: data.fromDate,
+          toDate: data.toDate,
+          requestedDays: data.dates?.length ?? 0,
+          created: result.data.created,
+          failed: result.data.failed,
+          dutyLocationDepartmentId: data.dutyLocationDepartmentId ?? null,
+          dutyZoneId: data.dutyZoneId ?? null,
+          dutyRoomId: data.dutyRoomId ?? null,
+          supervisorId: data.supervisorId ?? null
+        }
+      });
+    }
+
+    revalidatePath('/shift-roster');
+    revalidatePath('/duty-roster');
+    return { isError: false, data: result.data, errors: {} };
+  } catch (error: any) {
+    console.error('allocateRangeAction error:', error);
+    return {
+      isError: true,
+      data: null,
+      errors: { message: error.message ?? 'Failed to allocate the days' }
     };
   }
 }

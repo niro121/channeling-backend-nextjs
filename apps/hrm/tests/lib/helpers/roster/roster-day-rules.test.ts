@@ -3,6 +3,7 @@ import {
   decideFillDay,
   derivedOtHours,
   dutyOwnerModule,
+  classifyAllocateRangeDay,
   extraDutyAvailability,
   isDutyInsideStandingWindow,
   isShiftRosterDutyEditable,
@@ -341,5 +342,115 @@ describe('pickPlannedAssignmentForDay', () => {
         assignments: [older, newer]
       })?.id
     ).toBe('old');
+  });
+});
+
+describe('classifyAllocateRangeDay', () => {
+  const base = {
+    published: false,
+    occupied: false,
+    holidayBlocked: false,
+    weeklyOff: false,
+    onApprovedLeave: false
+  };
+
+  it('creates a plain day in both modes', () => {
+    for (const mode of ['standing', 'adhoc'] as const) {
+      const r = classifyAllocateRangeDay({ ...base, mode });
+      expect(r).toMatchObject({
+        status: 'create',
+        selectable: true,
+        defaultSelected: true
+      });
+    }
+  });
+
+  it('blocks days outside the assignment window (standing only)', () => {
+    const r = classifyAllocateRangeDay({
+      ...base,
+      mode: 'standing',
+      outsideWindow: true
+    });
+    expect(r).toMatchObject({ status: 'outside_window', selectable: false });
+    expect(
+      classifyAllocateRangeDay({ ...base, mode: 'adhoc', outsideWindow: true })
+        .status
+    ).toBe('create');
+  });
+
+  it('blocks published, occupied and holiday days', () => {
+    expect(
+      classifyAllocateRangeDay({ ...base, mode: 'adhoc', published: true })
+    ).toMatchObject({ status: 'published', selectable: false });
+    expect(
+      classifyAllocateRangeDay({ ...base, mode: 'standing', occupied: true })
+    ).toMatchObject({ status: 'occupied', selectable: false });
+    const h = classifyAllocateRangeDay({
+      ...base,
+      mode: 'standing',
+      holidayBlocked: true,
+      holidayName: 'Poya'
+    });
+    expect(h).toMatchObject({ status: 'holiday', selectable: false });
+    expect(h.reason).toContain('Poya');
+  });
+
+  it('published wins over every other reason', () => {
+    expect(
+      classifyAllocateRangeDay({
+        ...base,
+        mode: 'standing',
+        published: true,
+        occupied: true,
+        weeklyOff: true
+      }).status
+    ).toBe('published');
+  });
+
+  it('standing: weekly off is skipped, approved leave is written as leave', () => {
+    expect(
+      classifyAllocateRangeDay({ ...base, mode: 'standing', weeklyOff: true })
+    ).toMatchObject({ status: 'weekly_off', selectable: false });
+    expect(
+      classifyAllocateRangeDay({
+        ...base,
+        mode: 'standing',
+        onApprovedLeave: true
+      })
+    ).toMatchObject({
+      status: 'create_on_leave',
+      selectable: true,
+      defaultSelected: true
+    });
+  });
+
+  it('ad-hoc: approved leave is a hard block', () => {
+    expect(
+      classifyAllocateRangeDay({ ...base, mode: 'adhoc', onApprovedLeave: true })
+    ).toMatchObject({ status: 'on_leave', selectable: false });
+  });
+
+  it('ad-hoc: weekly off is tickable but unticked by default', () => {
+    expect(
+      classifyAllocateRangeDay({ ...base, mode: 'adhoc', weeklyOff: true })
+    ).toMatchObject({
+      status: 'weekly_off',
+      selectable: true,
+      defaultSelected: false
+    });
+  });
+
+  it('ad-hoc: a day planned by a standing assignment starts unticked', () => {
+    const r = classifyAllocateRangeDay({
+      ...base,
+      mode: 'adhoc',
+      coveredByAssignmentCode: 'SA-001'
+    });
+    expect(r).toMatchObject({
+      status: 'covered_by_standing',
+      selectable: true,
+      defaultSelected: false
+    });
+    expect(r.reason).toContain('SA-001');
   });
 });

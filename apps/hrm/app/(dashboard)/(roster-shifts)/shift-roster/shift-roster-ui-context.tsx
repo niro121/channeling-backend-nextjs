@@ -57,6 +57,10 @@ type ShiftRosterUiContextValue = {
   viewRow: RosterStaffRow | null;
   /** Row whose empty days are about to be filled from its standing assignments. */
   fillRowTarget: RosterStaffRow | null;
+  /** Header "Allocate Shift": staff / assignment, date range and a day-by-day preview. */
+  allocateShiftsOpen: boolean;
+  openAllocateShifts: () => void;
+  closeAllocateShifts: () => void;
   openAdd: (prefill?: {
     row?: RosterStaffRow;
     dateIso?: string;
@@ -98,6 +102,12 @@ export function ShiftRosterUiProvider({ children }: { children: ReactNode }) {
   const [viewRow, setViewRow] = useState<RosterStaffRow | null>(null);
   const [fillRowTarget, setFillRowTarget] = useState<RosterStaffRow | null>(
     null
+  );
+  const [allocateShiftsOpen, setAllocateShiftsOpen] = useState(false);
+  const openAllocateShifts = useCallback(() => setAllocateShiftsOpen(true), []);
+  const closeAllocateShifts = useCallback(
+    () => setAllocateShiftsOpen(false),
+    []
   );
 
   const openAdd = useCallback(
@@ -175,6 +185,9 @@ export function ShiftRosterUiProvider({ children }: { children: ReactNode }) {
       historyRow,
       viewRow,
       fillRowTarget,
+      allocateShiftsOpen,
+      openAllocateShifts,
+      closeAllocateShifts,
       openAdd,
       openReplace,
       openExtra,
@@ -194,6 +207,9 @@ export function ShiftRosterUiProvider({ children }: { children: ReactNode }) {
       historyRow,
       viewRow,
       fillRowTarget,
+      allocateShiftsOpen,
+      openAllocateShifts,
+      closeAllocateShifts,
       openAdd,
       openReplace,
       openExtra,

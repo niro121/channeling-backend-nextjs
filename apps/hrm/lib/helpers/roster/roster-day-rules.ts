@@ -4,6 +4,10 @@
  */
 
 import { colomboCivilDayUtc } from '@/lib/helpers/attendance-timezone.helper';
+import type {
+  AllocateRangeDayStatus,
+  AllocateRangeMode
+} from '@/types/roster';
 
 const WEEKDAY_IDS = [
   'sunday',
@@ -224,6 +228,103 @@ export function isDutyInsideStandingWindow(input: {
     if (duty > to) return false;
   }
   return true;
+}
+
+export type AllocateRangeDayClass = {
+  status: AllocateRangeDayStatus;
+  /** The manager may tick this day. */
+  selectable: boolean;
+  /** Ticked when the preview first opens. */
+  defaultSelected: boolean;
+  /** Short reason shown next to the day. Empty for a plain "will be created" day. */
+  reason: string;
+};
+
+/**
+ * Status of one day in the header "Allocate Shift" range preview.
+ * The first matching rule wins, so the reason is the most blocking one.
+ *
+ * - Standing (from a shift assignment): weekly off days are skipped like Fill does, and
+ *   approved leave still writes the template chip flagged as leave.
+ * - Ad-hoc: approved leave is a hard block, weekly off days can be ticked on purpose
+ *   (they start unticked), and a day a standing assignment already plans starts unticked.
+ */
+export function classifyAllocateRangeDay(input: {
+  mode: AllocateRangeMode;
+  /** Standing only: the day is outside the assignment's dates. */
+  outsideWindow?: boolean;
+  published: boolean;
+  occupied: boolean;
+  holidayBlocked: boolean;
+  holidayName?: string | null;
+  weeklyOff: boolean;
+  onApprovedLeave: boolean;
+  /** Ad-hoc only: code of the standing assignment that already plans this day. */
+  coveredByAssignmentCode?: string | null;
+}): AllocateRangeDayClass {
+  const blocked = (
+    status: AllocateRangeDayStatus,
+    reason: string
+  ): AllocateRangeDayClass => ({
+    status,
+    selectable: false,
+    defaultSelected: false,
+    reason
+  });
+
+  if (input.mode === 'standing' && input.outsideWindow) {
+    return blocked('outside_window', 'Outside the assignment dates');
+  }
+  if (input.published) {
+    return blocked('published', 'Published period: use Roster Amendments');
+  }
+  if (input.occupied) {
+    return blocked('occupied', 'Already has a duty');
+  }
+  if (input.holidayBlocked) {
+    return blocked(
+      'holiday',
+      input.holidayName
+        ? `Gazetted holiday (${input.holidayName}): Public Holiday Shifts owns it`
+        : 'Gazetted holiday: Public Holiday Shifts owns it'
+    );
+  }
+  if (input.mode === 'adhoc' && input.onApprovedLeave) {
+    return blocked('on_leave', 'Approved leave covers this day');
+  }
+  if (input.weeklyOff) {
+    if (input.mode === 'standing') {
+      return blocked('weekly_off', 'Weekly off: skipped');
+    }
+    return {
+      status: 'weekly_off',
+      selectable: true,
+      defaultSelected: false,
+      reason: 'Weekly off: tick to allocate anyway'
+    };
+  }
+  if (input.mode === 'adhoc' && input.coveredByAssignmentCode) {
+    return {
+      status: 'covered_by_standing',
+      selectable: true,
+      defaultSelected: false,
+      reason: `Planned by ${input.coveredByAssignmentCode}: use "From shift assignment" instead`
+    };
+  }
+  if (input.onApprovedLeave) {
+    return {
+      status: 'create_on_leave',
+      selectable: true,
+      defaultSelected: true,
+      reason: 'Approved leave: written and flagged as leave'
+    };
+  }
+  return {
+    status: 'create',
+    selectable: true,
+    defaultSelected: true,
+    reason: ''
+  };
 }
 
 /** Shift types the Extra Duty sheet may offer on a given day. */

@@ -1623,3 +1623,83 @@ export type PublicHolidayShiftHistoryEntry = {
   userLabel: string;
   at: string;
 };
+
+/** An active Fixed shift assignment the header "Allocate Shift" sheet can write from. */
+export type AllocatableAssignment = {
+  id: string;
+  code: string;
+  staffId: string;
+  staffCode: string;
+  staffName: string;
+  shiftTypeId: string;
+  shiftName: string;
+  timeRange: string;
+  department: string;
+  unit: string;
+  rosterCode: string;
+  /** Department of the assignment's Manage Roster (the duty department is locked to it). */
+  rosterDepartmentId: string;
+  rosterDepartmentName: string;
+  /** yyyy-MM-dd */
+  effectiveFrom: string;
+  /** yyyy-MM-dd, null = open ended */
+  effectiveTo: string | null;
+  weeklyOffDay: string;
+  autoAssign: boolean;
+};
+
+export type AllocateRangeMode = 'standing' | 'adhoc';
+
+export type AllocateRangeRequest = {
+  mode: AllocateRangeMode;
+  staffId: string;
+  /** Standing mode: the shift assignment to allocate from. */
+  assignmentId?: string | null;
+  /** Ad-hoc mode: the shift type to allocate. */
+  shiftTypeId?: string | null;
+  /** yyyy-MM-dd, inside the loaded roster period. */
+  fromDate: string;
+  toDate: string;
+  /** The loaded roster period (the same one the grid shows). */
+  periodFromDate: string;
+  periodToDate: string;
+  dutyLocationDepartmentId?: string | null;
+  dutyZoneId?: string | null;
+  dutyRoomId?: string | null;
+  supervisorId?: string | null;
+  /** Days to write (yyyy-MM-dd). Used by the save only. */
+  dates?: string[];
+};
+
+export type AllocateRangeDayStatus =
+  | 'create'
+  | 'create_on_leave'
+  | 'outside_window'
+  | 'published'
+  | 'occupied'
+  | 'holiday'
+  | 'on_leave'
+  | 'weekly_off'
+  | 'covered_by_standing';
+
+export type AllocateRangeDayPreview = {
+  dateIso: string;
+  status: AllocateRangeDayStatus;
+  selectable: boolean;
+  defaultSelected: boolean;
+  reason: string;
+};
+
+export type AllocateRangePreview = {
+  staffLabel: string;
+  shiftLabel: string;
+  days: AllocateRangeDayPreview[];
+};
+
+export type AllocateRangeResult = {
+  created: number;
+  flaggedOnLeave: number;
+  failed: number;
+  /** First few reasons a day could not be saved (ad-hoc saves only). */
+  failures: Array<{ dateIso: string; message: string }>;
+};

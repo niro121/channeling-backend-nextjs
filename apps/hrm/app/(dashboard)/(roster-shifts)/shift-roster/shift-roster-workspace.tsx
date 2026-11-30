@@ -35,6 +35,7 @@ import SectionRosterFilters, {
 import SectionRosterGrid from './section-roster-grid';
 import SectionRosterInstructions from './section-roster-instructions';
 import SectionRosterSummary from './section-roster-summary';
+import SheetAllocateShifts from './sheet-allocate-shifts';
 import SheetDutyDetails from './sheet-duty-details';
 import SheetExtraDutyForm from './sheet-extra-duty-form';
 import SheetFillRow from './sheet-fill-row';
@@ -390,6 +391,13 @@ function ShiftRosterWorkspaceInner({
       />
 
       <SheetDutyDetails />
+
+      <SheetAllocateShifts
+        formOptions={formOptions}
+        periodFromDate={filters.fromDate}
+        periodToDate={filters.toDate}
+        viewMode={viewMode}
+      />
 
       <SheetFillRow
         dayIsos={data.dayIsos}
