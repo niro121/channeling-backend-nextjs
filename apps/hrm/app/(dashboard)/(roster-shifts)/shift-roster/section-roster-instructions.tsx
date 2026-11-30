@@ -40,7 +40,7 @@ export default function SectionRosterInstructions() {
                 </p>
                 <p>
                   <span className="font-medium text-foreground">2. Start a draft:</span>{' '}
-                  Use `Fill New` for an empty draft period, `Fill Old Roster`
+                  Use `Fill from Assignments` to create draft duties from the saved shift assignments, `Fill Old Roster`
                   to reuse the latest previous published pattern, or `Copy Previous Week / Month`
                   to shift published allocations forward.
                 </p>

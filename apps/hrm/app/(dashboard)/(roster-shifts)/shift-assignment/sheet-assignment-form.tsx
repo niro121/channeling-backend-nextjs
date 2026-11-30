@@ -656,7 +656,7 @@ export default function SheetAssignmentForm({
                     ) : formik.values.autoAssign ? (
                       <p className="text-xs text-muted-foreground">
                         Next: on Shift Roster, set the date range/filters and
-                        click <span className="font-medium">Fill New</span>, or
+                        click <span className="font-medium">Fill from Assignments</span>, or
                         use <span className="font-medium">Auto Assign All</span>{' '}
                         here. Only <span className="font-medium">active</span>{' '}
                         Fixed rules with Auto Assign on are filled; empty days

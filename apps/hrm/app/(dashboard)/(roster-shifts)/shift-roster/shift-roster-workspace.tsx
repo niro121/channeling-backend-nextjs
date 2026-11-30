@@ -338,6 +338,8 @@ function ShiftRosterWorkspaceInner({
         periodFromDate={filters.fromDate}
         periodToDate={filters.toDate}
         rosterValue={filters.rosterId}
+        departmentValue={filters.departmentId}
+        unitValue={filters.unitId}
         viewMode={viewMode}
         onViewModeChange={handleViewModeChange}
         onExportRoster={loadExportBundle}

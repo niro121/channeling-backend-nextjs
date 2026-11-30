@@ -121,12 +121,7 @@ export default async function ShiftRosterPage({ searchParams }: SearchParams) {
         title="Shift Roster"
         description="Calendar-based roster planning with drag-and-drop allocation, weekly/monthly views, copy, publish and export."
         actions={
-          <ShiftRosterHeaderActions
-            initialFilters={loadParams}
-            rosterOptions={data.filterOptions.rosters}
-            departmentOptions={data.filterOptions.departments}
-            unitOptions={data.filterOptions.units}
-          />
+          <ShiftRosterHeaderActions initialFilters={loadParams} />
         }
       />
 

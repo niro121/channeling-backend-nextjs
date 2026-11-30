@@ -58,7 +58,7 @@ function shortDay(dateIso: string): string {
 /**
  * "Allocate days for this row": who the row is stays read-only (change it in Shift
  * Assignment); this sheet only writes draft duties on the row's empty days, from the
- * row's own standing assignments. Same rules as Fill New, scoped to one staff member.
+ * row's own standing assignments. Same rules as Fill from Assignments, scoped to one staff member.
  */
 export default function SheetFillRow({
   dayIsos,

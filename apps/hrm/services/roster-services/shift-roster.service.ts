@@ -352,7 +352,9 @@ const workflowRangeSchema = z.object({
   roster: z.string().optional(),
   fromDate: z.string().min(1, 'From date is required'),
   toDate: z.string().min(1, 'To date is required'),
-  acknowledgedWarnings: z.boolean().optional()
+  acknowledgedWarnings: z.boolean().optional(),
+  /** Fill from Assignments only: include assignments whose Auto Assign flag is off. */
+  includeManual: z.boolean().optional()
 });
 
 function normalizeRangeInput(input: z.infer<typeof workflowRangeSchema>) {
@@ -2076,6 +2078,7 @@ export async function fillNewRosterDraft(
         unit: parsed.data.unit,
         roster: parsed.data.roster,
         acknowledgedWarnings: parsed.data.acknowledgedWarnings,
+        includeManual: parsed.data.includeManual,
         strategy: 'fixed'
       },
       user

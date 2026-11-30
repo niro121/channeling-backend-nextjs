@@ -27,8 +27,9 @@ const generateSchema = z.object({
   /** Fill one staff member's row (grid "Fill this row"). */
   staffId: z.string().optional(),
   /**
-   * Also use assignments whose Auto Assign flag is off. Set only for an explicit
-   * row fill: bulk Fill New and Auto Assign All keep honouring the flag.
+   * Also use assignments whose Auto Assign flag is off. Set for an explicit
+   * row fill, or when Fill from Assignments ticks "Include assignments with
+   * Auto Assign off". Auto Assign All keeps honouring the flag.
    */
   includeManual: z.boolean().optional(),
   /**
@@ -113,7 +114,7 @@ function rosterCodeFromAssignment(input: {
 /**
  * E1 Fixed-like: write draft cells from active Fixed + autoAssign standing rules.
  * Empty days only. Soft leave / weekly-off warn + Continue (same as Allocate).
- * Shared by Shift Roster Fill New and Shift Assignment Auto Assign All.
+ * Shared by Shift Roster Fill from Assignments and Shift Assignment Auto Assign All.
  */
 export async function generateAutoAssignDraftCells(
   raw: GenerateAutoAssignDraftInput,

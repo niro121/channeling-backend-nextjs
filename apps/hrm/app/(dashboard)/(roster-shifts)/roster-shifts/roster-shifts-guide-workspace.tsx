@@ -71,7 +71,7 @@ const PROCESS_STEPS: ProcessStep[] = [
   {
     n: 3,
     title: 'Plan the week / month',
-    body: 'On Shift Roster: Load filters, Allocate / drag drafts, Fill New or Create Fixed Roster (Fixed + Auto Assign), soft-warn Continue on leave / weekly off, then Publish.',
+    body: 'On Shift Roster: Load filters, Allocate / drag drafts, Fill from Assignments (Fixed + Auto Assign), soft-warn Continue on leave / weekly off, then Publish.',
     href: '/shift-roster',
     linkLabel: 'Open Shift Roster'
   },
@@ -173,7 +173,7 @@ const MODULES: ModuleCard[] = [
     href: '/shift-roster',
     title: 'Shift Roster',
     description:
-      'Week/month planning grid: allocate, fill, copy, publish, drag drafts, export, Create Fixed Roster.',
+      'Week/month planning grid: allocate, fill from assignments, copy, publish, drag drafts, export.',
     step: 'Plan',
     icon: <CalendarRange className="h-5 w-5" />,
     writeHint: 'add / edit / delete'

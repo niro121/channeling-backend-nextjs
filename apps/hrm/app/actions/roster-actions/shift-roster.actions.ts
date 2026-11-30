@@ -46,6 +46,8 @@ type RosterWorkflowPayload = {
   fromDate: string;
   toDate: string;
   acknowledgedWarnings?: boolean;
+  /** Fill from Assignments: also use active Fixed assignments with Auto Assign off. */
+  includeManual?: boolean;
 };
 
 function softAckErrors(error?: {
@@ -247,7 +249,7 @@ export async function fillNewRosterDraftAction(data: RosterWorkflowPayload) {
   }
 }
 
-/** Shift Assignment → Auto Assign All (same E1 generator as Fill New). */
+/** Shift Assignment → Auto Assign All (same E1 generator as Fill from Assignments). */
 export async function autoAssignRosterDraftAction(data: {
   fromDate: string;
   toDate: string;
@@ -310,7 +312,7 @@ export async function autoAssignRosterDraftAction(data: {
 /**
  * Grid "Fill this row": write draft duties for one staff member's empty days from
  * their standing assignments, regardless of the Auto Assign flag (the manager asked
- * for it explicitly). Same generator and rules as Fill New.
+ * for it explicitly). Same generator and rules as Fill from Assignments.
  */
 export async function fillRosterRowAction(data: {
   staffId: string;

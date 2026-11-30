@@ -554,7 +554,7 @@ export async function allocateRange(
     };
 
     if (request.mode === 'standing') {
-      // Same engine as Fill New and the row action, limited to the ticked days.
+      // Same engine as Fill from Assignments and the row action, limited to the ticked days.
       const filled = await generateAutoAssignDraftCells(
         {
           fromDate: writable[0],

@@ -4,10 +4,9 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { format, parseISO, isValid } from 'date-fns';
-import { Save, Send, Sparkles } from 'lucide-react';
+import { Save, Send } from 'lucide-react';
 import {
   checkPublishRosterPendingHolidaysAction,
-  fillNewRosterDraftAction,
   fillOldRosterDraftAction,
   publishRosterAction
 } from '@/app/actions/roster-actions/shift-roster.actions';
@@ -24,20 +23,14 @@ import {
   useToast
 } from '@archmage/ui';
 import { usePermissions } from '@/components/hooks/use-permissions';
-import type { LoadRosterParams, RosterFilterOption } from '@/types/roster';
+import type { LoadRosterParams } from '@/types/roster';
 import DialogSoftWarnAck from '../dialog-soft-warn-ack';
-import DialogCreateFixedRoster, {
-  type CreateFixedRosterValues
-} from './dialog-create-fixed-roster';
 
 type ShiftRosterHeaderActionsProps = {
   initialFilters: LoadRosterParams;
-  rosterOptions?: RosterFilterOption[];
-  departmentOptions?: RosterFilterOption[];
-  unitOptions?: RosterFilterOption[];
 };
 
-type SoftAckAction = 'fillNew' | 'fillOld' | 'publish' | 'createFixed';
+type SoftAckAction = 'fillOld' | 'publish';
 
 type WorkflowFilters = {
   department?: string;
@@ -58,10 +51,7 @@ function formatRangeLabel(fromDate: string, toDate: string): string {
 }
 
 export function ShiftRosterHeaderActions({
-  initialFilters,
-  rosterOptions = [],
-  departmentOptions = [],
-  unitOptions = []
+  initialFilters
 }: ShiftRosterHeaderActionsProps) {
   const { toast } = useToast();
   const { has } = usePermissions();
@@ -72,14 +62,10 @@ export function ShiftRosterHeaderActions({
   const [confirmTitle, setConfirmTitle] = useState('Confirm');
   const [confirmWarnings, setConfirmWarnings] = useState<string[]>([]);
   const [confirmLoading, setConfirmLoading] = useState(false);
-  const [fillIntroOpen, setFillIntroOpen] = useState(false);
-  const [fillIntroLoading, setFillIntroLoading] = useState(false);
   const [publishIntroOpen, setPublishIntroOpen] = useState(false);
   const [publishIntroLoading, setPublishIntroLoading] = useState(false);
   const [publishBlockOpen, setPublishBlockOpen] = useState(false);
   const [pendingHolidayCount, setPendingHolidayCount] = useState(0);
-  const [createFixedOpen, setCreateFixedOpen] = useState(false);
-  const [createFixedLoading, setCreateFixedLoading] = useState(false);
   const pendingActionRef = useRef<SoftAckAction | null>(null);
   const pendingFiltersRef = useRef<WorkflowFilters | null>(null);
 
@@ -146,11 +132,9 @@ export function ShiftRosterHeaderActions({
       ...(acknowledgedWarnings ? { acknowledgedWarnings: true } : {})
     };
     const result =
-      action === 'fillNew' || action === 'createFixed'
-        ? await fillNewRosterDraftAction(payload)
-        : action === 'fillOld'
-          ? await fillOldRosterDraftAction(payload)
-          : await publishRosterAction(payload);
+      action === 'fillOld'
+        ? await fillOldRosterDraftAction(payload)
+        : await publishRosterAction(payload);
 
     if (result.isError) {
       const errorMap = result.errors as Record<
@@ -180,13 +164,9 @@ export function ShiftRosterHeaderActions({
           : [];
         pendingActionRef.current = action;
         setConfirmTitle(
-          action === 'createFixed'
-            ? 'Leave / weekly off overlaps Create Fixed Roster'
-            : action === 'fillNew'
-              ? 'Leave / weekly off overlaps Fill New'
-              : action === 'publish'
-                ? 'Leave / weekly off overlaps publish'
-                : 'Leave / weekly off overlaps'
+          action === 'publish'
+            ? 'Leave / weekly off overlaps publish'
+            : 'Leave / weekly off overlaps'
         );
         setConfirmWarnings(
           softWarnings.length
@@ -214,72 +194,18 @@ export function ShiftRosterHeaderActions({
 
     pendingActionRef.current = null;
     pendingFiltersRef.current = null;
-    const created =
-      result.data && 'created' in result.data
-        ? Number(result.data.created ?? 0)
-        : 0;
-    const skippedOccupied =
-      result.data && 'skippedOccupied' in result.data
-        ? Number(result.data.skippedOccupied ?? 0)
-        : 0;
-
-    const fillCount = (key: string) =>
-      result.data && key in result.data
-        ? Number((result.data as Record<string, unknown>)[key] ?? 0)
-        : 0;
-    const fillNotes = [
-      skippedOccupied ? `${skippedOccupied} occupied day(s)` : '',
-      fillCount('skippedWeeklyOff')
-        ? `${fillCount('skippedWeeklyOff')} weekly-off day(s)`
-        : '',
-      fillCount('skippedHoliday')
-        ? `${fillCount('skippedHoliday')} holiday(s)`
-        : '',
-      fillCount('skippedHardFail')
-        ? `${fillCount('skippedHardFail')} day(s) that failed a roster rule`
-        : '',
-      fillCount('skippedNotAutoAssign')
-        ? `${fillCount('skippedNotAutoAssign')} standing assignment(s) with Auto Assign off (use the planned chip or "Allocate days" on the row)`
-        : ''
-    ].filter(Boolean);
-    const filledMessage = `Created ${created} draft cell(s)${
-      fillCount('flaggedOnLeave')
-        ? `, ${fillCount('flaggedOnLeave')} flagged as leave`
-        : ''
-    }${fillNotes.length ? `. Skipped: ${fillNotes.join('; ')}` : ''}.`;
 
     toast({
       variant: 'success',
-      title:
-        (action === 'fillNew' || action === 'createFixed') && created === 0
-          ? 'Nothing was created'
-          : 'Success',
+      title: 'Success',
       description:
-        action === 'fillNew' || action === 'createFixed'
-          ? filledMessage
-          : action === 'fillOld'
-            ? `Copied ${
-                result.data && 'copied' in result.data ? result.data.copied : 0
-              } allocation(s).`
-            : 'Roster published.'
+        action === 'fillOld'
+          ? `Copied ${
+              result.data && 'copied' in result.data ? result.data.copied : 0
+            } allocation(s).`
+          : 'Roster published.'
     });
     router.refresh();
-  };
-
-  const handleCreateFixed = async (values: CreateFixedRosterValues) => {
-    setCreateFixedLoading(true);
-    try {
-      setCreateFixedOpen(false);
-      await runWorkflow('createFixed', false, {
-        roster: values.roster,
-        fromDate: values.fromDate,
-        toDate: values.toDate,
-        department: values.department,
-        unit: values.unit
-      });
-    } finally {
-      setCreateFixedLoading(false);
-    }
   };
 
   if (!canEdit) return null;
@@ -292,28 +218,9 @@ export function ShiftRosterHeaderActions({
           size="sm"
           variant="outline"
           className="h-9"
-          onClick={() => setFillIntroOpen(true)}
-        >
-          Fill New
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-9"
           onClick={() => void runWorkflow('fillOld')}
         >
           Fill Old Roster
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-9 gap-1.5"
-          onClick={() => setCreateFixedOpen(true)}
-        >
-          <Sparkles className="h-4 w-4" />
-          Create Fixed Roster
         </Button>
         <Button
           type="button"
@@ -466,93 +373,6 @@ export function ShiftRosterHeaderActions({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <AlertDialog
-        open={fillIntroOpen}
-        onOpenChange={(next) => {
-          if (!fillIntroLoading) setFillIntroOpen(next);
-        }}
-      >
-        <AlertDialogContent className="sm:max-w-lg">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Fill New from Auto Assign</AlertDialogTitle>
-            <AlertDialogDescription>
-              Creates draft duties for the loaded range{' '}
-              <span className="font-semibold text-foreground">{rangeLabel}</span>
-              .
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-
-          <div className="rounded-md border border-border bg-muted/30 px-3 py-3 text-sm">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              What will happen
-            </p>
-            <ul className="list-disc space-y-2 pl-4 text-foreground">
-              <li>
-                Fills <span className="font-semibold">empty days only</span> —
-                existing cells are left unchanged.
-              </li>
-              <li>
-                Only staff with an{' '}
-                <span className="font-semibold">active</span>,{' '}
-                <span className="font-semibold">Fixed</span>,{' '}
-                <span className="font-semibold">Auto Assign</span> standing
-                assignment are included. Assignments with Auto Assign off show as
-                planned chips; fill them from the row.
-              </li>
-              <li>
-                <span className="font-semibold">Leave days</span> — template
-                duties are still written; if approved leave covers a day the
-                chip is flagged as leave. Leave is never prompted here.
-              </li>
-              <li>
-                <span className="font-semibold">Weekly off days</span> — skipped
-                silently and counted in the result message.
-              </li>
-            </ul>
-          </div>
-
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={fillIntroLoading}>
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction
-              disabled={fillIntroLoading}
-              onClick={(event) => {
-                event.preventDefault();
-                void (async () => {
-                  setFillIntroLoading(true);
-                  try {
-                    setFillIntroOpen(false);
-                    await runWorkflow('fillNew', false);
-                  } finally {
-                    setFillIntroLoading(false);
-                  }
-                })();
-              }}
-            >
-              {fillIntroLoading ? 'Starting…' : 'Continue'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <DialogCreateFixedRoster
-        open={createFixedOpen}
-        loading={createFixedLoading}
-        rosterOptions={rosterOptions}
-        departmentOptions={departmentOptions}
-        unitOptions={unitOptions}
-        initial={{
-          roster: currentFilters.roster ?? '',
-          fromDate: currentFilters.fromDate,
-          toDate: currentFilters.toDate,
-          department: currentFilters.department,
-          unit: currentFilters.unit
-        }}
-        onOpenChange={setCreateFixedOpen}
-        onConfirm={(values) => void handleCreateFixed(values)}
-      />
 
       <DialogSoftWarnAck
         open={confirmOpen}

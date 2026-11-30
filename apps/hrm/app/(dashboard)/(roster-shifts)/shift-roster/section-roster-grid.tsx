@@ -60,6 +60,7 @@ import {
 } from './roster-column-header';
 import { PlannedChip, ShiftChip } from './shift-chip';
 import { ShiftLegend } from './shift-legend';
+import ButtonFillNew from './button-fill-new';
 import { useShiftRosterUi } from './shift-roster-ui-context';
 
 type SectionRosterGridProps = {
@@ -75,6 +76,8 @@ type SectionRosterGridProps = {
   periodFromDate: string;
   periodToDate: string;
   rosterValue: string;
+  departmentValue: string;
+  unitValue: string;
   viewMode: 'weekly' | 'monthly';
   onViewModeChange: (mode: 'weekly' | 'monthly') => void;
   onExportRoster: () => Promise<{
@@ -267,6 +270,8 @@ export default function SectionRosterGrid({
   periodFromDate,
   periodToDate,
   rosterValue,
+  departmentValue,
+  unitValue,
   viewMode,
   onViewModeChange,
   onExportRoster
@@ -497,7 +502,8 @@ export default function SectionRosterGrid({
             applications.
           </CardDescription>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <div className='flex flex-col items-end justify-start gap-4'>
+          <div className="flex gap-2">
           <Button
             type="button"
             size="sm"
@@ -516,6 +522,8 @@ export default function SectionRosterGrid({
           >
             Monthly View
           </Button>
+          </div>
+          <div className="flex gap-2">
           {canEdit && !periodPublished ? (
             <Button
               type="button"
@@ -527,6 +535,15 @@ export default function SectionRosterGrid({
               Allocate Shift
             </Button>
           ) : null}
+          <ButtonFillNew
+            fromDate={periodFromDate}
+            toDate={periodToDate}
+            roster={rosterValue}
+            department={departmentValue}
+            unit={unitValue}
+          />
+          </div>
+          <div className="flex gap-2">
           <Button
             type="button"
             size="sm"
@@ -560,6 +577,8 @@ export default function SectionRosterGrid({
             <FileText className="h-3.5 w-3.5" />
             {exporting === 'pdf' ? 'Exporting…' : 'Export PDF'}
           </Button>
+          </div>
+    
         </div>
       </CardHeader>
 
