@@ -99,6 +99,7 @@ export default function AdmissionListReportContent({ capLabel }: { capLabel: str
   const exportColumns = [
     'Bill No',
     'BHT No',
+    'MRN',
     'Patient',
     'NIC / Phone',
     'Address',
@@ -108,6 +109,7 @@ export default function AdmissionListReportContent({ capLabel }: { capLabel: str
   const exportKeys: (keyof AdmissionListReportExportRow)[] = [
     'billNumber',
     'bxtNumber',
+    'mrn',
     'patientName',
     'patientNicPhone',
     'patientAddress',
@@ -147,7 +149,7 @@ export default function AdmissionListReportContent({ capLabel }: { capLabel: str
               <Label htmlFor="admission-list-keyword">Search</Label>
               <Input
                 id="admission-list-keyword"
-                placeholder="Bill no, BHT, or patient"
+                placeholder="Bill no, BHT, MRN, or patient"
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && fetchReportData()}

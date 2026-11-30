@@ -5,6 +5,7 @@ import {
   DISCHARGE_BEFORE_ADMISSION,
   isDischargeBeforeAdmission,
 } from '@/lib/patient-bills/validations';
+import { normalizeMrn, validateMrn } from '@/lib/patient-bills/mrn';
 
 export type UpdatePatientBillDetailsResult =
   | { success: true; id: string }
@@ -15,7 +16,7 @@ export async function updatePatientBillDetails(
   details: Pick<
     PatientBillDraft,
     'admissionDate' | 'dischargeDate' | 'customerName' | 'customerNicPhone' | 'customerAddress'
-  >,
+  > & { mrn?: string },
   updatedBy?: string | null,
   updatedByName?: string | null
 ): Promise<UpdatePatientBillDetailsResult> {
@@ -41,7 +42,7 @@ export async function updatePatientBillDetails(
   try {
     const existing = await prisma.patientBill.findUnique({
       where: { id },
-      select: { id: true, status: true },
+      select: { id: true, status: true, mrn: true },
     });
 
     if (!existing) {
@@ -56,9 +57,19 @@ export async function updatePatientBillDetails(
       return { success: false, message: 'Cannot edit a closed patient bill.' };
     }
 
+    // Legacy bills without an MRN are not forced to enter one; once set it must stay valid.
+    const mrnProvided = details.mrn !== undefined;
+    if (mrnProvided) {
+      const mrnError = validateMrn(details.mrn, { required: Boolean(existing.mrn?.trim()) });
+      if (mrnError) {
+        return { success: false, message: mrnError };
+      }
+    }
+
     await prisma.patientBill.update({
       where: { id },
       data: {
+        ...(mrnProvided ? { mrn: normalizeMrn(details.mrn) || null } : {}),
         admissionDate: new Date(details.admissionDate),
         dischargeDate: details.dischargeDate ? new Date(details.dischargeDate) : null,
         customerName: details.customerName.trim(),

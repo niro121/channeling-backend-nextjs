@@ -51,9 +51,14 @@ import {
   type PaymentMethodValues,
 } from '@/components/receipts/payment-method-fields';
 import {
+  getDoctorPaymentByIdAction,
+  getDoctorPaymentPrintSlipAction,
   getEligibleBillsForDoctorAction,
+  markDoctorPaymentPrintedAction,
   processDoctorPaymentAction,
 } from '@/app/actions/doctor-payments/doctor-payments.actions';
+import { getReceiptLetterheadAction } from '@/app/actions/receipts/receipts.actions';
+import { printDoctorPayment } from '@/lib/doctor-payments/print-doctor-payment';
 
 type MakeDoctorPaymentClientProps = {
   doctors: DoctorOption[];
@@ -209,6 +214,35 @@ export function MakeDoctorPaymentClient({ doctors, staff }: MakeDoctorPaymentCli
     setShowPayConfirm(true);
   };
 
+  /** Opens the print preview for the receipt just issued. Never blocks the payment flow. */
+  const printPaidReceipt = async (paymentId: string) => {
+    try {
+      const detail = await getDoctorPaymentByIdAction(paymentId);
+      if (!detail) return;
+
+      const [letterhead, printed, slip] = await Promise.all([
+        getReceiptLetterheadAction(detail.locationId),
+        markDoctorPaymentPrintedAction(detail.id),
+        getDoctorPaymentPrintSlipAction(detail.id),
+      ]);
+
+      printDoctorPayment(detail, {
+        locationName: letterhead.locationName,
+        addressLine: letterhead.addressLine,
+        isDuplicate: printed.success && printed.isDuplicate,
+        createdByCode: slip.createdByCode,
+        canceledByCode: slip.canceledByCode,
+        printedByCode: slip.printedByCode,
+      });
+    } catch {
+      toast({
+        variant: 'destructive',
+        title: 'Print failed',
+        description: 'Payment was saved. You can print the receipt from Doctor Payments.',
+      });
+    }
+  };
+
   const handleConfirmPay = async () => {
     const error = validatePaymentForm();
     if (error) {
@@ -237,6 +271,8 @@ export function MakeDoctorPaymentClient({ doctors, staff }: MakeDoctorPaymentCli
           title: 'Payment completed',
           description: `Receipt: ${result.receiptNumber}`,
         });
+        setShowPayConfirm(false);
+        await printPaidReceipt(result.paymentId);
         router.push('/doctor-payments');
         router.refresh();
       } else {

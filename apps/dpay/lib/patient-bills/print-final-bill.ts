@@ -42,7 +42,9 @@ export function buildFinalBillPrintHtml(
     )
     .join('');
 
-  const headerRows = invoiceRow('Patient Name', bill.customerName);
+  const mrn = bill.mrn?.trim();
+  const headerRows =
+    invoiceRow('Patient Name', bill.customerName) + (mrn ? invoiceRow('MRN', mrn) : '');
 
   return `<!DOCTYPE html>
 <html lang="en">

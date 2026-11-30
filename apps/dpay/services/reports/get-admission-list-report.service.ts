@@ -33,6 +33,7 @@ function buildWhere(
       { customerName: { contains: keyword, mode: 'insensitive' } },
       { billNumber: { contains: keyword, mode: 'insensitive' } },
       { bxtNumber: { contains: keyword, mode: 'insensitive' } },
+      { mrn: { contains: keyword, mode: 'insensitive' } },
     ];
   }
 
@@ -43,6 +44,7 @@ const billSelect = {
   id: true,
   billNumber: true,
   bxtNumber: true,
+  mrn: true,
   customerName: true,
   customerNicPhone: true,
   customerAddress: true,
@@ -58,6 +60,7 @@ function mapRow(record: BillRecord): AdmissionListReportRow {
     id: record.id,
     billNumber: record.billNumber,
     bxtNumber: record.bxtNumber,
+    mrn: record.mrn?.trim() || '',
     patientName: record.customerName,
     patientNicPhone: record.customerNicPhone?.trim() || '',
     patientAddress: record.customerAddress?.trim() || '',
