@@ -297,7 +297,7 @@ export default function SheetDutyDetails() {
             : ''
         }
         handleContinue={handleRemove}
-        className={{ actionButton: buttonStyles.delete.danger }}
+        className={{ actionButton: buttonStyles.delete.danger, cancelButton: "h-9" }}
       />
     </>
   );

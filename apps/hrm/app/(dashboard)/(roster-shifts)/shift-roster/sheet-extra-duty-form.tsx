@@ -414,6 +414,7 @@ export default function SheetExtraDutyForm({
           pendingRef.current = null;
           await submit(pending.values, pending.helpers, true);
         }}
+        className={{ actionButton: buttonStyles.save, cancelButton: "h-9" }}
       />
     </>
   );

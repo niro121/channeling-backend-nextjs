@@ -1319,6 +1319,7 @@ export default function SheetRosterAllocationForm({
           await persistAllocation(pending.values, pending.helpers);
           pendingSubmitRef.current = null;
         }}
+        className={{ actionButton: buttonStyles.save, cancelButton: "h-9" }}
       />
     </>
   );
