@@ -1,6 +1,6 @@
 "use server"
 
-import { getActiveShift, getCurrentShift, getActiveShiftsWithUserAndLocation, getShifts, getShiftById, getShiftUserOptions, getHandoverUserOptions, startShift as startShiftService, pauseShift as pauseShiftService, resumeShift as resumeShiftService, endShift as endShiftService, canEndShiftWithoutHandover as canEndShiftWithoutHandoverService } from "@/services/shift.service"
+import { getActiveShift, getCurrentShift, getActiveShiftsWithUserAndLocation, getShifts, getShiftById, getShiftUserOptions, getHandoverUserOptions, startShift as startShiftService, pauseShift as pauseShiftService, resumeShift as resumeShiftService, endShift as endShiftService, canEndShiftWithoutHandover as canEndShiftWithoutHandoverService, updateShiftEndsAt } from "@/services/shift.service"
 import {
   processShiftHandover,
   approveHandover,
@@ -636,6 +636,30 @@ export async function getShiftByIdAction(id: string) {
   await requirePermission("shifts", "view")
   const shift = await getShiftById(id)
   return { success: true, data: shift }
+}
+
+/**
+ * Manager: change a shift's end date and time (endsAt). Requires shifts → edit.
+ * Takes effect immediately and is written to the activity log with the reason.
+ */
+export async function updateShiftEndsAtAction(input: {
+  shiftId: string
+  endsAt: string
+  reason: string
+}): Promise<{ success: true } | { success: false; message: string }> {
+  await requirePermission("shifts", "edit")
+  const session = await getServerSession(authOptions)
+  if (!session?.user?.id) return { success: false, message: "Unauthorized" }
+  const shiftId = input.shiftId?.trim()
+  if (!shiftId) return { success: false, message: "Shift is required." }
+
+  const result = await updateShiftEndsAt(shiftId, new Date(input.endsAt), session.user.id, input.reason ?? "")
+  if (result.success) {
+    revalidatePath("/shifts")
+    revalidatePath(`/shifts/${shiftId}`)
+    revalidatePath("/channel-booking")
+  }
+  return result
 }
 
 /** User options for shifts filter dropdown. Requires shifts view permission. */
