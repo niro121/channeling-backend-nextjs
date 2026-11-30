@@ -40,9 +40,10 @@ export default function SectionRosterInstructions() {
                 </p>
                 <p>
                   <span className="font-medium text-foreground">2. Start a draft:</span>{' '}
-                  Use `Fill from Assignments` to create draft duties from the saved shift assignments, `Fill Old Roster`
-                  to reuse the latest previous published pattern, or `Copy Previous Week / Month`
-                  to shift published allocations forward.
+                  Use `Fill from Assignments` to create draft duties from the saved shift assignments, or
+                  `Copy from previous period` to reuse the duties of the previous week, the previous month,
+                  the period before this one, or any dates you pick. The dialog shows what will be copied
+                  and skipped before anything is saved.
                 </p>
                 <p>
                   <span className="font-medium text-foreground">3. Edit allocations:</span>{' '}
@@ -54,9 +55,11 @@ export default function SectionRosterInstructions() {
                 </p>
                 <p>
                   <span className="font-medium text-foreground">4. Save behavior:</span>{' '}
-                  Allocations save as `draft` when you allocate or edit. `Save Draft`
-                  in the header is only a reminder; the actual persistence happens
-                  during allocation actions.
+                  Each duty sheet saves its change as a `draft` when you press its
+                  button (`Save Duty`, `Save Extra Duty`, or `Create draft duty(ies)`).
+                  The header shows whether the period is Draft or
+                  Published. To start over, use `More` &gt; `Clear drafts for this range`;
+                  it removes Shift Roster drafts only and never published duties.
                 </p>
                 <p>
                   <span className="font-medium text-foreground">5. Publish:</span>{' '}
@@ -66,9 +69,10 @@ export default function SectionRosterInstructions() {
                 </p>
                 <p>
                   <span className="font-medium text-foreground">6. Copy safety:</span>{' '}
-                  Copy actions only place shifts into empty staff/date slots and
-                  will not create duplicate allocations for the same staff member
-                  on the same date.
+                  Copying only fills days that are still empty, skips weekly-off
+                  days, and never creates duplicate duties for the same staff
+                  member on the same date. Published duties are the source by
+                  default; tick `Also use draft duties` to include drafts.
                 </p>
               </div>
             </AccordionContent>

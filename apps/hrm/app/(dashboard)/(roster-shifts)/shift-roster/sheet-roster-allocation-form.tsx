@@ -603,7 +603,7 @@ export default function SheetRosterAllocationForm({
     : isReplace
       ? 'Choose the new duty for this staff member and day. The draft is replaced when you save, and the change is captured in the audit trail.'
       : 'Allocate from a standing shift assignment, or use ad-hoc when none exists.';
-  const saveLabel = isReplace ? 'Replace Duty' : 'Save Draft';
+  const saveLabel = isReplace ? 'Replace Duty' : 'Save Duty';
 
   const validationSchema = useMemo(
     () =>

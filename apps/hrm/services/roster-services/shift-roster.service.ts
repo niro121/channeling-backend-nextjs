@@ -2,12 +2,10 @@
 
 import {
   addDays,
-  addMonths,
   eachDayOfInterval,
   format,
   parseISO,
-  startOfWeek,
-  subMonths
+  startOfWeek
 } from 'date-fns';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
@@ -28,6 +26,13 @@ import {
   assignmentEffectiveToLowerBound,
   toColomboDateIso
 } from '@/lib/helpers/attendance-timezone.helper';
+import {
+  classifyCopyTarget,
+  COPY_PERIOD_SOURCES,
+  emptyCopyCounts,
+  resolveCopyWindow,
+  totalSkipped
+} from '@/lib/helpers/roster/copy-period';
 import {
   decideFillDay,
   derivedOtHours,
@@ -61,6 +66,10 @@ import { getRoomOptions } from '@/services/organization-services/room.service';
 import { getDesignationOptions } from '@/services/hr-admin-services/designation.service';
 import { getStaffGradeOptions } from '@/services/hr-admin-services/staff-grade.service';
 import type {
+  ClearShiftRosterDraftsData,
+  ClearShiftRosterDraftsRequest,
+  CopyFromPreviousPeriodData,
+  CopyFromPreviousPeriodRequest,
   DeleteShiftRosterStaffAllocationsPayload,
   LoadRosterParams,
   LoadRosterResult,
@@ -2422,57 +2431,66 @@ async function loadWeeklyOffDaysByStaff(input: {
   return result;
 }
 
-async function copyRosterPattern(
-  input: z.infer<typeof workflowRangeSchema>,
-  user: AuditUser | undefined,
-  mode: 'latest' | 'previous_week' | 'previous_month'
-): Promise<{
+const copyPeriodSchema = workflowRangeSchema.extend({
+  source: z.enum(COPY_PERIOD_SOURCES),
+  customFrom: z.string().optional(),
+  customTo: z.string().optional(),
+  /** Also copy Shift Roster draft duties from the source window. Published only by default. */
+  includeDrafts: z.boolean().optional()
+});
+
+function isoDay(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+type CopyFromPeriodResult = {
   success: boolean;
-  data?: { copied: number; skipped: number };
+  data?: CopyFromPreviousPeriodData;
   message?: string;
-  error?: {
-    message?: string;
-    softWarnings?: string[];
-    requiresAck?: boolean;
-  };
-}> {
-  const parsed = workflowRangeSchema.safeParse(input);
+  error?: { message?: string };
+};
+
+/**
+ * Copy duties from a previous window onto the loaded range. The preview (dryRun) and the
+ * save run the same rules, so the dialog counts match what is written.
+ *
+ * Only empty staff/day slots are filled: a day that already had a duty before the copy
+ * started is skipped, but every shift a source day had is copied together (the day limit,
+ * duplicate-shift and time rules still run on each save). Weekly-off days are skipped.
+ * Approved leave does not skip: the copied duty is flagged as leave, the same as Fill.
+ * It does not run the assignment fill; use Fill from Assignments for that.
+ */
+async function copyFromPeriod(
+  input: CopyFromPreviousPeriodRequest,
+  user: AuditUser | undefined,
+  dryRun: boolean
+): Promise<CopyFromPeriodResult> {
+  const parsed = copyPeriodSchema.safeParse(input);
   if (!parsed.success) {
-    return { success: false, error: { message: 'Invalid roster range' } };
+    return { success: false, error: { message: 'Invalid copy request' } };
   }
 
   const range = normalizeRangeInput(parsed.data);
-  const acknowledgedWarnings = parsed.data.acknowledgedWarnings === true;
-  const targetDays = eachDayOfInterval({
-    start: range.fromDate,
-    end: range.toDate
+  const window = resolveCopyWindow({
+    source: parsed.data.source,
+    fromDate: range.fromDate,
+    toDate: range.toDate,
+    customFrom: parsed.data.customFrom
+      ? startOfDay(parsed.data.customFrom)
+      : null,
+    customTo: parsed.data.customTo ? startOfDay(parsed.data.customTo) : null
   });
-
-  let sourceFrom: Date;
-  let sourceTo: Date;
-  let toTargetDate: (sourceDate: Date) => Date;
-
-  if (mode === 'previous_week') {
-    sourceFrom = addDays(range.fromDate, -7);
-    sourceTo = addDays(range.toDate, -7);
-    toTargetDate = (sourceDate) => addDays(sourceDate, 7);
-  } else if (mode === 'previous_month') {
-    sourceFrom = subMonths(range.fromDate, 1);
-    sourceTo = subMonths(range.toDate, 1);
-    toTargetDate = (sourceDate) => addMonths(sourceDate, 1);
-  } else {
-    sourceTo = addDays(range.fromDate, -1);
-    sourceFrom = addDays(sourceTo, -(targetDays.length - 1));
-    const shiftDays = targetDays.length;
-    toTargetDate = (sourceDate) => addDays(sourceDate, shiftDays);
+  if (!window.ok) {
+    return { success: false, error: { message: window.message } };
   }
+  const includeDrafts = parsed.data.includeDrafts === true;
 
-  const sourceAllocations = await prisma.rosterAllocation.findMany({
+  const sourceRows = await prisma.rosterAllocation.findMany({
     where: {
-      status: 'published',
+      status: { in: ['published', 'amended', 'draft'] },
       // One-off extra duties are not repeated by copy; they are added by hand.
       allocationSource: { not: 'extra' },
-      date: { gte: sourceFrom, lte: sourceTo },
+      date: { gte: window.sourceFrom, lte: window.sourceTo },
       ...(range.department ? { department: range.department } : {}),
       ...(range.unit ? { unit: range.unit } : {}),
       ...(range.roster ? { roster: range.roster } : {})
@@ -2481,58 +2499,106 @@ async function copyRosterPattern(
       staffId: true,
       shiftTypeId: true,
       date: true,
+      status: true,
+      holidayId: true,
+      nightHours: true,
+      startAt: true,
       department: true,
       unit: true,
       roster: true,
-      isLeave: true,
-      otHours: true,
       comments: true
     },
     orderBy: [{ date: 'asc' }, { staffId: 'asc' }]
   });
 
-  if (sourceAllocations.length === 0) {
+  // "Published" covers published and amended duties. A draft only counts when it is
+  // Shift Roster's own (Public Holiday, Night and Overnight drafts belong to their modules).
+  const publishedRows = sourceRows.filter((row) => row.status !== 'draft');
+  const draftRows = sourceRows.filter(
+    (row) => row.status === 'draft' && isShiftRosterDutyEditable(row)
+  );
+  const usable = includeDrafts
+    ? [...publishedRows, ...draftRows]
+    : publishedRows;
+
+  const counts = emptyCopyCounts();
+  const buildData = (): CopyFromPreviousPeriodData => ({
+    dryRun,
+    sourceFrom: isoDay(window.sourceFrom),
+    sourceTo: isoDay(window.sourceTo),
+    sourcePublished: publishedRows.length,
+    sourceDraft: draftRows.length,
+    draftAvailable: includeDrafts ? 0 : draftRows.length,
+    copied: counts.copied,
+    skipped: totalSkipped(counts),
+    skippedOccupied: counts.skippedOccupied,
+    skippedWeeklyOff: counts.skippedWeeklyOff,
+    skippedOutOfRange: counts.skippedOutOfRange,
+    skippedRuleFailed: counts.skippedRuleFailed
+  });
+
+  if (usable.length === 0) {
+    if (dryRun) return { success: true, data: buildData() };
+    const draftHint =
+      draftRows.length > 0 && !includeDrafts
+        ? ` ${draftRows.length} draft duty(ies) exist there; tick "Also use draft duties" to copy them.`
+        : '';
     return {
       success: false,
-      error: { message: 'No published roster data found to copy from' }
+      error: {
+        message: `No published duties found between ${isoDay(window.sourceFrom)} and ${isoDay(window.sourceTo)}.${draftHint}`
+      }
     };
   }
 
-  // Weekly-off days are skipped silently (counted in skipped). Approved leave does not
-  // skip: the copied duty is flagged as leave, the same as Fill.
+  const staffIds = [...new Set(usable.map((row) => row.staffId))];
   const weeklyOffDaysByStaff = await loadWeeklyOffDaysByStaff({
-    staffIds: [...new Set(sourceAllocations.map((row) => row.staffId))],
+    staffIds,
     fromDate: range.fromDate,
     toDate: range.toDate
   });
 
-  await fillNewRosterDraft(parsed.data, user);
+  // Days that already had a duty before the copy started. A day the copy fills itself
+  // does not count, so a multi-shift source day is copied whole.
+  const existing = await prisma.rosterAllocation.findMany({
+    where: {
+      staffId: { in: staffIds },
+      date: { gte: range.fromDate, lte: range.toDate }
+    },
+    select: { staffId: true, date: true }
+  });
+  const occupied = new Set(
+    existing.map((row) => `${row.staffId}|${isoDay(row.date)}`)
+  );
 
-  let copied = 0;
-  let skipped = 0;
-
-  for (const alloc of sourceAllocations) {
-    const targetDate = toTargetDate(alloc.date);
-    if (targetDate < range.fromDate || targetDate > range.toDate) {
-      skipped++;
-      continue;
-    }
-
+  for (const alloc of usable) {
+    const targetDate = window.toTargetDate(alloc.date);
     const weeklyOffDays = weeklyOffDaysByStaff.get(alloc.staffId) ?? [];
-    if (weeklyOffDays.some((id) => isWeeklyOffOnCivilDay(id, targetDate))) {
-      skipped++;
+    const decision = classifyCopyTarget({
+      targetDate,
+      rangeFrom: range.fromDate,
+      rangeTo: range.toDate,
+      weeklyOff: weeklyOffDays.some((id) =>
+        isWeeklyOffOnCivilDay(id, targetDate)
+      ),
+      occupied: occupied.has(`${alloc.staffId}|${isoDay(targetDate)}`)
+    });
+
+    if (decision === 'out_of_range') {
+      counts.skippedOutOfRange++;
+      continue;
+    }
+    if (decision === 'weekly_off') {
+      counts.skippedWeeklyOff++;
+      continue;
+    }
+    if (decision === 'occupied') {
+      counts.skippedOccupied++;
       continue;
     }
 
-    const existing = await prisma.rosterAllocation.findFirst({
-      where: {
-        staffId: alloc.staffId,
-        date: targetDate
-      },
-      select: { id: true }
-    });
-    if (existing) {
-      skipped++;
+    if (dryRun) {
+      counts.copied++;
       continue;
     }
 
@@ -2546,65 +2612,172 @@ async function copyRosterPattern(
         department: alloc.department,
         unit: alloc.unit,
         roster: alloc.roster,
-        comments: alloc.comments,
-        acknowledgedWarnings
+        comments: alloc.comments
       },
       user,
       { systemFill: true }
     );
 
-    if (result.success) copied++;
-    else skipped++;
+    if (result.success) counts.copied++;
+    else counts.skippedRuleFailed++;
   }
 
   return {
     success: true,
-    data: { copied, skipped },
-    message: 'Roster pattern copied'
+    data: buildData(),
+    message: dryRun ? 'Copy preview' : 'Roster pattern copied'
   };
 }
 
-export async function copyPreviousWeekRoster(
-  input: z.infer<typeof workflowRangeSchema>,
+/** Preview of "Copy from previous period": same rules as the save, nothing is written. */
+export async function previewCopyFromPreviousPeriod(
+  input: CopyFromPreviousPeriodRequest,
   user?: AuditUser
-) {
+): Promise<CopyFromPeriodResult> {
   try {
-    return await copyRosterPattern(input, user, 'previous_week');
+    return await copyFromPeriod(input, user, true);
   } catch (error: any) {
-    console.error('copyPreviousWeekRoster error:', error);
+    console.error('previewCopyFromPreviousPeriod error:', error);
     return {
       success: false,
-      error: { message: error.message || 'Failed to copy previous week roster' }
+      error: { message: error.message || 'Failed to preview the copy' }
     };
   }
 }
 
-export async function copyPreviousMonthRoster(
-  input: z.infer<typeof workflowRangeSchema>,
+/** Copy duties from a previous window onto the loaded range (draft duties). */
+export async function copyFromPreviousPeriod(
+  input: CopyFromPreviousPeriodRequest,
   user?: AuditUser
-) {
+): Promise<CopyFromPeriodResult> {
   try {
-    return await copyRosterPattern(input, user, 'previous_month');
+    return await copyFromPeriod(input, user, false);
   } catch (error: any) {
-    console.error('copyPreviousMonthRoster error:', error);
+    console.error('copyFromPreviousPeriod error:', error);
     return {
       success: false,
-      error: { message: error.message || 'Failed to copy previous month roster' }
+      error: { message: error.message || 'Failed to copy from the previous period' }
     };
   }
 }
 
-export async function fillOldRosterDraft(
-  input: z.infer<typeof workflowRangeSchema>,
-  user?: AuditUser
-) {
-  try {
-    return await copyRosterPattern(input, user, 'latest');
-  } catch (error: any) {
-    console.error('fillOldRosterDraft error:', error);
+const clearDraftsSchema = z.object({
+  department: z.string().optional(),
+  unit: z.string().optional(),
+  roster: z.string().optional(),
+  fromDate: z.string().min(1, 'From date is required'),
+  toDate: z.string().min(1, 'To date is required')
+});
+
+type ClearDraftsResult = {
+  success: boolean;
+  data?: ClearShiftRosterDraftsData;
+  message?: string;
+  error?: { message?: string };
+};
+
+/**
+ * Delete Shift Roster draft duties in the loaded range (and department / unit / roster
+ * when set). Published and amended duties, and Public Holiday, Night and Overnight
+ * duties, are never touched. dryRun only counts.
+ */
+async function clearDrafts(
+  input: ClearShiftRosterDraftsRequest,
+  dryRun: boolean
+): Promise<ClearDraftsResult> {
+  const parsed = clearDraftsSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: { message: 'Invalid clear request' } };
+  }
+  const range = normalizeRangeInput(parsed.data);
+
+  const rows = await prisma.rosterAllocation.findMany({
+    where: {
+      date: { gte: range.fromDate, lte: range.toDate },
+      ...(range.department ? { department: range.department } : {}),
+      ...(range.unit ? { unit: range.unit } : {}),
+      ...(range.roster ? { roster: range.roster } : {})
+    },
+    select: {
+      id: true,
+      staffId: true,
+      status: true,
+      holidayId: true,
+      nightHours: true,
+      startAt: true,
+      shiftRoster: { select: { status: true } }
+    }
+  });
+
+  const deletable = rows.filter(
+    (row) =>
+      row.shiftRoster?.status !== 'published' && isShiftRosterDutyEditable(row)
+  );
+  const skippedLockedCount = rows.length - deletable.length;
+
+  if (deletable.length === 0) {
+    if (dryRun) {
+      return {
+        success: true,
+        data: {
+          dryRun,
+          deletedCount: 0,
+          staffCount: 0,
+          skippedLockedCount
+        }
+      };
+    }
     return {
       success: false,
-      error: { message: error.message || 'Failed to fill from old roster' }
+      error: { message: 'There are no draft duties to clear in this range.' }
+    };
+  }
+
+  if (!dryRun) {
+    const ids = deletable.map((row) => row.id);
+    for (let i = 0; i < ids.length; i += 500) {
+      await prisma.rosterAllocation.deleteMany({
+        where: { id: { in: ids.slice(i, i + 500) } }
+      });
+    }
+  }
+
+  return {
+    success: true,
+    data: {
+      dryRun,
+      deletedCount: deletable.length,
+      staffCount: new Set(deletable.map((row) => row.staffId)).size,
+      skippedLockedCount
+    },
+    message: dryRun ? 'Clear preview' : 'Draft duties cleared'
+  };
+}
+
+export async function previewClearShiftRosterDrafts(
+  input: ClearShiftRosterDraftsRequest
+): Promise<ClearDraftsResult> {
+  try {
+    return await clearDrafts(input, true);
+  } catch (error: any) {
+    console.error('previewClearShiftRosterDrafts error:', error);
+    return {
+      success: false,
+      error: { message: error.message || 'Failed to count the draft duties' }
+    };
+  }
+}
+
+export async function clearShiftRosterDrafts(
+  input: ClearShiftRosterDraftsRequest
+): Promise<ClearDraftsResult> {
+  try {
+    return await clearDrafts(input, false);
+  } catch (error: any) {
+    console.error('clearShiftRosterDrafts error:', error);
+    return {
+      success: false,
+      error: { message: error.message || 'Failed to clear the draft duties' }
     };
   }
 }

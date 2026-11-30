@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   addDays,
@@ -11,16 +11,7 @@ import {
   startOfWeek
 } from 'date-fns';
 import { useToast } from '@archmage/ui';
-import {
-  copyPreviousMonthRosterAction,
-  copyPreviousWeekRosterAction,
-  getShiftRosterExportAction
-} from '@/app/actions/roster-actions/shift-roster.actions';
-import { printPdfUtil } from '@/lib/utils/export-wrapper-utils';
-import {
-  buildShiftRosterExport,
-  type ShiftRosterExportMode
-} from '@/lib/utils/shift-roster-export';
+import { getShiftRosterExportAction } from '@/app/actions/roster-actions/shift-roster.actions';
 import type {
   DutyRosterFormOptions,
   LoadRosterParams,
@@ -46,6 +37,8 @@ import {
   ShiftRosterUiProvider,
   useShiftRosterUi
 } from './shift-roster-ui-context';
+
+const STAFF_META_STORAGE_KEY = 'shift-roster:staff-details';
 
 type ShiftRosterWorkspaceProps = {
   data: LoadRosterResult;
@@ -114,7 +107,18 @@ function ShiftRosterWorkspaceInner({
     closeHistorySheet,
     closeViewSheet
   } = useShiftRosterUi();
-  const [staffMetaVisible, setStaffMetaVisible] = useState(true);
+  // Staff details: the saved choice wins; otherwise on for a week and off for a month.
+  // The saved value is read after mount so the first render matches the server.
+  const [staffMetaStored, setStaffMetaStored] = useState<boolean | null>(null);
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(STAFF_META_STORAGE_KEY);
+      if (stored === 'on') setStaffMetaStored(true);
+      else if (stored === 'off') setStaffMetaStored(false);
+    } catch {
+      // Storage can be unavailable (private mode); keep the default.
+    }
+  }, []);
   const [exportScopeOpen, setExportScopeOpen] = useState(false);
   const [exportScopeChoice, setExportScopeChoice] =
     useState<ShiftRosterExportScope>('500');
@@ -125,6 +129,18 @@ function ShiftRosterWorkspaceInner({
   const filters = emptyFilters(data, initialFilters);
   const viewMode: 'weekly' | 'monthly' =
     data.dayIsos.length > 7 ? 'monthly' : 'weekly';
+  const staffMetaVisible = staffMetaStored ?? viewMode === 'weekly';
+  const changeStaffMeta = (visible: boolean) => {
+    setStaffMetaStored(visible);
+    try {
+      window.localStorage.setItem(
+        STAFF_META_STORAGE_KEY,
+        visible ? 'on' : 'off'
+      );
+    } catch {
+      // Not persisted; the choice still applies to this visit.
+    }
+  };
 
   const exportParams = useMemo<LoadRosterParams>(
     () => ({
@@ -227,67 +243,6 @@ function ShiftRosterWorkspaceInner({
     };
   };
 
-  const printRoster = async (mode: ShiftRosterExportMode) => {
-    const bundle = await loadExportBundle();
-    if (bundle.cancelled) return;
-    if (!bundle.success || !bundle.rows.length) {
-      toast({
-        variant: 'destructive',
-        title: 'No data to print',
-        description: bundle.message ?? 'Load a roster before printing.'
-      });
-      return;
-    }
-    const built = buildShiftRosterExport({
-      rows: bundle.rows,
-      dayIsos: bundle.dayIsos,
-      mode,
-      includeStaffMeta: staffMetaVisible
-    });
-    const title =
-      mode === 'blank'
-        ? `Blank Shift Roster — ${bundle.weekLabel}`
-        : `Shift Roster — ${bundle.weekLabel}`;
-    printPdfUtil({
-      title,
-      data: built.data,
-      columns: built.columns,
-      keys: built.keys
-    });
-  };
-
-  const runCopy = async (
-    action: typeof copyPreviousWeekRosterAction,
-    fallbackMessage: string,
-    payload: {
-      department?: string;
-      unit?: string;
-      roster?: string;
-      fromDate: string;
-      toDate: string;
-    }
-  ) => {
-    const result = await action(payload);
-    if (result.isError) {
-      const errorMessage =
-        'message' in result.errors
-          ? (result.errors.message as string | undefined)
-          : undefined;
-      toast({
-        variant: 'destructive',
-        title: 'Error',
-        description: errorMessage ?? fallbackMessage
-      });
-      return;
-    }
-    toast({
-      variant: 'success',
-      title: 'Success',
-      description: `Copied ${result.data?.copied ?? 0} allocation(s).`
-    });
-    router.refresh();
-  };
-
   return (
     <div className="space-y-6">
       <SectionRosterSummary
@@ -304,25 +259,6 @@ function ShiftRosterWorkspaceInner({
         rosterOptions={data.filterOptions.rosters}
         designationOptions={data.filterOptions.designations}
         staffGradeOptions={data.filterOptions.staffGrades}
-        onCopyPreviousWeek={(payload) =>
-          void runCopy(
-            copyPreviousWeekRosterAction,
-            'Could not copy previous week roster.',
-            payload
-          )
-        }
-        onCopyPreviousMonth={(payload) =>
-          void runCopy(
-            copyPreviousMonthRosterAction,
-            'Could not copy previous month roster.',
-            payload
-          )
-        }
-        onPrintBlank={() => printRoster('blank')}
-        onPrintFilled={() => printRoster('filled')}
-        staffMetaVisible={staffMetaVisible}
-        onHideStaffMeta={() => setStaffMetaVisible(false)}
-        onShowStaffMeta={() => setStaffMetaVisible(true)}
       />
 
       <SectionRosterGrid
@@ -331,6 +267,7 @@ function ShiftRosterWorkspaceInner({
         rows={data.rows}
         totalRecords={data.totalRecords}
         staffMetaVisible={staffMetaVisible}
+        onStaffMetaChange={changeStaffMeta}
         conflicts={data.summary.conflicts}
         shiftTypes={data.shiftTypes}
         periodAudit={data.periodAudit}

@@ -387,7 +387,7 @@ export default function SheetExtraDutyForm({
                       ? 'Saving...'
                       : isEdit
                         ? 'Save Changes'
-                        : 'Save Draft'}
+                        : 'Save Extra Duty'}
                   </Button>
                 </SheetFooter>
               </Form>

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { format, parseISO } from 'date-fns';
 import {
+  ChevronDown,
   FileSpreadsheet,
   FileText,
   Lock,
@@ -19,11 +20,17 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Label,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Switch,
   useToast
 } from '@archmage/ui';
 import {
@@ -60,7 +67,9 @@ import {
 } from './roster-column-header';
 import { PlannedChip, ShiftChip } from './shift-chip';
 import { ShiftLegend } from './shift-legend';
+import ButtonCopyPeriod from './button-copy-period';
 import ButtonFillNew from './button-fill-new';
+import MenuRosterMore from './menu-roster-more';
 import { useShiftRosterUi } from './shift-roster-ui-context';
 
 type SectionRosterGridProps = {
@@ -69,6 +78,7 @@ type SectionRosterGridProps = {
   rows: RosterStaffRow[];
   totalRecords: number;
   staffMetaVisible: boolean;
+  onStaffMetaChange: (visible: boolean) => void;
   conflicts: number;
   shiftTypes: ShiftTypeChip[];
   periodAudit: ShiftRosterPeriodAudit | null;
@@ -263,6 +273,7 @@ export default function SectionRosterGrid({
   rows,
   totalRecords,
   staffMetaVisible,
+  onStaffMetaChange,
   conflicts,
   shiftTypes,
   periodAudit,
@@ -289,9 +300,9 @@ export default function SectionRosterGrid({
   );
   const [pageSize, setPageSize] = useState(10);
   const [pageIndex, setPageIndex] = useState(0);
-  const [exporting, setExporting] = useState<'print' | 'excel' | 'pdf' | null>(
-    null
-  );
+  const [exporting, setExporting] = useState<
+    'print' | 'print-blank' | 'excel' | 'pdf' | null
+  >(null);
   const [sortKey, setSortKey] = useState<SortableKey | null>('staffCode');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
   const [columnFilters, setColumnFilters] = useState<ColumnFilters>(() =>
@@ -364,7 +375,9 @@ export default function SectionRosterGrid({
     processedRows.length
   );
 
-  const runGridExport = async (kind: 'print' | 'excel' | 'pdf') => {
+  const runGridExport = async (
+    kind: 'print' | 'print-blank' | 'excel' | 'pdf'
+  ) => {
     setExporting(kind);
     try {
       const result = await onExportRoster();
@@ -380,12 +393,14 @@ export default function SectionRosterGrid({
       const built = buildShiftRosterExport({
         rows: result.rows,
         dayIsos: result.dayIsos,
-        mode: 'filled',
+        mode: kind === 'print-blank' ? 'blank' : 'filled',
         includeStaffMeta: staffMetaVisible
       });
-      const title = result.weekLabel || weekLabel || 'Shift Roster';
+      const baseTitle = result.weekLabel || weekLabel || 'Shift Roster';
+      const title =
+        kind === 'print-blank' ? `Blank Shift Roster — ${baseTitle}` : baseTitle;
       const fileBase = formatExportFileName('shift-roster');
-      if (kind === 'print') {
+      if (kind === 'print' || kind === 'print-blank') {
         printPdfUtil({
           title,
           data: built.data,
@@ -542,19 +557,63 @@ export default function SectionRosterGrid({
             department={departmentValue}
             unit={unitValue}
           />
+          <ButtonCopyPeriod
+            fromDate={periodFromDate}
+            toDate={periodToDate}
+            roster={rosterValue}
+            department={departmentValue}
+            unit={unitValue}
+          />
+          <MenuRosterMore
+            fromDate={periodFromDate}
+            toDate={periodToDate}
+            roster={rosterValue}
+            department={departmentValue}
+            unit={unitValue}
+            periodPublished={periodPublished}
+          />
           </div>
-          <div className="flex gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-9 gap-1.5"
-            disabled={exporting !== null}
-            onClick={() => void runGridExport('print')}
-          >
-            <Printer className="h-3.5 w-3.5" />
-            {exporting === 'print' ? 'Printing…' : 'Print'}
-          </Button>
+          <div className="flex items-center gap-2">
+          <div className="flex h-9 items-center gap-2 rounded-md border border-border px-3">
+            <Switch
+              id="roster-staff-details"
+              checked={staffMetaVisible}
+              onCheckedChange={onStaffMetaChange}
+            />
+            <Label
+              htmlFor="roster-staff-details"
+              className="cursor-pointer text-sm"
+            >
+              Staff details
+            </Label>
+          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-9 gap-1.5"
+                disabled={exporting !== null}
+              >
+                <Printer className="h-3.5 w-3.5" />
+                {exporting === 'print' || exporting === 'print-blank'
+                  ? 'Printing…'
+                  : 'Print'}
+                <ChevronDown className="h-3.5 w-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => void runGridExport('print')}>
+                Print filled roster
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => void runGridExport('print-blank')}
+              >
+                Print blank roster
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button
             type="button"
             size="sm"

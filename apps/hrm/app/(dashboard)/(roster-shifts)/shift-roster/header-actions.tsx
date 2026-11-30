@@ -4,10 +4,9 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { format, parseISO, isValid } from 'date-fns';
-import { Save, Send } from 'lucide-react';
+import { Send } from 'lucide-react';
 import {
   checkPublishRosterPendingHolidaysAction,
-  fillOldRosterDraftAction,
   publishRosterAction
 } from '@/app/actions/roster-actions/shift-roster.actions';
 import {
@@ -19,6 +18,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  Badge,
   Button,
   useToast
 } from '@archmage/ui';
@@ -28,9 +28,13 @@ import DialogSoftWarnAck from '../dialog-soft-warn-ack';
 
 type ShiftRosterHeaderActionsProps = {
   initialFilters: LoadRosterParams;
+  /** The loaded period has been published. */
+  periodPublished?: boolean;
+  /** At least one staff row is loaded, so a status is meaningful. */
+  hasRoster?: boolean;
 };
 
-type SoftAckAction = 'fillOld' | 'publish';
+type SoftAckAction = 'publish';
 
 type WorkflowFilters = {
   department?: string;
@@ -50,8 +54,42 @@ function formatRangeLabel(fromDate: string, toDate: string): string {
   return `${formatOne(fromDate)} – ${formatOne(toDate)}`;
 }
 
+/**
+ * Period status. Every allocation saves as a draft the moment it is made, so there is no
+ * separate "save" step; this chip says where the loaded period stands instead.
+ */
+function PeriodStatus({
+  published,
+  hasRoster
+}: {
+  published: boolean;
+  hasRoster: boolean;
+}) {
+  if (!hasRoster) return null;
+  return (
+    <div className="flex items-center gap-2">
+      <Badge
+        className={
+          published
+            ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-100'
+            : 'bg-amber-100 text-amber-800 hover:bg-amber-100'
+        }
+      >
+        {published ? 'Published' : 'Draft'}
+      </Badge>
+      <span className="hidden text-xs text-muted-foreground sm:inline">
+        {published
+          ? 'Changes go through Roster Amendments'
+          : 'All changes are saved as you make them'}
+      </span>
+    </div>
+  );
+}
+
 export function ShiftRosterHeaderActions({
-  initialFilters
+  initialFilters,
+  periodPublished = false,
+  hasRoster = false
 }: ShiftRosterHeaderActionsProps) {
   const { toast } = useToast();
   const { has } = usePermissions();
@@ -131,10 +169,7 @@ export function ShiftRosterHeaderActions({
       ...filters,
       ...(acknowledgedWarnings ? { acknowledgedWarnings: true } : {})
     };
-    const result =
-      action === 'fillOld'
-        ? await fillOldRosterDraftAction(payload)
-        : await publishRosterAction(payload);
+    const result = await publishRosterAction(payload);
 
     if (result.isError) {
       const errorMap = result.errors as Record<
@@ -198,46 +233,21 @@ export function ShiftRosterHeaderActions({
     toast({
       variant: 'success',
       title: 'Success',
-      description:
-        action === 'fillOld'
-          ? `Copied ${
-              result.data && 'copied' in result.data ? result.data.copied : 0
-            } allocation(s).`
-          : 'Roster published.'
+      description: 'Roster published.'
     });
     router.refresh();
   };
 
-  if (!canEdit) return null;
+  if (!canEdit) {
+    return (
+      <PeriodStatus published={periodPublished} hasRoster={hasRoster} />
+    );
+  }
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-9"
-          onClick={() => void runWorkflow('fillOld')}
-        >
-          Fill Old Roster
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-9 gap-1.5"
-          onClick={() =>
-            toast({
-              title: 'Save Draft',
-              description:
-                'Allocations are saved as draft when you allocate or edit.'
-            })
-          }
-        >
-          <Save className="h-4 w-4" />
-          Save Draft
-        </Button>
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <PeriodStatus published={periodPublished} hasRoster={hasRoster} />
         <Button
           type="button"
           size="sm"

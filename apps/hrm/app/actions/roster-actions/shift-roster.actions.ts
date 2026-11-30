@@ -12,14 +12,15 @@ import {
 } from '@/services/roster-services/allocate-range.service';
 import { generateAutoAssignDraftCells } from '@/services/roster-services/auto-assign-roster.service';
 import {
-  copyPreviousMonthRoster,
-  copyPreviousWeekRoster,
+  clearShiftRosterDrafts,
+  copyFromPreviousPeriod,
   deleteShiftRosterStaffAllocations,
   countPendingHolidayDutiesForPublish,
   fillNewRosterDraft,
-  fillOldRosterDraft,
   getShiftRosterStaffHistory,
   loadRoster,
+  previewClearShiftRosterDrafts,
+  previewCopyFromPreviousPeriod,
   publishRoster,
   removeRosterAllocationDraft,
   saveRosterAllocationDraft
@@ -29,6 +30,10 @@ import type {
   AllocateRangePreview,
   AllocateRangeRequest,
   AllocateRangeResult,
+  ClearShiftRosterDraftsData,
+  ClearShiftRosterDraftsRequest,
+  CopyFromPreviousPeriodData,
+  CopyFromPreviousPeriodRequest,
   DeleteShiftRosterStaffAllocationsPayload,
   GetRosterLeavePreviewInput,
   LoadRosterParams,
@@ -583,85 +588,165 @@ export async function publishRosterAction(data: RosterWorkflowPayload) {
   }
 }
 
-async function handleCopyAction(
-  action: 'previousWeek' | 'previousMonth' | 'fillOld',
-  data: RosterWorkflowPayload
-) {
-  await requirePermission('shift-roster', 'add');
-  const auditUser = await getAuditUser();
-  const result =
-    action === 'previousWeek'
-      ? await copyPreviousWeekRoster(data, auditUser)
-      : action === 'previousMonth'
-        ? await copyPreviousMonthRoster(data, auditUser)
-        : await fillOldRosterDraft(data, auditUser);
+type RosterActionError = Record<string, string | string[] | boolean | undefined>;
 
-  if (!result.success) {
-    return {
-      isError: true,
-      data: null,
-      errors: softAckErrors(result.error)
-    };
-  }
-  const copyData =
-    'data' in result && result.data
-      ? result.data
-      : { copied: 0, skipped: 0 };
-
-  if (auditUser?.id) {
-    logActivityNonBlocking({
-      userId: auditUser.id,
-      action:
-        action === 'previousWeek'
-          ? 'shift.roster.copiedPreviousWeek'
-          : action === 'previousMonth'
-            ? 'shift.roster.copiedPreviousMonth'
-            : 'shift.roster.filledOld',
-      entityType: 'ShiftRoster',
-      importance: 'high',
-      metadata: { copied: copyData.copied, skipped: copyData.skipped, ...data }
-    });
-  }
-
-  revalidatePath('/shift-roster');
-  return { isError: false, data: copyData, errors: {} };
-}
-
-export async function copyPreviousWeekRosterAction(data: RosterWorkflowPayload) {
+/** Toolbar "Copy from previous period" preview. Same rules as the save; nothing is written. */
+export async function previewCopyFromPreviousPeriodAction(
+  data: CopyFromPreviousPeriodRequest
+): Promise<{
+  isError: boolean;
+  data: CopyFromPreviousPeriodData | null;
+  errors: RosterActionError;
+}> {
   try {
-    return await handleCopyAction('previousWeek', data);
+    await requirePermission('shift-roster', 'add');
+    const auditUser = await getAuditUser();
+    const result = await previewCopyFromPreviousPeriod(data, auditUser);
+    if (!result.success || !result.data) {
+      return {
+        isError: true,
+        data: null,
+        errors: softAckErrors(result.error)
+      };
+    }
+    return { isError: false, data: result.data, errors: {} };
   } catch (error: any) {
-    console.error('copyPreviousWeekRosterAction error:', error);
+    console.error('previewCopyFromPreviousPeriodAction error:', error);
     return {
       isError: true,
       data: null,
-      errors: { message: error.message ?? 'Failed to copy previous week roster' }
+      errors: { message: error.message ?? 'Failed to preview the copy' }
     };
   }
 }
 
-export async function copyPreviousMonthRosterAction(data: RosterWorkflowPayload) {
+/** Toolbar "Copy from previous period": copies duties onto the loaded range as drafts. */
+export async function copyFromPreviousPeriodAction(
+  data: CopyFromPreviousPeriodRequest
+): Promise<{
+  isError: boolean;
+  data: CopyFromPreviousPeriodData | null;
+  errors: RosterActionError;
+}> {
   try {
-    return await handleCopyAction('previousMonth', data);
+    await requirePermission('shift-roster', 'add');
+    const auditUser = await getAuditUser();
+    const result = await copyFromPreviousPeriod(data, auditUser);
+    if (!result.success || !result.data) {
+      return {
+        isError: true,
+        data: null,
+        errors: softAckErrors(result.error)
+      };
+    }
+
+    if (auditUser?.id) {
+      logActivityNonBlocking({
+        userId: auditUser.id,
+        action: 'shift.roster.copiedFromPeriod',
+        entityType: 'ShiftRoster',
+        importance: 'high',
+        metadata: {
+          ...data,
+          sourceFrom: result.data.sourceFrom,
+          sourceTo: result.data.sourceTo,
+          copied: result.data.copied,
+          skipped: result.data.skipped
+        }
+      });
+    }
+
+    revalidatePath('/shift-roster');
+    revalidatePath('/duty-roster');
+    return { isError: false, data: result.data, errors: {} };
   } catch (error: any) {
-    console.error('copyPreviousMonthRosterAction error:', error);
+    console.error('copyFromPreviousPeriodAction error:', error);
     return {
       isError: true,
       data: null,
-      errors: { message: error.message ?? 'Failed to copy previous month roster' }
+      errors: {
+        message: error.message ?? 'Failed to copy from the previous period'
+      }
     };
   }
 }
 
-export async function fillOldRosterDraftAction(data: RosterWorkflowPayload) {
+/** Counts the draft duties "Clear drafts for this range" would remove. Nothing is deleted. */
+export async function previewClearShiftRosterDraftsAction(
+  data: ClearShiftRosterDraftsRequest
+): Promise<{
+  isError: boolean;
+  data: ClearShiftRosterDraftsData | null;
+  errors: RosterActionError;
+}> {
   try {
-    return await handleCopyAction('fillOld', data);
+    await requirePermission('shift-roster', 'delete');
+    const result = await previewClearShiftRosterDrafts(data);
+    if (!result.success || !result.data) {
+      return {
+        isError: true,
+        data: null,
+        errors: softAckErrors(result.error)
+      };
+    }
+    return { isError: false, data: result.data, errors: {} };
   } catch (error: any) {
-    console.error('fillOldRosterDraftAction error:', error);
+    console.error('previewClearShiftRosterDraftsAction error:', error);
     return {
       isError: true,
       data: null,
-      errors: { message: error.message ?? 'Failed to fill old roster draft' }
+      errors: { message: error.message ?? 'Failed to count the draft duties' }
+    };
+  }
+}
+
+/**
+ * Toolbar "Clear drafts for this range". Removes Shift Roster draft duties only;
+ * published, amended and other-module duties are never touched (enforced in the service).
+ */
+export async function clearShiftRosterDraftsAction(
+  data: ClearShiftRosterDraftsRequest
+): Promise<{
+  isError: boolean;
+  data: ClearShiftRosterDraftsData | null;
+  errors: RosterActionError;
+}> {
+  try {
+    await requirePermission('shift-roster', 'delete');
+    const auditUser = await getAuditUser();
+    const result = await clearShiftRosterDrafts(data);
+    if (!result.success || !result.data) {
+      return {
+        isError: true,
+        data: null,
+        errors: softAckErrors(result.error)
+      };
+    }
+
+    if (auditUser?.id) {
+      logActivityNonBlocking({
+        userId: auditUser.id,
+        action: 'shift.roster.draftsCleared',
+        entityType: 'ShiftRoster',
+        importance: 'high',
+        metadata: {
+          ...data,
+          deletedCount: result.data.deletedCount,
+          staffCount: result.data.staffCount,
+          skippedLockedCount: result.data.skippedLockedCount
+        }
+      });
+    }
+
+    revalidatePath('/shift-roster');
+    revalidatePath('/duty-roster');
+    return { isError: false, data: result.data, errors: {} };
+  } catch (error: any) {
+    console.error('clearShiftRosterDraftsAction error:', error);
+    return {
+      isError: true,
+      data: null,
+      errors: { message: error.message ?? 'Failed to clear the draft duties' }
     };
   }
 }

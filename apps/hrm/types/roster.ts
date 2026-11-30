@@ -676,6 +676,58 @@ export type DeleteShiftRosterStaffAllocationsPayload = {
   toDate: string;
 };
 
+/** Shift Roster toolbar "Copy from previous period" request (preview and save). */
+export type CopyFromPreviousPeriodRequest = {
+  department?: string;
+  unit?: string;
+  roster?: string;
+  fromDate: string;
+  toDate: string;
+  source: 'previous_week' | 'previous_month' | 'same_length' | 'custom';
+  /** Custom source window (yyyy-MM-dd). */
+  customFrom?: string;
+  customTo?: string;
+  /** Also copy Shift Roster draft duties from the source window (published only by default). */
+  includeDrafts?: boolean;
+};
+
+export type CopyFromPreviousPeriodData = {
+  /** True for a preview; nothing was written. */
+  dryRun: boolean;
+  sourceFrom: string;
+  sourceTo: string;
+  /** Duties found in the source window by status. */
+  sourcePublished: number;
+  sourceDraft: number;
+  /** Draft duties in the window left out because "include drafts" is off. */
+  draftAvailable: number;
+  /** Copied (save) or would be copied (preview). */
+  copied: number;
+  skipped: number;
+  skippedOccupied: number;
+  skippedWeeklyOff: number;
+  skippedOutOfRange: number;
+  skippedRuleFailed: number;
+};
+
+/** Shift Roster toolbar "Clear drafts for this range" request (preview and save). */
+export type ClearShiftRosterDraftsRequest = {
+  department?: string;
+  unit?: string;
+  roster?: string;
+  fromDate: string;
+  toDate: string;
+};
+
+export type ClearShiftRosterDraftsData = {
+  dryRun: boolean;
+  /** Deleted (save) or that would be deleted (preview). */
+  deletedCount: number;
+  staffCount: number;
+  /** Published, amended or other-module duties left untouched. */
+  skippedLockedCount: number;
+};
+
 export type LoadRosterResult = {
   rows: RosterStaffRow[];
   totalRecords: number;
