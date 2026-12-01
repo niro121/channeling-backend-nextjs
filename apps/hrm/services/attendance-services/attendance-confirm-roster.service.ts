@@ -20,7 +20,8 @@ export function mapDayStatusToDutyAttendance(
   flags: string[] = []
 ): DutyAttendanceMapped | null {
   const s = status.trim().toLowerCase();
-  if (s === 'late') return 'late';
+  // Duty Roster has no "major late" value; both late tiers map to late.
+  if (s === 'late' || s === 'late_major') return 'late';
   if (s === 'absent') return 'absent';
   if (s === 'present' || s === 'early_out' || s === 'half_day') return 'present';
   if (s === 'missing_punch' || s === 'incomplete') return null;

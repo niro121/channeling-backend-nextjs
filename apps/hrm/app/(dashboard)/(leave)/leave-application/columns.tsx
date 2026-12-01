@@ -106,25 +106,9 @@ export function createLeaveApplicationColumns(
     {
       accessorKey: 'days',
       header: 'Days',
-      cell: ({ row }) => {
-        const days = row.original.days;
-        const session =
-          row.original.halfDaySession === 'AM'
-            ? 'Morning'
-            : row.original.halfDaySession === 'PM'
-              ? 'Afternoon'
-              : null;
-        return (
-          <span className="tabular-nums">
-            {days}
-            {session ? (
-              <span className="ml-1 text-xs text-muted-foreground">
-                ({session})
-              </span>
-            ) : null}
-          </span>
-        );
-      }
+      cell: ({ row }) => (
+        <span className="tabular-nums">{row.original.days}</span>
+      )
     },
     {
       id: 'approved',

@@ -2,11 +2,11 @@ import { eachDayOfInterval, format, startOfDay } from 'date-fns';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import type { AuditUser } from '@/lib/audit-user';
+import { assignmentEffectiveToLowerBound, colomboCivilDayUtc } from '@/lib/helpers/attendance-timezone.helper';
 import {
-  assertLeaveSoftWarn,
-  hasApprovedLeaveOverlappingDuty
-} from '@/lib/helpers/roster/leave-roster-soft-warn.helper';
-import { assertWeeklyOffSoftWarn } from '@/lib/helpers/roster/weekly-off-soft-warn.helper';
+  decideFillDay,
+  isWeeklyOffOnCivilDay
+} from '@/lib/helpers/roster/roster-day-rules';
 import { saveRosterAllocationDraft } from '@/services/roster-services/shift-roster.service';
 
 /**
@@ -24,9 +24,31 @@ const generateSchema = z.object({
   roster: z.string().optional(),
   /** Shift Assignment register: limit to selected standing rows. */
   assignmentIds: z.array(z.string()).optional(),
+  /** Fill one staff member's row (grid "Fill this row"). */
+  staffId: z.string().optional(),
+  /**
+   * Also use assignments whose Auto Assign flag is off. Set for an explicit
+   * row fill, or when Fill from Assignments ticks "Include assignments with
+   * Auto Assign off". Auto Assign All keeps honouring the flag.
+   */
+  includeManual: z.boolean().optional(),
+  /**
+   * Row fill only: one duty place applied to every day written. When all are empty the
+   * duties keep the staff member's own department (the default).
+   */
+  dutyLocationDepartmentId: z.string().optional().nullable(),
+  dutyZoneId: z.string().optional().nullable(),
+  dutyRoomId: z.string().optional().nullable(),
+  supervisorId: z.string().optional().nullable(),
+  /**
+   * Header "Allocate Shift": write only these days (yyyy-MM-dd) inside from/to.
+   * Every other rule (holiday, occupied, weekly off) still applies to them.
+   */
+  onlyDates: z.array(z.string()).optional(),
+  /** The loaded roster period the duties are saved under. Defaults to from/to. */
+  periodFromDate: z.string().optional(),
+  periodToDate: z.string().optional(),
   acknowledgedWarnings: z.boolean().optional(),
-  /** When true, set isLeave on cells that overlap approved leave. */
-  markLeaveOnApprovedLeave: z.boolean().optional(),
   strategy: z.enum(['fixed']).optional().default('fixed')
 });
 
@@ -39,6 +61,12 @@ export type GenerateAutoAssignDraftResult = {
     skippedOccupied: number;
     skippedIneligible: number;
     skippedHardFail: number;
+    skippedHoliday: number;
+    skippedWeeklyOff: number;
+    /** Active Fixed assignments left out because their Auto Assign flag is off. */
+    skippedNotAutoAssign: number;
+    /** Created cells that were flagged as leave (approved leave covers the day). */
+    flaggedOnLeave: number;
     candidates: number;
   };
   message?: string;
@@ -86,7 +114,7 @@ function rosterCodeFromAssignment(input: {
 /**
  * E1 Fixed-like: write draft cells from active Fixed + autoAssign standing rules.
  * Empty days only. Soft leave / weekly-off warn + Continue (same as Allocate).
- * Shared by Shift Roster Fill New and Shift Assignment Auto Assign All.
+ * Shared by Shift Roster Fill from Assignments and Shift Assignment Auto Assign All.
  */
 export async function generateAutoAssignDraftCells(
   raw: GenerateAutoAssignDraftInput,
@@ -125,16 +153,36 @@ export async function generateAutoAssignDraftCells(
       civilUtc
     );
 
+    // Gazetted holidays are owned by Public Holiday Shifts — skip on Fill / Auto Assign.
+    const holidayRows = await prisma.holidayCalendar.findMany({
+      where: { date: { gte: fromDate, lte: toDate } },
+      select: { date: true }
+    });
+    const holidayKeys = new Set(
+      holidayRows.map((row) => {
+        const d = civilUtc(row.date);
+        return format(d, 'yyyy-MM-dd');
+      })
+    );
+
     const assignmentWhere: Record<string, unknown> = {
       status: 'active',
-      autoAssign: true,
       rotationPattern: 'fixed',
       effectiveFrom: { lte: toDate },
-      OR: [{ effectiveTo: null }, { effectiveTo: { gte: fromDate } }]
+      OR: [
+        { effectiveTo: null },
+        { effectiveTo: { gte: assignmentEffectiveToLowerBound(fromDate) } }
+      ]
     };
+    if (!input.includeManual) {
+      assignmentWhere.autoAssign = true;
+    }
 
     if (input.assignmentIds?.length) {
       assignmentWhere.id = { in: input.assignmentIds };
+    }
+    if (input.staffId?.trim()) {
+      assignmentWhere.staffId = input.staffId.trim();
     }
     if (input.department?.trim()) {
       assignmentWhere.department = input.department.trim();
@@ -152,6 +200,7 @@ export async function generateAutoAssignDraftCells(
         department: true,
         unit: true,
         designation: true,
+        weeklyOffDay: true,
         effectiveFrom: true,
         effectiveTo: true,
         staffCode: true,
@@ -162,7 +211,8 @@ export async function generateAutoAssignDraftCells(
             id: true,
             status: true,
             startTime: true,
-            endTime: true
+            endTime: true,
+            holidayMode: true
           }
         },
         staff: {
@@ -175,6 +225,18 @@ export async function generateAutoAssignDraftCells(
       },
       orderBy: [{ staffCode: 'asc' }, { effectiveFrom: 'asc' }]
     });
+
+    // Bulk fills honour Auto Assign. Report what that flag left out so the manager
+    // is told instead of seeing "0 created" with no reason.
+    const skippedNotAutoAssign = input.includeManual
+      ? 0
+      : await prisma.staffShiftAssignment.count({
+          where: {
+            ...assignmentWhere,
+            autoAssign: false,
+            staff: { status: 1 }
+          } as never
+        });
 
     const filterRoster = input.roster?.trim() ?? '';
     const eligible = assignments.filter((row) => {
@@ -220,12 +282,19 @@ export async function generateAutoAssignDraftCells(
       )
     );
 
+    const onlyDateKeys = input.onlyDates?.length
+      ? new Set(input.onlyDates)
+      : null;
     const candidates: Candidate[] = [];
     let skippedOccupied = 0;
+    let skippedHoliday = 0;
+    let skippedWeeklyOff = 0;
 
     for (const row of eligible) {
-      const assignFrom = civilUtc(row.effectiveFrom);
-      const assignTo = row.effectiveTo ? civilUtc(row.effectiveTo) : null;
+      const assignFrom = colomboCivilDayUtc(row.effectiveFrom);
+      const assignTo = row.effectiveTo
+        ? colomboCivilDayUtc(row.effectiveTo)
+        : null;
       const rosterCode = rosterCodeFromAssignment({
         manageRosterCode: row.manageRoster?.code,
         filterRoster
@@ -240,9 +309,28 @@ export async function generateAutoAssignDraftCells(
         if (day < assignFrom) continue;
         if (assignTo && day > assignTo) continue;
 
-        const dayKey = `${row.staffId}|${format(day, 'yyyy-MM-dd')}`;
-        if (occupied.has(dayKey)) {
+        const dayIso = format(day, 'yyyy-MM-dd');
+        if (onlyDateKeys && !onlyDateKeys.has(dayIso)) continue;
+        // Observes shifts skip gazetted holidays (Public Holiday Shifts owns them).
+        // Works-through shifts keep rostering on holidays like any other day.
+        const holidayBlocked =
+          holidayKeys.has(dayIso) &&
+          row.shiftType.holidayMode !== 'works_through';
+        const decision = decideFillDay({
+          holidayBlocked,
+          occupied: occupied.has(`${row.staffId}|${dayIso}`),
+          weeklyOff: isWeeklyOffOnCivilDay(row.weeklyOffDay, day)
+        });
+        if (decision === 'skip_holiday') {
+          skippedHoliday++;
+          continue;
+        }
+        if (decision === 'skip_occupied') {
           skippedOccupied++;
+          continue;
+        }
+        if (decision === 'skip_weekly_off') {
+          skippedWeeklyOff++;
           continue;
         }
 
@@ -270,64 +358,33 @@ export async function generateAutoAssignDraftCells(
           skippedOccupied,
           skippedIneligible,
           skippedHardFail: 0,
+          skippedHoliday,
+          skippedWeeklyOff,
+          skippedNotAutoAssign,
+          flaggedOnLeave: 0,
           candidates: 0
         },
-        message:
-          'No empty days to fill for active Fixed Auto Assign assignments in this range.'
+        message: input.includeManual
+          ? 'No empty days to fill from standing assignments in this range.'
+          : skippedNotAutoAssign > 0
+            ? `No empty days to fill. ${skippedNotAutoAssign} standing assignment(s) were left out because Auto Assign is off; use "Fill this row" on the grid for those.`
+            : 'No empty days to fill for active Fixed Auto Assign assignments in this range.'
       };
     }
 
-    const softWarnings: string[] = [];
-    if (!input.acknowledgedWarnings) {
-      for (const candidate of candidates) {
-        const leaveWarn = await assertLeaveSoftWarn({
-          staffId: candidate.staffId,
-          date: candidate.date,
-          acknowledgedWarnings: false,
-          startTime: candidate.startTime,
-          endTime: candidate.endTime,
-          staffLabel: candidate.staffLabel
-        });
-        const weeklyOffWarn = await assertWeeklyOffSoftWarn({
-          staffId: candidate.staffId,
-          date: candidate.date,
-          acknowledgedWarnings: false,
-          staffLabel: candidate.staffLabel
-        });
-        if (!leaveWarn.ok) softWarnings.push(...leaveWarn.softWarnings);
-        if (!weeklyOffWarn.ok) softWarnings.push(...weeklyOffWarn.softWarnings);
-      }
-
-      if (softWarnings.length) {
-        const unique = [...new Set(softWarnings)];
-        return {
-          success: false,
-          error: {
-            message: unique[0],
-            softWarnings: unique.slice(0, 12),
-            requiresAck: true
-          }
-        };
-      }
-    }
-
+    // No leave or weekly-off prompt here. Weekly-off days were skipped above. Approved
+    // leave writes the chip flagged as leave (systemFill). Pending leave is information only.
     let created = 0;
     let skippedHardFail = 0;
-    const periodFromDate = fromDate;
-    const periodToDate = toDate;
-    const markLeave = Boolean(input.markLeaveOnApprovedLeave);
+    let flaggedOnLeave = 0;
+    const periodFromDate = input.periodFromDate
+      ? civilUtc(startOfDay(new Date(input.periodFromDate)))
+      : fromDate;
+    const periodToDate = input.periodToDate
+      ? civilUtc(startOfDay(new Date(input.periodToDate)))
+      : toDate;
 
     for (const candidate of candidates) {
-      let isLeave = false;
-      if (markLeave) {
-        isLeave = await hasApprovedLeaveOverlappingDuty({
-          staffId: candidate.staffId,
-          date: candidate.date,
-          startTime: candidate.startTime,
-          endTime: candidate.endTime
-        });
-      }
-
       const result = await saveRosterAllocationDraft(
         {
           staffId: candidate.staffId,
@@ -339,16 +396,27 @@ export async function generateAutoAssignDraftCells(
           unit: candidate.unit || null,
           designation: candidate.designation || null,
           roster: candidate.rosterCode || null,
-          isLeave,
           allocationSource: 'standing',
           staffShiftAssignmentId: candidate.assignmentId,
+          ...(input.staffId && input.dutyLocationDepartmentId
+            ? {
+                dutyLocationDepartmentId: input.dutyLocationDepartmentId,
+                dutyZoneId: input.dutyZoneId || null,
+                dutyRoomId: input.dutyRoomId || null
+              }
+            : {}),
+          ...(input.staffId && input.supervisorId
+            ? { supervisorId: input.supervisorId }
+            : {}),
           acknowledgedWarnings: true
         },
-        user
+        user,
+        { systemFill: true }
       );
 
       if (result.success) {
         created++;
+        if (result.data?.isLeave) flaggedOnLeave++;
         occupied.add(
           `${candidate.staffId}|${format(candidate.date, 'yyyy-MM-dd')}`
         );
@@ -364,11 +432,15 @@ export async function generateAutoAssignDraftCells(
         skippedOccupied,
         skippedIneligible,
         skippedHardFail,
+        skippedHoliday,
+        skippedWeeklyOff,
+        skippedNotAutoAssign,
+        flaggedOnLeave,
         candidates: candidates.length
       },
       message:
         created > 0
-          ? `Created ${created} draft allocation(s).`
+          ? `Created ${created} draft allocation(s)${skippedWeeklyOff ? `, skipped ${skippedWeeklyOff} weekly-off day(s)` : ''}.`
           : 'No draft allocations were created.'
     };
   } catch (error: any) {

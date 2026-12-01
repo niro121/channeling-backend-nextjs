@@ -104,6 +104,7 @@ type StaffEmploymentInfo {
   employeeStatus   String?
   staffCategory    String?
   staffGrade       String?
+  /// Soft ref: Designation.id (service in-use guards; no Prisma relation on embedded type).
   staffDesignation String?
   /// Current basic salary snapshot (LKR). History lives in StaffEmploymentChange (field = basic).
   basic            Float?
@@ -204,7 +205,6 @@ model LeaveType {
   description          String?
   isPaid               Boolean @default(true)
   requiresApproval     Boolean @default(true)
-  allowHalfDay         Boolean @default(true)
   /// Compensatory bank for roster grantLieuLeave / Process Lieu Shift. At most one LeaveType with this true (any status); grants require status=1 (published).
   isLieuLeave          Boolean @default(false)
   maxDaysPerYear       Float?
@@ -306,9 +306,7 @@ model LeaveApplication {
   leaveTypeId   String    @db.ObjectId
   fromDate      DateTime
   toDate        DateTime
-  days          Float     @default(0) // Whole or half days (e.g. 0.5, 1)
-  /// Half-day session when days = 0.5: "AM" | "PM". Null for full-day leave.
-  halfDaySession String?
+  days          Float     @default(0) // Whole days only; half-day leave is deferred (see TIMEFRAME_ORG_QUESTIONNAIRE.md §F)
   requestedDate DateTime?
   /// Auth User.id of the approver (no cross-DB Prisma relation).
   approverId    String?   @db.ObjectId
@@ -497,19 +495,20 @@ model ShiftType {
   id                         String  @id @default(auto()) @map("_id") @db.ObjectId
   code                       String  @unique // SHF-n
   name                       String
-  category                   String  @default("")
   /// Optional grid chip (e.g. D / E / N). Not the primary key.
   chipLabel                  String?
   startTime                  String // HH:mm
   endTime                    String // HH:mm
   breakMinutes               Int     @default(0)
   durationHours              Float   @default(0)
-  graceMinutes               Int     @default(0)
-  lateThresholdMinutes       Int     @default(0)
-  earlyExitThresholdMinutes  Int     @default(0)
+  graceMinutes               Int     @default(0) // on time up to start + grace
+  lateThresholdMinutes       Int     @default(0) // Late (Major) after start + this; 0 = no major tier; must be >= grace when set
+  earlyExitThresholdMinutes  Int     @default(0) // early exit if out before end - this; 0 = any departure before end
   isNightShift               Boolean @default(false)
   isOvernight                Boolean @default(false)
   holidayEligible            Boolean @default(false)
+  /// Holiday handling: observes (default) | works_through. works_through forces holidayEligible off.
+  holidayMode                String  @default("observes")
   status                     String  @default("active") // active | inactive
 
   assignments          StaffShiftAssignment[]
@@ -659,14 +658,16 @@ model RosterAllocation {
   staff       Staff             @relation(fields: [staffId], references: [id], onDelete: Restrict)
   /// Shift Types delete guard: paired with assertShiftTypeDeletable (service UX).
   shiftType   ShiftType         @relation(fields: [shiftTypeId], references: [id], onDelete: Restrict)
-  holiday     HolidayCalendar?  @relation(fields: [holidayId], references: [id])
+  /// Holiday Calendar delete guard: paired with deleteHolidayCalendar (service UX).
+  holiday     HolidayCalendar?  @relation(fields: [holidayId], references: [id], onDelete: Restrict)
   /// Place delete guard: paired with assertDepartmentDeletable (service UX).
   dutyLocationDepartment Department? @relation(fields: [dutyLocationDepartmentId], references: [id], onDelete: Restrict)
   /// Place delete guard: paired with assertZoneDeletable (service UX).
   dutyZone    Zone?             @relation(fields: [dutyZoneId], references: [id], onDelete: Restrict)
   /// Place delete guard: paired with assertRoomDeletable (service UX).
   dutyRoom    Room?             @relation(fields: [dutyRoomId], references: [id], onDelete: Restrict)
-  staffShiftAssignment StaffShiftAssignment? @relation(fields: [staffShiftAssignmentId], references: [id])
+  /// Standing-assignment delete guard: paired with assertShiftAssignmentDeletable (service UX).
+  staffShiftAssignment StaffShiftAssignment? @relation(fields: [staffShiftAssignmentId], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -771,8 +772,9 @@ model Designation {
   id          String  @id @default(auto()) @map("_id") @db.ObjectId
   code        String  @unique // DES-n
   name        String  @unique
-  categoryId  String // clinical | non-clinical
-  description String  @default("")
+  /// Optional clinical type: clinical | non-clinical | "" (not StaffCategory).
+  clinicalType String @default("")
+  description  String @default("")
 
   vacancyRequests VacancyRequest[]
   jobPosts        JobPost[]
@@ -782,7 +784,7 @@ model Designation {
   createdBy String?  @db.ObjectId
   updatedBy String?  @db.ObjectId
 
-  @@index([categoryId])
+  @@index([clinicalType])
 }
 
 model StaffGrade {
@@ -799,11 +801,46 @@ model StaffGrade {
   @@index([gradeLevelId])
 }
 
+/// Employment staff category master (Medical, Nursing, …).
+/// Soft-referenced from Staff.employmentDetails.employment.staffCategory.
+model StaffCategory {
+  id          String @id @default(auto()) @map("_id") @db.ObjectId
+  code        String @unique // SC-n
+  name        String @unique
+  description String @default("")
+  status      Int    @default(1) // 0 = Inactive, 1 = Active
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+
+  @@index([status])
+}
+
+model StaffSpecialityCategory {
+  id          String @id @default(auto()) @map("_id") @db.ObjectId
+  code        String @unique // SSC-n
+  name        String @unique
+  description String @default("")
+  status      Int    @default(1) // 0 = Inactive, 1 = Active
+
+  specialities StaffSpeciality[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+
+  @@index([status])
+}
+
 model StaffSpeciality {
   id          String @id @default(auto()) @map("_id") @db.ObjectId
   code        String @unique // SSP-n
   name        String @unique
-  categoryId  String // clinical | nursing | admin
+  categoryId  String @db.ObjectId
+  category    StaffSpecialityCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   description String @default("")
   status      Int    @default(1) // 0 = Inactive, 1 = Active
   sortOrder   Int    @default(0)
@@ -1425,7 +1462,7 @@ model AttendanceDay {
   verifiedLastOutAt   DateTime?
   verifiedBy          String?   @db.ObjectId
   verifiedAt          DateTime?
-  status              String    @default("absent") // present | late | absent | missing_punch | on_leave | not_rostered
+  status              String    @default("absent") // present | late | late_major | absent | missing_punch | on_leave | not_rostered
   flags               String[]  @default([])
   shiftTypeId         String?   @db.ObjectId
   rosterAllocationId  String?   @db.ObjectId
@@ -1571,7 +1608,7 @@ model VacancyRequest {
 
   /// Place delete guard: paired with assertDepartmentDeletable (service UX).
   department  Department  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
-  designation Designation @relation(fields: [designationId], references: [id])
+  designation Designation @relation(fields: [designationId], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1643,7 +1680,7 @@ model JobPost {
   /// Denormalized count; Wave 4+ keeps in sync with Application.
   applicationsCount Int @default(0)
 
-  designation  Designation   @relation(fields: [designationId], references: [id])
+  designation  Designation   @relation(fields: [designationId], references: [id], onDelete: Restrict)
   /// Place delete guard: paired with assertDepartmentDeletable (service UX).
   department   Department?   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   applications Application[]

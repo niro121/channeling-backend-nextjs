@@ -66,6 +66,7 @@ export type ChangeStaffFormOptions = {
   departments: ChangeStaffSelectOption[];
   designations: ChangeStaffSelectOption[];
   grades: ChangeStaffSelectOption[];
+  categories: ChangeStaffSelectOption[];
 };
 
 /** Payload for applying one Change Staff submit (only changed fields required). */

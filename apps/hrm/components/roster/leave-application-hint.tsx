@@ -9,8 +9,7 @@ type UseRosterLeavePreviewArgs = {
   open: boolean;
   staffId: string;
   date: Date | null;
-  startTime?: string | null;
-  endTime?: string | null;
+  startTime?: string;
   staffLabel?: string;
 };
 
@@ -26,7 +25,6 @@ export function useRosterLeavePreview({
   staffId,
   date,
   startTime,
-  endTime,
   staffLabel
 }: UseRosterLeavePreviewArgs): RosterLeavePreview {
   const [preview, setPreview] = useState<RosterLeavePreview>(EMPTY_PREVIEW);
@@ -44,7 +42,6 @@ export function useRosterLeavePreview({
           staffId,
           date,
           startTime,
-          endTime,
           staffLabel
         });
         if (cancelled) return;
@@ -60,7 +57,7 @@ export function useRosterLeavePreview({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [date, endTime, open, staffId, staffLabel, startTime]);
+  }, [date, open, staffId, staffLabel, startTime]);
 
   return preview;
 }
@@ -70,15 +67,18 @@ type LeaveApplicationHintProps = {
   className?: string;
   /** Allocate sheet — explain cell Leave flag vs Leave Application. */
   showLeaveFlagNote?: boolean;
-  /** Optional action (e.g. Set Leave to Yes on Allocate). */
+  /** Optional action button. */
   action?: React.ReactNode;
+  /** Replaces the default footer note (used by Shift Roster, where leave is derived). */
+  note?: string;
 };
 
 export function LeaveApplicationHint({
   preview,
   className,
   showLeaveFlagNote = false,
-  action
+  action,
+  note
 }: LeaveApplicationHintProps) {
   if (!preview?.hasLeave) return null;
 
@@ -95,7 +95,9 @@ export function LeaveApplicationHint({
           ? preview.details.join('; ')
           : preview.message}
       </p>
-      {showLeaveFlagNote ? (
+      {note ? (
+        <p className="mt-1 text-xs opacity-80">{note}</p>
+      ) : showLeaveFlagNote ? (
         <p className="mt-1 text-xs opacity-80">
           Cell Leave flag is separate — set Yes only if this duty should be
           marked leave-covered. Saving may still ask you to Continue.

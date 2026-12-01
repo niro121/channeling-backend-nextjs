@@ -4,7 +4,6 @@ import { CommonManagerHeader } from '@/components/common/common-manager-header';
 import { authOptions } from '@/lib/auth';
 import { logActivityNonBlocking } from '@/lib/activity-log';
 import { checkRouteAccess } from '@/lib/server-permissions';
-import { formatHalfDaySessionLabel } from '@/lib/helpers/leave-application-days.helper';
 import { formatDateTime } from '@/lib/utils/date';
 import {
   bulkDeleteLeaveApplicationsAction,
@@ -83,7 +82,6 @@ export default async function LeaveApplicationPage({
   const leaveTypeOptions = (optionsRes.data?.leaveTypes ?? []).map((type) => ({
     id: type.id,
     name: type.code ? `${type.code} — ${type.name}` : type.name,
-    allowHalfDay: Boolean(type.allowHalfDay),
     isLieuLeave: Boolean(type.isLieuLeave),
     requiresApproval: Boolean(type.requiresApproval)
   }));
@@ -139,7 +137,6 @@ export default async function LeaveApplicationPage({
         fromDate: row.fromDate,
         toDate: row.toDate,
         days: row.days,
-        halfDaySession: formatHalfDaySessionLabel(row.halfDaySession) || '',
         approverName: row.approverName || '',
         approvedAt: row.approvedAt ? formatDateTime(row.approvedAt) : '',
         status: row.status,

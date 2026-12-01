@@ -168,7 +168,7 @@ In short: group rules in HR Admin → membership on Staff → standing shifts in
 |---------|-------------------|
 | Roster group | Editable while the staff has **no** `StaffShiftAssignment` rows. Once **any** standing assignment exists (any status), membership is **read-only** — change or remove assignments in Shift Assignment first. |
 | Standing shift assignments | Read-only table (code, shift type, roster, effective dates, status) + link to `/shift-assignment`. Do **not** edit **Default Shift** here; legacy `employment.shift` may still persist from older data on save. |
-| Institution / Working department | Remain editable. Soft-warn on save (and inline when dirty) if standing assignments exist — changing org fields does **not** move assignments or clear a locked roster. |
+| Institution / Working department | Remain editable. Soft-warn on save (and inline when dirty) if standing assignments exist — changing org fields does **not** move assignments or clear a locked roster. Working Department Combobox options are **filtered by selected Institution** (`Department.institution`); changing institution clears a mismatched department (and unlocked roster). |
 | Dept change while roster locked | Do **not** auto-clear `employment.roster` when working department changes. |
 | Change Staff vs Employment | Working department transfers with history belong on **Change Staff**; Employment mirrors the same soft-warn pattern for standing assignments. Roster membership is Employment-only. |
 

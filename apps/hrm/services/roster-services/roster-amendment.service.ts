@@ -14,6 +14,14 @@ import {
   assertStaffDayShiftLimit,
   getShiftsPerPersonPerDayLimit
 } from '@/lib/helpers/roster/shifts-per-person-per-day.helper';
+import {
+  assertDutyTimeRules,
+  assertStaffCanTakeDuty
+} from '@/lib/helpers/roster/roster-duty-time.helper';
+import {
+  assertShiftAllowedOnHoliday,
+  getCalendarHolidayOnDate
+} from '@/services/roster-services/holiday-duty-rule';
 import { getInstitutionName } from '@/types/institution';
 import {
   isRosterAmendmentLocked,
@@ -203,6 +211,7 @@ type PublishedAllocationRow = {
   id: string;
   staffId: string;
   shiftTypeId: string;
+  holidayId?: string | null;
   status: string;
   date: Date;
   department: string;
@@ -370,6 +379,19 @@ function parseInstitutionId(value: string | null | undefined): number | null {
   return Number.isFinite(parsed) && parsed >= 0 && parsed <= 3 ? parsed : null;
 }
 
+const OBJECT_ID_PATTERN = /^[a-f0-9]{24}$/i;
+
+/** Returns the department name for a department id; other values are returned unchanged. */
+async function resolveRosterDepartmentName(value: string): Promise<string> {
+  const trimmed = value.trim();
+  if (!trimmed || !OBJECT_ID_PATTERN.test(trimmed)) return trimmed;
+  const department = await prisma.department.findUnique({
+    where: { id: trimmed },
+    select: { name: true }
+  });
+  return department?.name?.trim() || trimmed;
+}
+
 async function resolveDutyLocationDepartment(
   departmentId: string | null | undefined
 ): Promise<
@@ -478,15 +500,15 @@ async function assertAmendmentSoftWarns(input: {
   const primaryLeave = await assertLeaveSoftWarn({
     staffId: input.staffId,
     date: input.dutyDate,
-    acknowledgedWarnings: false,
     startTime: input.startTime,
-    endTime: input.endTime
+    acknowledgedWarnings: false
   });
   if (!primaryLeave.ok) softWarnings.push(...primaryLeave.softWarnings);
 
   const primaryWeekly = await assertWeeklyOffSoftWarn({
     staffId: input.staffId,
     date: input.dutyDate,
+    startTime: input.startTime,
     acknowledgedWarnings: false
   });
   if (!primaryWeekly.ok) softWarnings.push(...primaryWeekly.softWarnings);
@@ -499,16 +521,16 @@ async function assertAmendmentSoftWarns(input: {
     const partnerLeave = await assertLeaveSoftWarn({
       staffId: input.swapStaffId,
       date: input.dutyDate,
-      acknowledgedWarnings: false,
-      staffLabel: 'Partner staff',
       startTime: input.startTime,
-      endTime: input.endTime
+      acknowledgedWarnings: false,
+      staffLabel: 'Partner staff'
     });
     if (!partnerLeave.ok) softWarnings.push(...partnerLeave.softWarnings);
 
     const partnerWeekly = await assertWeeklyOffSoftWarn({
       staffId: input.swapStaffId,
       date: input.dutyDate,
+      startTime: input.startTime,
       acknowledgedWarnings: false,
       staffLabel: 'Partner staff'
     });
@@ -1079,9 +1101,16 @@ export async function getRosterAmendmentConflictPreview(input: {
 
     const snapshot = await getStaffSnapshot(staffId);
     const { limit } = await getShiftsPerPersonPerDayLimit(snapshot?.roster);
+    const candidate = shiftTypeId
+      ? await prisma.shiftType.findUnique({
+          where: { id: shiftTypeId },
+          select: { startTime: true, endTime: true }
+        })
+      : null;
     const dayLimit = await assertStaffDayShiftLimit({
       staffId,
       date: dutyDate,
+      startTime: candidate?.startTime,
       rosterCode: snapshot?.roster,
       excludeAllocationId: excludeId,
       issueField: 'dutyDate'
@@ -1126,6 +1155,20 @@ export async function getRosterAmendmentConflictPreview(input: {
     let blockReason: string | null = null;
     let infoMessage: string | null = null;
 
+    let timeOverlap = false;
+    let timeMessage: string | null = null;
+    if (candidate?.startTime && candidate?.endTime) {
+      const timeRules = await assertDutyTimeRules({
+        staffId,
+        civilDate: dutyDate,
+        startTime: candidate.startTime,
+        endTime: candidate.endTime,
+        excludeAllocationId: excludeId
+      });
+      timeOverlap = !timeRules.ok;
+      timeMessage = timeRules.ok ? null : timeRules.message;
+    }
+
     if (sameShiftTypeExists) {
       blocksSave = true;
       blockReason =
@@ -1133,6 +1176,9 @@ export async function getRosterAmendmentConflictPreview(input: {
     } else if (!dayLimit.ok) {
       blocksSave = true;
       blockReason = dayLimit.message;
+    } else if (timeOverlap) {
+      blocksSave = true;
+      blockReason = timeMessage;
     } else if (allocations.length > 0) {
       const labels = allocations
         .map((row) => `${row.shiftLabel} (${row.startTime}–${row.endTime})`)
@@ -1831,6 +1877,18 @@ async function applyApprovedAmendment(
       throw new Error('Replacement staff not found');
     }
 
+    // The duty moves to the replacement, so check their day limit and overlap.
+    const replacementFit = await assertStaffCanTakeDuty({
+      staffId: amendment.swapStaffId,
+      civilDate: dutyDate,
+      startTime: allocation.shiftType.startTime,
+      endTime: allocation.shiftType.endTime,
+      rosterCode: snapshot.roster
+    });
+    if (!replacementFit.ok) {
+      throw new Error(replacementFit.message);
+    }
+
     await tx.rosterAllocation.update({
       where: { id: allocation.id },
       data: {
@@ -1862,6 +1920,35 @@ async function applyApprovedAmendment(
       throw new Error('Both staff must have published allocations to swap');
     }
 
+    // Each person takes the other's shift times, so check both for day limit and overlap.
+    // Each one's own row is excluded: it is the row being changed.
+    const [primarySnapshot, secondarySnapshot] = await Promise.all([
+      getStaffSnapshot(amendment.staffId),
+      getStaffSnapshot(amendment.swapStaffId)
+    ]);
+    const primaryFit = await assertStaffCanTakeDuty({
+      staffId: amendment.staffId,
+      civilDate: dutyDate,
+      startTime: secondary.shiftType.startTime,
+      endTime: secondary.shiftType.endTime,
+      rosterCode: primarySnapshot?.roster,
+      excludeAllocationId: primary.id
+    });
+    if (!primaryFit.ok) {
+      throw new Error(primaryFit.message);
+    }
+    const secondaryFit = await assertStaffCanTakeDuty({
+      staffId: amendment.swapStaffId,
+      civilDate: dutyDate,
+      startTime: primary.shiftType.startTime,
+      endTime: primary.shiftType.endTime,
+      rosterCode: secondarySnapshot?.roster,
+      excludeAllocationId: secondary.id
+    });
+    if (!secondaryFit.ok) {
+      throw new Error(secondaryFit.message);
+    }
+
     await tx.rosterAllocation.update({
       where: { id: primary.id },
       data: {
@@ -1881,46 +1968,115 @@ async function applyApprovedAmendment(
     return;
   }
 
-  const allocation = await findPublishedAllocation(
-    amendment.staffId,
-    dutyDate,
-    amendment.amendmentType === 'extra_duty'
-      ? null
-      : amendment.originalShiftTypeId
-  );
+  // Extra Duty always creates a new cell — never overwrite an existing duty.
+  if (amendment.amendmentType === 'extra_duty') {
+    if (!amendment.amendedShiftTypeId) {
+      throw new Error('Extra duty requires an amended shift type');
+    }
 
-  if (amendment.amendmentType === 'extra_duty' && !allocation) {
     const staff = await prisma.staff.findUnique({
       where: { id: amendment.staffId },
       select: { code: true, name: true, employmentDetails: true }
     });
-    if (!staff || !amendment.amendedShiftTypeId) {
-      throw new Error('Extra duty requires staff and an amended shift type');
+    if (!staff) {
+      throw new Error('Extra duty requires a valid staff member');
     }
 
     const shiftType = await prisma.shiftType.findUnique({
       where: { id: amendment.amendedShiftTypeId },
-      select: { durationHours: true }
+      select: {
+        durationHours: true,
+        startTime: true,
+        endTime: true,
+        name: true,
+        holidayMode: true,
+        holidayEligible: true
+      }
     });
     if (!shiftType) {
       throw new Error('Amended shift type not found');
     }
 
-    const publishedPeriod = await prisma.shiftRoster.findFirst({
-      where: {
-        status: 'published',
-        fromDate: { lte: dutyDate },
-        toDate: { gte: dutyDate },
-        department: amendment.department
-      },
-      orderBy: { updatedAt: 'desc' }
+    const extraDutyHoliday = assertShiftAllowedOnHoliday({
+      shiftType,
+      holiday: await getCalendarHolidayOnDate(dutyDate)
     });
+    if (!extraDutyHoliday.ok) {
+      throw new Error(extraDutyHoliday.message);
+    }
+
+    const duplicateShift = await tx.rosterAllocation.findFirst({
+      where: {
+        staffId: amendment.staffId,
+        date: dutyDate,
+        shiftTypeId: amendment.amendedShiftTypeId
+      },
+      select: { id: true }
+    });
+    if (duplicateShift) {
+      throw new Error(
+        'This staff member already has this shift type on that date'
+      );
+    }
+
+    const snapshot = await getStaffSnapshot(amendment.staffId);
+    const rosterCode =
+      snapshot?.roster ||
+      (
+        staff.employmentDetails as
+          | { employment?: { roster?: string } }
+          | null
+      )?.employment?.roster ||
+      '';
+
+    const dayLimit = await assertStaffDayShiftLimit({
+      staffId: amendment.staffId,
+      date: dutyDate,
+      startTime: shiftType.startTime,
+      rosterCode,
+      issueField: 'dutyDate'
+    });
+    if (!dayLimit.ok) {
+      throw new Error(dayLimit.message);
+    }
+
+    const timeRules = await assertDutyTimeRules({
+      staffId: amendment.staffId,
+      civilDate: dutyDate,
+      startTime: shiftType.startTime,
+      endTime: shiftType.endTime
+    });
+    if (!timeRules.ok) {
+      throw new Error(timeRules.message);
+    }
+
+    // Staff profiles store the department as an id; published rosters store its name.
+    const department = await resolveRosterDepartmentName(
+      amendment.department?.trim() ||
+        snapshot?.department ||
+        ''
+    );
+    const periodWhere = {
+      status: 'published',
+      fromDate: { lte: dutyDate },
+      toDate: { gte: dutyDate },
+      ...(department ? { department } : {})
+    };
+    // Prefer the staff member's home roster; fall back to any published period of the department.
+    const publishedPeriod =
+      (rosterCode
+        ? await prisma.shiftRoster.findFirst({
+            where: { ...periodWhere, roster: rosterCode },
+            orderBy: { updatedAt: 'desc' }
+          })
+        : null) ??
+      (await prisma.shiftRoster.findFirst({
+        where: periodWhere,
+        orderBy: { updatedAt: 'desc' }
+      }));
     if (!publishedPeriod) {
       throw new Error('No published roster period found for this duty date');
     }
-
-    const employment = (staff.employmentDetails as { employment?: { roster?: string } } | null)
-      ?.employment;
 
     await tx.rosterAllocation.create({
       data: {
@@ -1930,18 +2086,28 @@ async function applyApprovedAmendment(
         date: dutyDate,
         staffCode: staff.code ?? '',
         staffName: staff.name ?? '',
-        department: amendment.department,
-        unit: publishedPeriod.unit,
-        roster: employment?.roster ?? publishedPeriod.roster,
+        department: department || publishedPeriod.department,
+        unit: snapshot?.unit || publishedPeriod.unit,
+        roster: rosterCode || publishedPeriod.roster,
         status: 'amended',
         hours: shiftType.durationHours ?? 0,
         dutyLocation: amendment.dutyLocation,
+        dutyLocationDepartmentId: amendment.dutyLocationDepartmentId,
+        dutyZoneId: amendment.dutyZoneId,
+        dutyRoomId: amendment.dutyRoomId,
+        allocationSource: 'adhoc',
         createdBy: auditUserId,
         updatedBy: auditUserId
       }
     });
     return;
   }
+
+  const allocation = await findPublishedAllocation(
+    amendment.staffId,
+    dutyDate,
+    amendment.originalShiftTypeId
+  );
 
   if (!allocation) {
     throw new Error('Published allocation not found for this amendment');
@@ -1968,10 +2134,21 @@ async function applyApprovedAmendment(
 
   const shiftType = await prisma.shiftType.findUnique({
     where: { id: amendment.amendedShiftTypeId },
-    select: { durationHours: true }
+    select: { durationHours: true, holidayMode: true, holidayEligible: true }
   });
   if (!shiftType) {
     throw new Error('Amended shift type not found');
+  }
+
+  // Holiday handling applies to the new shift. A duty that is already a PH duty
+  // keeps PH governance only when the new shift is PH eligible.
+  const changeHoliday = assertShiftAllowedOnHoliday({
+    shiftType,
+    holiday: await getCalendarHolidayOnDate(allocation.date),
+    holidayDuty: Boolean(allocation.holidayId) && shiftType.holidayEligible
+  });
+  if (!changeHoliday.ok) {
+    throw new Error(changeHoliday.message);
   }
 
   await tx.rosterAllocation.update({

@@ -36,9 +36,12 @@ export function mapStaffSpecialityToUiRecord(
     code: record.code,
     name: record.name,
     categoryId: record.categoryId,
+    categoryName: record.categoryName,
     description: record.description,
     status: record.status,
     sortOrder: record.sortOrder,
+    inUse: record.inUse,
+    staffCount: record.staffCount,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     createdByUser: {
@@ -48,7 +51,6 @@ export function mapStaffSpecialityToUiRecord(
     updatedByUser: {
       name: record.updatedUser?.name ?? '—',
       role: undefined
-    },
-    staffCount: record.staffCount
+    }
   };
 }

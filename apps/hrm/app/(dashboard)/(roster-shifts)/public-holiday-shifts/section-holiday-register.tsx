@@ -3,14 +3,14 @@
 import { Suspense, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Info } from 'lucide-react';
-import { useToast } from '@archmage/ui';
 import {
   CommonDataTable,
+  DataTableBulkDeleteFeature,
   DataTableExportFeature,
   useCommonDataTableContext
 } from '@/components/common/common-data-table';
 import { usePermissions } from '@/components/hooks/use-permissions';
-import { deletePublicHolidayShiftAction } from '@/app/actions/roster-actions/public-holiday-shift.actions';
+import { bulkDeletePublicHolidayShiftsAction } from '@/app/actions/roster-actions/public-holiday-shift.actions';
 import type { PublicHolidayShiftRecord } from '@/types/roster';
 import { holidayShiftColumns } from './columns';
 import { usePublicHolidayShiftsUi } from './public-holiday-shifts-ui-context';
@@ -43,7 +43,13 @@ function SelectionSync() {
   return null;
 }
 
-function RegisterToolbarLeft({ totalCount }: { totalCount: number }) {
+function RegisterToolbarLeft({
+  totalCount,
+  canDelete
+}: {
+  totalCount: number;
+  canDelete: boolean;
+}) {
   const { selectedCount } = usePublicHolidayShiftsUi();
 
   return (
@@ -55,6 +61,7 @@ function RegisterToolbarLeft({ totalCount }: { totalCount: number }) {
           Administration.
         </span>
       </div>
+      {canDelete ? <DataTableBulkDeleteFeature /> : null}
       <SelectionSync />
       <span className="text-sm text-muted-foreground">
         {selectedCount} of {totalCount} selected
@@ -69,7 +76,6 @@ export default function SectionHolidayRegister({
   onExport
 }: SectionHolidayRegisterProps) {
   const router = useRouter();
-  const { toast } = useToast();
   const { has } = usePermissions();
   const canEdit = has('shift-roster', 'edit');
   const canDelete = has('shift-roster', 'delete');
@@ -91,31 +97,28 @@ export default function SectionHolidayRegister({
         rowCount={totalCount}
         showPagination
         haveBulkDelete={enableRowSelection}
-        deleteServerAction={async (ids) => {
-          let deleted = 0;
-          for (const id of ids) {
-            const result = await deletePublicHolidayShiftAction(id);
-            if (!result.isError) deleted += 1;
-          }
-          if (deleted > 0) {
-            toast({
-              variant: 'success',
-              title: 'Success',
-              description: `${deleted} holiday shift${deleted === 1 ? '' : 's'} deleted successfully.`
-            });
-            router.refresh();
-          }
-          if (deleted < ids.length) {
-            throw new Error(
-              `${ids.length - deleted} record(s) could not be deleted.`
-            );
-          }
-          return true;
-        }}
-        getBulkDeleteDescription={async (ids) =>
-          `This will permanently delete ${ids.length} holiday shift${ids.length === 1 ? '' : 's'}.`
+        deleteServerAction={
+          canDelete
+            ? async (ids) => {
+                try {
+                  return await bulkDeletePublicHolidayShiftsAction(ids);
+                } catch (error) {
+                  // Partial deletes revalidate server-side; refresh so removed rows drop.
+                  router.refresh();
+                  throw error;
+                }
+              }
+            : undefined
         }
-        toolbarLeft={<RegisterToolbarLeft totalCount={totalCount} />}
+        getBulkDeleteDescription={async (ids) =>
+          `This will permanently delete ${ids.length} holiday shift${ids.length === 1 ? '' : 's'}. Published or amended rows are skipped — use Roster Amendments for those.`
+        }
+        toolbarLeft={
+          <RegisterToolbarLeft
+            totalCount={totalCount}
+            canDelete={canDelete}
+          />
+        }
         toolbarRight={
           <DataTableExportFeature
             showColumnToggle

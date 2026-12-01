@@ -400,7 +400,11 @@ export async function updateShiftAssignmentAction(
     revalidatePath('/shift-assignment');
     return {
       isError: false,
-      data: { saved: true, id },
+      data: {
+        saved: true,
+        id,
+        ...(result.warning && { warning: result.warning })
+      },
       errors: {}
     };
   } catch (error: any) {

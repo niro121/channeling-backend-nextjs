@@ -2,6 +2,10 @@ import {
   colomboMinutesFromMidnight,
   parseHhMmToMinutes
 } from '@/lib/helpers/attendance-timezone.helper';
+import {
+  lateLevelFromMinutes,
+  type LatenessLevel
+} from '@/lib/helpers/attendance-lateness.helper';
 import type { AttendanceDayFlag, AttendanceDayStatus } from '@/types/attendance';
 
 export type PunchLike = {
@@ -150,8 +154,10 @@ export function classifyAttendanceDay(input: {
   const flags = [...paired.flags];
   let status: AttendanceDayStatus = 'present';
 
-  if (input.shift && isLateArrival(paired.firstInAt, input.shift)) {
-    status = 'late';
+  if (input.shift) {
+    const level = latenessLevel(paired.firstInAt, input.shift);
+    if (level === 'late') status = 'late';
+    if (level === 'late_major') status = 'late_major';
   }
 
   if (paired.lastOutAt && input.shift && isEarlyExit(paired.lastOutAt, input.shift)) {
@@ -166,32 +172,40 @@ export function classifyAttendanceDay(input: {
   };
 }
 
-function isLateArrival(firstInAt: Date, shift: ShiftRuleInput): boolean {
+export { lateLevelFromMinutes, type LatenessLevel } from '@/lib/helpers/attendance-lateness.helper';
+
+/** Lateness of a first punch-in against the shift start (see attendance-lateness.helper). */
+export function latenessLevel(
+  firstInAt: Date,
+  shift: ShiftRuleInput
+): LatenessLevel {
   const startMins = parseHhMmToMinutes(shift.startTime);
-  if (startMins == null) return false;
-  const grace = Math.max(0, shift.graceMinutes || 0);
+  if (startMins == null) return 'on_time';
   const arrival = colomboMinutesFromMidnight(firstInAt);
 
   // Overnight: first-in after midnight is not "late vs evening start".
-  if (shift.isOvernight && arrival < startMins) {
-    return false;
-  }
+  if (shift.isOvernight && arrival < startMins) return 'on_time';
 
-  return arrival > startMins + grace;
+  return lateLevelFromMinutes({
+    minutesAfterStart: arrival - startMins,
+    graceMinutes: shift.graceMinutes,
+    lateThresholdMinutes: shift.lateThresholdMinutes
+  });
 }
 
+function isLateArrival(firstInAt: Date, shift: ShiftRuleInput): boolean {
+  return latenessLevel(firstInAt, shift) !== 'on_time';
+}
+
+/**
+ * Early exit: any last punch-out before (shift end - early exit threshold).
+ * A threshold of 0 means any departure before the scheduled end counts.
+ */
 function isEarlyExit(lastOutAt: Date, shift: ShiftRuleInput): boolean {
   const endMins = parseHhMmToMinutes(shift.endTime);
   if (endMins == null) return false;
   const threshold = Math.max(0, shift.earlyExitThresholdMinutes || 0);
-  if (threshold <= 0) return false;
   const exitMins = colomboMinutesFromMidnight(lastOutAt);
-
-  if (shift.isOvernight) {
-    // End time is after midnight; early exit if before end - threshold on the end calendar segment.
-    return exitMins < endMins - threshold;
-  }
-
   return exitMins < endMins - threshold;
 }
 

@@ -57,21 +57,21 @@ const PROCESS_STEPS: ProcessStep[] = [
   {
     n: 1,
     title: 'Shift Types',
-    body: 'Define hospital shift templates (times, night / overnight / holiday-eligible flags). Codes are SHF-n. These feed Assignment, Duty, and calendar allocate.',
+    body: 'Define hospital shift templates (SHF-n): times, break, night / overnight, and holiday handling (Observes or Works through). Grace, late threshold and early exit set the attendance cut-offs. Once a type is used by an assignment, duty or amendment, the schedule and holiday rules are locked; name, status and the three thresholds stay editable. Duplicate the type to change a locked field.',
     href: '/shift-types',
     linkLabel: 'Open Shift Types'
   },
   {
     n: 2,
     title: 'Shift Assignment',
-    body: 'Standing rules: staff ↔ shift type ↔ Manage Roster, rotation (Fixed v1 for Auto Assign), weekly off, Auto Assign toggle. Not a calendar cell.',
+    body: 'Standing rules: staff ↔ shift type ↔ Manage Roster, rotation (Fixed only for now), weekly off, Auto Assign toggle. Once duties exist, staff, shift type, roster group and Effective From are locked, and Effective To cannot move before a published duty. Delete is blocked then; set Effective To or mark it Inactive. Not a calendar cell.',
     href: '/shift-assignment',
     linkLabel: 'Open Shift Assignment'
   },
   {
     n: 3,
     title: 'Plan the week / month',
-    body: 'On Shift Roster: Load filters, Allocate / drag drafts, Fill New or Create Fixed Roster (Fixed + Auto Assign), soft-warn Continue on leave / weekly off, then Publish.',
+    body: 'On Shift Roster: Load filters, then Allocate Shift, Fill from Assignments (Fixed + Auto Assign) or Copy from previous period (previous week / month / period / custom dates, with a preview; published duties by default, drafts opt-in). Each duty sheet saves a draft straight away. Use More → Clear drafts to start over, the Staff details switch for department / unit / designation columns, and Print (filled or blank). Soft-warn Continue on leave / weekly off, then Publish. Gazetted holidays are highlighted in the day header.',
     href: '/shift-roster',
     linkLabel: 'Open Shift Roster'
   },
@@ -128,7 +128,7 @@ const SETUP_NOTES = [
     title: 'B. Standing vs calendar',
     items: [
       'Shift Assignment = standing rule over a date range (feeds Fill / Auto Assign).',
-      'Calendar cells are drafts until Publish; then immutable except via Amendments.',
+      'Calendar cells are drafts until Publish (each duty sheet saves a draft immediately; there is no separate Save step); then immutable except via Amendments.',
       'Auto Assign v1 = Fixed pattern + autoAssign + active; empty days only.'
     ]
   },
@@ -155,7 +155,7 @@ const MODULES: ModuleCard[] = [
     href: '/shift-types',
     title: 'Shift Types',
     description:
-      'Operational shift template master (SHF-n): times, duration, night / overnight / holiday-eligible flags.',
+      'Shift templates (SHF-n): times, holiday handling, and attendance thresholds. Schedule and holiday rules lock once the type is in use.',
     step: 'Setup',
     icon: <Tags className="h-5 w-5" />,
     writeHint: 'add / edit / delete'
@@ -173,7 +173,7 @@ const MODULES: ModuleCard[] = [
     href: '/shift-roster',
     title: 'Shift Roster',
     description:
-      'Week/month planning grid: allocate, fill, copy, publish, drag drafts, export, Create Fixed Roster.',
+      'Week/month planning grid: allocate, fill from assignments, copy from a previous period (with preview), clear drafts, publish, drag drafts, print (filled or blank) and export.',
     step: 'Plan',
     icon: <CalendarRange className="h-5 w-5" />,
     writeHint: 'add / edit / delete'
