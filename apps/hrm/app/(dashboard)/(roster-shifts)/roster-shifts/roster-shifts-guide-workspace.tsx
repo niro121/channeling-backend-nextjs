@@ -64,7 +64,7 @@ const PROCESS_STEPS: ProcessStep[] = [
   {
     n: 2,
     title: 'Shift Assignment',
-    body: 'Standing rules: staff ↔ shift type ↔ Manage Roster, rotation (Fixed v1 for Auto Assign), weekly off, Auto Assign toggle. Not a calendar cell.',
+    body: 'Standing rules: staff ↔ shift type ↔ Manage Roster, rotation (Fixed only for now), weekly off, Auto Assign toggle. Once duties exist, staff, shift type, roster group and Effective From are locked, and Effective To cannot move before a published duty. Delete is blocked then; set Effective To or mark it Inactive. Not a calendar cell.',
     href: '/shift-assignment',
     linkLabel: 'Open Shift Assignment'
   },

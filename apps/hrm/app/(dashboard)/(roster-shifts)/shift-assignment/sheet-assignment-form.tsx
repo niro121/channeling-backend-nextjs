@@ -232,6 +232,12 @@ export default function SheetAssignmentForm({
   const showStaff = mode !== 'bulk';
   const identityLocked =
     mode === 'edit' && Boolean(record && (record.dutyCount ?? 0) > 0);
+  // Only Fixed is supported at the moment. A legacy row keeps its old value as a
+  // second option so it can be moved to Fixed.
+  const rotationOptions = SHIFT_ASSIGNMENT_ROTATION_PATTERNS.filter(
+    (option) =>
+      option.id === 'fixed' || option.id === record?.rotationPattern
+  ).map((option) => ({ ...option }));
 
   useEffect(() => {
     if (!open) return;
@@ -430,15 +436,20 @@ export default function SheetAssignmentForm({
                 return;
               }
 
+              const savedWarning =
+                mode === 'edit' && respond?.data && 'warning' in respond.data
+                  ? String(respond.data.warning)
+                  : '';
               toast({
                 variant: 'success',
                 title: 'Success',
-                description:
+                description: `${
                   mode === 'edit'
                     ? 'Shift assignment updated.'
                     : mode === 'bulk'
                       ? `${bulkCreatedCount} assignment(s) created.`
                       : 'Shift assignment created.'
+                }${savedWarning ? ` ${savedWarning}` : ''}`
               });
               onOpenChange(false);
               router.refresh();
@@ -521,7 +532,8 @@ export default function SheetAssignmentForm({
                       Staff, shift type, roster group, and Effective From are
                       locked — {record?.dutyCount ?? 0} roster duty(ies)
                       reference this assignment. You can still update Effective
-                      To, weekly off, auto-assign, rotation, or status.
+                      To (not earlier than a published duty), weekly off,
+                      auto-assign, or status.
                     </p>
                   ) : null}
 
@@ -565,14 +577,15 @@ export default function SheetAssignmentForm({
                       value={formik.values.rotationPatternId}
                       onChange={(value) => {
                         formik.setFieldValue('rotationPatternId', value);
-                        // Phase E1 — Auto Assign supports Fixed only.
+                        // Auto Assign supports Fixed only.
                         if (value !== 'fixed') {
                           formik.setFieldValue('autoAssign', false);
                         }
                       }}
                       required
-                      options={[...SHIFT_ASSIGNMENT_ROTATION_PATTERNS]}
+                      options={rotationOptions}
                       styleClasses={fieldStyleClasses}
+                      disabled={rotationOptions.length <= 1}
                     />
                     <CustomDatePickerField
                       id="effectiveFrom"
@@ -619,6 +632,12 @@ export default function SheetAssignmentForm({
                       options={SHIFT_ASSIGNMENT_STATUS_OPTIONS}
                       styleClasses={fieldStyleClasses}
                     />
+                    {identityLocked ? (
+                      <p className="text-xs text-muted-foreground sm:col-span-2">
+                        A weekly off change applies to future fills and
+                        warnings. Existing duties are not changed.
+                      </p>
+                    ) : null}
                   </div>
 
                   <div className="space-y-2 rounded-lg border border-border px-4 py-3">
@@ -650,8 +669,8 @@ export default function SheetAssignmentForm({
                     </div>
                     {formik.values.rotationPatternId !== 'fixed' ? (
                       <p className="text-xs text-amber-800">
-                        Auto Assign currently supports Fixed rotation only.
-                        Other patterns will be available in a later phase.
+                        This assignment uses a rotation that is no longer
+                        supported. Switch it to Fixed to use Auto Assign.
                       </p>
                     ) : formik.values.autoAssign ? (
                       <p className="text-xs text-muted-foreground">

@@ -518,7 +518,7 @@ Key files under `app/(dashboard)/(roster-shifts)/shift-assignment/`:
 | Edit Shift Assignment | Row pencil | Prefill including `manageRosterId` |
 | Change History | Row clock | Timeline like Shift Types; Cancel only |
 
-Fields: Roster Group* (Manage Rosters FK — context card: name, code, department, institution, shifts/person/day), Staff* (assign/edit; scoped to roster code membership + active-rule count), Shift Type*, Rotation Pattern (Fixed / 2-Shift / 3-Shift / 4 On 2 Off / Weekly / Custom), Effective From*, Effective To (optional), Weekly Off (Mon–Sun), Status (Active / Pending / Inactive), Auto Assign toggle. `StaffShiftAssignment.manageRosterId` → `ManageRoster`. Day-limit hard enforce remains INT-R4 on allocate/publish.
+Fields: Roster Group* (Manage Rosters FK — context card: name, code, department, institution, shifts/person/day), Staff* (assign/edit; scoped to roster code membership + active-rule count), Shift Type*, Rotation Pattern (**Fixed only** for now; the field shows Fixed and is disabled — other patterns return later with E2/E3), Effective From*, Effective To (optional), Weekly Off (Mon–Sun), Status (Active / Pending / Inactive), Auto Assign toggle. `StaffShiftAssignment.manageRosterId` → `ManageRoster`. Day-limit hard enforce remains INT-R4 on allocate/publish.
 
 ### 2C.2a Required behaviour (Shift Assignment)
 
@@ -530,8 +530,9 @@ Fields: Roster Group* (Manage Rosters FK — context card: name, code, departmen
 | Day limit | Context card shows `shiftsPerPersonPerDay`; **do not** hard-block standing-rule create — allocate / fill-copy / publish enforced (**INT-R4**) |
 | Leave Application | **Do not** hard-block standing Shift Assignment for leave. Shift Roster allocate and extra duty **hard-block** approved leave; Fill / Copy write a leave-flagged chip. Pending leave is information only. Other duty screens still soft warn + Continue. **Continue ≠ cancel leave** — if staff worked and leave should not count, HR **Cancels** the Leave Application (restores entitlement). Approving or cancelling leave syncs `isLeave` on existing roster cells |
 | Weekly off | Standing `weeklyOffDay` is informational on assignment create. Shift Roster Fill / Auto Assign / Copy skip that weekday. Manual allocate, extra duty, Duty Swap and Replace: soft warn + Continue when the duty’s Asia/Colombo weekday matches any covering active/pending assignment’s weekly off |
-| Delete | Blocked when roster duties still reference the assignment (`staffShiftAssignmentId`). Does **not** cascade-delete calendar cells — clear / reassign duties first |
-| Edit while in use | **Identity locked:** staff, shift type, roster group, Effective From. **Still editable:** Effective To, weekly off, auto-assign, rotation, status |
+| Rotation | **Fixed only.** Create and update reject any other value. A legacy row that already holds another pattern may keep it unchanged or be moved to Fixed |
+| Delete | Blocked when roster duties still reference the assignment (`staffShiftAssignmentId`). Does **not** cascade-delete calendar cells. The message suggests the alternative: set **Effective To** or mark the assignment **Inactive** |
+| Edit while in use | **Identity locked:** staff, shift type, roster group, Effective From. **Still editable:** Effective To, weekly off, auto-assign, status. **Effective To guard:** shortening it is blocked when a **published or amended** duty linked to the assignment falls after the new end date (the message names the first date). If only **draft** duties fall after it, the save succeeds with a warning and those drafts are kept (clear them in Shift Roster). Extending or removing the end date is never blocked. **Weekly off** changes apply to future fills and warnings only; existing duties are not changed |
 | Shift Types | Templates only; delete blocked when assignments / allocations / amendments reference the type |
 
 ### 2C.2b Enforcement status
@@ -1251,7 +1252,7 @@ Phase 0: Static UI (done)
 |------|
 | Route `(roster-shifts)/shift-assignment` — sheets only |
 | List: header, 4 cards, filters, `CommonDataTable` + Created/Updated |
-| Assign / Bulk / Edit / History sheets; toast save; History Cancel-only |
+| Assign / Bulk / Edit / History sheets; History Cancel-only (historical: Phase 0 used a toast-only save; the sheets now save to the database) |
 | Map `/shift-assignment` → `shift-roster`; sidebar + breadcrumb |
 | `shift-assignment.visited` activity on list |
 
@@ -1857,7 +1858,7 @@ Operational Load / allocate draft / publish / fill / copy / View / Auto Assign (
 
 | Status | Notes |
 |--------|--------|
-| **Complete** | Roster-first, `manageRosterId`, INT-H2/H5–H8, bulk assign. Staff delete guards (**INT-H9**) live in Staff service. Assignment delete blocked when roster duties reference it (`assertShiftAssignmentDeletable` + schema `onDelete: Restrict`). In-use edit locks identity fields (staff / shift type / roster group / Effective From) |
+| **Complete** | Roster-first, `manageRosterId`, INT-H2/H5–H8, bulk assign. Staff delete guards (**INT-H9**) live in Staff service. Assignment delete blocked when roster duties reference it (`assertShiftAssignmentDeletable` + schema `onDelete: Restrict`). In-use edit locks identity fields (staff / shift type / roster group / Effective From) and guards Effective To against published / amended duties. Rotation is Fixed only |
 
 **Related features to add**
 

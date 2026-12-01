@@ -58,6 +58,16 @@ const bulkAssignmentPayloadSchema = assignmentPayloadSchema
       .min(1, 'Select at least one staff member')
   });
 
+/**
+ * Only the Fixed rotation is supported today (Fill / Auto Assign only generate Fixed).
+ * Older rows may still hold another value; an update may keep it unchanged.
+ */
+const ROTATION_FIXED_ONLY_MESSAGE =
+  'Only the Fixed rotation is supported at the moment.';
+
+const DELETE_ASSIGNMENT_HINT =
+  'Set Effective To or mark the assignment Inactive instead.';
+
 function toIsoString(value: Date | string | null | undefined): string {
   if (!value) return '';
   if (value instanceof Date) return value.toISOString();
@@ -762,6 +772,15 @@ async function createAssignmentRecord(
       }
     };
   }
+  if (data.rotationPattern !== 'fixed') {
+    return {
+      success: false,
+      error: {
+        message: ROTATION_FIXED_ONLY_MESSAGE,
+        issues: { rotationPattern: [ROTATION_FIXED_ONLY_MESSAGE] }
+      }
+    };
+  }
 
   const [staffSnapshot, shiftType, manageRoster] = await Promise.all([
     getStaffSnapshot(data.staffId),
@@ -985,6 +1004,8 @@ export async function updateShiftAssignment(
   success: boolean;
   data?: ShiftAssignmentRecord;
   message?: string;
+  /** Shown after a successful save, e.g. draft duties kept after a shortened Effective To. */
+  warning?: string;
   error?: { message?: string; issues?: Record<string, string[]> };
 }> {
   try {
@@ -1006,6 +1027,20 @@ export async function updateShiftAssignment(
     });
     if (!existing) {
       return { success: false, error: { message: 'Shift assignment not found' } };
+    }
+
+    if (
+      data.rotationPattern !== undefined &&
+      data.rotationPattern !== existing.rotationPattern &&
+      data.rotationPattern !== 'fixed'
+    ) {
+      return {
+        success: false,
+        error: {
+          message: ROTATION_FIXED_ONLY_MESSAGE,
+          issues: { rotationPattern: [ROTATION_FIXED_ONLY_MESSAGE] }
+        }
+      };
     }
 
     const inUse = existing._count.rosterAllocations > 0;
@@ -1045,7 +1080,7 @@ export async function updateShiftAssignment(
           success: false,
           error: {
             message:
-              'Identity fields are locked while roster duties reference this assignment. You can still update Effective To, weekly off, auto-assign, rotation, or status.',
+              'Identity fields are locked while roster duties reference this assignment. You can still update Effective To, weekly off, auto-assign, or status.',
             issues: identityIssues
           }
         };
@@ -1072,6 +1107,34 @@ export async function updateShiftAssignment(
           issues: { effectiveTo: ['Must be on or after Effective From'] }
         }
       };
+    }
+
+    // Shortening Effective To must not strand duties already created from this rule.
+    // Published / amended duties after the new end can only change through Roster
+    // Amendments, so they block the change. Drafts are kept and reported.
+    let keptDraftDuties = 0;
+    const shortened =
+      data.effectiveTo !== undefined &&
+      effectiveTo !== null &&
+      (!existing.effectiveTo || effectiveTo < existing.effectiveTo);
+    if (inUse && shortened && effectiveTo) {
+      const lateDuties = await prisma.rosterAllocation.findMany({
+        where: { staffShiftAssignmentId: id, date: { gt: effectiveTo } },
+        select: { date: true, status: true }
+      });
+      const locked = lateDuties.filter((row) => row.status !== 'draft');
+      if (locked.length > 0) {
+        const lastLocked = locked
+          .map((row) => row.date.toISOString().slice(0, 10))
+          .sort()
+          .pop();
+        const message = `Effective To cannot be earlier than ${lastLocked}: ${locked.length} published duty(ies) from this assignment fall after the new end date. Change them through Roster Amendments first.`;
+        return {
+          success: false,
+          error: { message, issues: { effectiveTo: [message] } }
+        };
+      }
+      keptDraftDuties = lateDuties.length;
     }
 
     let snapshot = {
@@ -1229,7 +1292,10 @@ export async function updateShiftAssignment(
     return {
       success: true,
       data: mapped,
-      message: 'Shift assignment updated successfully'
+      message: 'Shift assignment updated successfully',
+      ...(keptDraftDuties > 0 && {
+        warning: `${keptDraftDuties} draft duty(ies) after the new end date were kept. Clear them on Shift Roster if they are no longer needed.`
+      })
     };
   } catch (error: any) {
     console.error('updateShiftAssignment error:', error);
@@ -1254,7 +1320,7 @@ async function assertShiftAssignmentDeletable(
     where: { staffShiftAssignmentId: id }
   });
   if (allocationCount > 0) {
-    return `Cannot delete — ${allocationCount} roster duty(ies) were created from this assignment. Remove or reassign those duties first.`;
+    return `Cannot delete — ${allocationCount} roster duty(ies) were created from this assignment. Remove or reassign those duties first. ${DELETE_ASSIGNMENT_HINT}`;
   }
   return null;
 }
@@ -1318,7 +1384,7 @@ export async function deleteShiftAssignments(ids: string[]): Promise<{
       return {
         success: false,
         error: {
-          message: `Cannot delete — ${allocationCount} roster duty(ies) were created from the selected assignment(s). Remove or reassign those duties first.`
+          message: `Cannot delete — ${allocationCount} roster duty(ies) were created from the selected assignment(s). Remove or reassign those duties first. ${DELETE_ASSIGNMENT_HINT}`
         }
       };
     }
