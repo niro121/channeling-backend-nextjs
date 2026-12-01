@@ -91,11 +91,8 @@ export async function updatePatientBill(
       await tx.patientBill.update({
         where: { id },
         data: {
-          admissionDate: payload.admissionDate,
-          dischargeDate: payload.dischargeDate,
-          customerName: payload.customerName,
-          customerNicPhone: payload.customerNicPhone,
-          customerAddress: payload.customerAddress,
+          // Header fields (BHT, dates, customer details) change only through an approved
+          // edit request, never through this update.
           totalAmount: payload.totalAmount,
           outstandingAmount: payload.outstandingAmount,
           status: payload.status,

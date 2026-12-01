@@ -6,6 +6,7 @@ import {
   isDeletedLineItem,
   normalizeLineItemStatus,
 } from '@/lib/patient-bills/line-item-status';
+import { openBillApprovalBlockMessage } from '@/services/patient-bill-approval-requests/open-bill-approval.service';
 
 export type RemovePatientBillLineItemResult =
   | { success: true; id: string }
@@ -26,6 +27,9 @@ export async function removePatientBillLineItem(
   if (!remark) {
     return { success: false, message: 'A remark is required to remove a line item.' };
   }
+
+  const approvalBlock = await openBillApprovalBlockMessage(billId);
+  if (approvalBlock) return { success: false, message: approvalBlock };
 
   try {
     const existing = await prisma.patientBill.findUnique({

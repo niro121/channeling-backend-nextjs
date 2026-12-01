@@ -121,7 +121,7 @@ export function ReceiptRecordActions({ row }: ReceiptRecordActionsProps) {
       </Button>
       {canCancel && (
         <CancelActionButton
-          title="Cancel receipt"
+          title="Request receipt cancellation"
           onClick={() => setCancelOpen(true)}
         />
       )}

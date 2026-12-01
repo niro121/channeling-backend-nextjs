@@ -48,6 +48,95 @@ model PatientBill {
   lineItems           PatientBillItem[]
   receipts            PatientBillReceipt[]
   doctorPaymentItems  DoctorPaymentItem[]
+  editRequests        PatientBillEditRequest[]
+  approvalRequests    PatientBillApprovalRequest[]
+}
+
+/// Approval for a bill cancel, a single payment (receipt) cancel, or an excess refund.
+/// Same flow as Channeling's ApprovalRequest: request -> approve -> the requester completes it
+/// on their own active shift (nothing is posted until then).
+/// type: bill_cancel | receipt_cancel | overpayment_refund
+/// status: 0=PENDING, 1=APPROVED, 2=REJECTED, 3=WITHDRAWN, 4=COMPLETED
+model PatientBillApprovalRequest {
+  id                  String    @id @default(auto()) @map("_id") @db.ObjectId
+  type                String
+  status              Int       @default(0)
+  billId              String    @db.ObjectId
+  /// Set for receipt_cancel.
+  receiptId           String?   @db.ObjectId
+  /// Channeling shift of the requester when the request was made.
+  shiftId             String?
+  /// Amount that will be refunded.
+  amount              Float
+  remarks             String
+  /// Refund method code (shared RECEIPT_PAYMENT_METHOD). Empty for a bill cancel with no payments.
+  refundPaymentMethod Int?
+  bank                String?
+  bankId              String?
+  cardReference       String?
+  slipReference       String?
+  slipDate            String?
+  /// Checklist ticked by the requester, e.g. { receipt: true }.
+  confirmations       Json?
+
+  requestedBy         String    @db.ObjectId
+  requestedByName     String?
+  approvedBy          String?   @db.ObjectId
+  approvedByName      String?
+  approvedAt          DateTime?
+  rejectedBy          String?   @db.ObjectId
+  rejectedByName      String?
+  rejectedAt          DateTime?
+  rejectReason        String?
+  withdrawnAt         DateTime?
+  completedAt         DateTime?
+  /// Refund receipt number(s) created when the request was completed.
+  completedReference  String?
+
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  bill PatientBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@index([billId, status])
+  @@index([type, status, createdAt(sort: Desc)])
+  @@index([requestedBy, status])
+}
+
+/// Approval request to change the guarded header fields of a bill (BHT, dates, customer details).
+/// The bill is only changed when an approver approves; admins need approval too.
+/// status: pending | approved | rejected | withdrawn
+model PatientBillEditRequest {
+  id              String    @id @default(auto()) @map("_id") @db.ObjectId
+  billId          String    @db.ObjectId
+  status          String    @default("pending")
+  /// Guarded fields on the bill when the request was made (used to detect drift on approve).
+  previousValues  Json
+  proposedValues  Json
+  changedFields   String[]
+  remarks         String
+
+  requestedBy     String    @db.ObjectId
+  requestedByName String?
+  approvedBy      String?   @db.ObjectId
+  approvedByName  String?
+  approvedAt      DateTime?
+  rejectedBy      String?   @db.ObjectId
+  rejectedByName  String?
+  rejectedAt      DateTime?
+  rejectReason    String?
+  withdrawnAt     DateTime?
+  /// Set when the system closes a pending request (bill cancelled or closed).
+  closedReason    String?
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  bill PatientBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@index([billId, status])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([requestedBy, createdAt(sort: Desc)])
 }
 
 model PatientBillItem {

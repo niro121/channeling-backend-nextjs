@@ -2,17 +2,14 @@
 
 import { requirePermission } from '@/lib/server-permissions';
 
-import { revalidatePath } from 'next/cache';
 import { getLocationLetterhead } from '@/lib/location';
 import { markPatientReceiptPrinted } from '@/services/receipts/mark-patient-receipt-printed.service';
 import { getPatientReceiptPrintSlip } from '@/services/receipts/get-patient-receipt-print-slip.service';
 import { fetchServerSession } from '@/lib/session';
 import { getReceipts, getReceiptsExport } from '@/services/receipts/get-receipts.service';
-import { cancelPatientBillReceipt } from '@/services/receipts/cancel-patient-bill-receipt.service';
 import { formatLkr } from '@/lib/patient-bills/calculations';
 import { paymentMethodLabel, paymentReferenceDisplay } from '@/lib/receipts/helpers';
 import type { GetReceiptsParams, ReceiptExportRow } from '@/types/receipt';
-import type { PatientBillPaymentMethod } from '@/types/patient-bill';
 import { format } from 'date-fns';
 
 /**
@@ -98,44 +95,4 @@ export async function getReceiptsExportAction(
       message: err instanceof Error ? err.message : 'Failed to export receipts',
     };
   }
-}
-
-export async function cancelPatientBillReceiptAction(
-  receiptId: string,
-  cancelReason: string,
-  refund: {
-    refundPaymentMethod: PatientBillPaymentMethod;
-    bank?: string;
-    bankId?: string;
-    cardReference?: string;
-    slipReference?: string;
-    slipDate?: string;
-  }
-) {
-  await requirePermission('patient-bills', 'edit');
-  const session = await fetchServerSession();
-  if (!session?.user?.id) {
-    return { success: false as const, message: 'You must be logged in to cancel a receipt.' };
-  }
-
-  const result = await cancelPatientBillReceipt({
-    receiptId,
-    cancelReason,
-    refundPaymentMethod: refund.refundPaymentMethod,
-    bank: refund.bank,
-    bankId: refund.bankId,
-    cardReference: refund.cardReference,
-    slipReference: refund.slipReference,
-    slipDate: refund.slipDate,
-    canceledBy: session.user.id,
-    canceledByName: session.user.name ?? null,
-  });
-
-  if (result.success) {
-    revalidatePath('/receipts');
-    revalidatePath('/patient-bills');
-    revalidatePath(`/patient-bills/${result.billId}`);
-  }
-
-  return result;
 }

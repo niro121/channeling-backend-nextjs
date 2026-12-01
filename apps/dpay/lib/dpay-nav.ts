@@ -1,5 +1,5 @@
 import type { Permissions } from '@archmage/shared';
-import { hasPermission } from '@/lib/permissions';
+import { canOpenApprovals, hasPermission } from '@/lib/permissions';
 import { canOpenReportsCatalog } from '@/lib/report-privileges';
 import { userTypes } from '@/lib/roles';
 
@@ -10,6 +10,7 @@ export type DpayNavLink = {
 };
 
 export const FINANCE_LINKS: DpayNavLink[] = [
+  { href: '/approvals', label: 'Approvals', resource: 'approvals' },
   { href: '/reports', label: 'Reports', resource: 'reports' },
 ];
 
@@ -48,5 +49,6 @@ export function canSeeLink(
   if (!link.resource) return true;
   if (userType === userTypes.admin) return true;
   if (link.resource === 'reports') return canOpenReportsCatalog(permissions);
+  if (link.resource === 'approvals') return canOpenApprovals(permissions);
   return hasPermission(permissions, link.resource, 'view');
 }
