@@ -5,8 +5,8 @@ import { Plus, Search } from 'lucide-react';
 import { Button, Input, useToast } from '@archmage/ui';
 import { cn } from '@/lib/utils';
 import {
-  DESIGNATION_CATEGORY_LABELS,
-  type DesignationCategoryId
+  DESIGNATION_CLINICAL_TYPE_OPTION_LABELS,
+  type DesignationClinicalType
 } from '@/types/designation';
 import { useDesignationUi } from './designation-ui-context';
 
@@ -22,7 +22,9 @@ export default function SectionDesignationList() {
       return (
         record.name.toLowerCase().includes(query) ||
         record.code.toLowerCase().includes(query) ||
-        DESIGNATION_CATEGORY_LABELS[record.categoryId as DesignationCategoryId]
+        DESIGNATION_CLINICAL_TYPE_OPTION_LABELS[
+          record.clinicalType as DesignationClinicalType
+        ]
           ?.toLowerCase()
           .includes(query)
       );
@@ -76,10 +78,11 @@ export default function SectionDesignationList() {
           <ul className="flex flex-col gap-2">
             {filteredRecords.map((record) => {
               const isSelected = selectedId === record.id;
-              const categoryLabel =
-                DESIGNATION_CATEGORY_LABELS[
-                  record.categoryId as DesignationCategoryId
-                ] ?? record.categoryId;
+              const clinicalTypeLabel = record.clinicalType
+                ? (DESIGNATION_CLINICAL_TYPE_OPTION_LABELS[
+                    record.clinicalType as DesignationClinicalType
+                  ] ?? record.clinicalType)
+                : 'Not specified';
 
               return (
                 <li key={record.id}>
@@ -99,7 +102,7 @@ export default function SectionDesignationList() {
                           {record.name}
                         </p>
                         <p className="mt-1 text-xs text-muted-foreground">
-                          {categoryLabel}
+                          {clinicalTypeLabel}
                         </p>
                       </div>
                       <span className="shrink-0 text-xs text-muted-foreground">

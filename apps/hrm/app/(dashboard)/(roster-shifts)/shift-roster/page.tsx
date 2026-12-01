@@ -123,9 +123,8 @@ export default async function ShiftRosterPage({ searchParams }: SearchParams) {
         actions={
           <ShiftRosterHeaderActions
             initialFilters={loadParams}
-            rosterOptions={data.filterOptions.rosters}
-            departmentOptions={data.filterOptions.departments}
-            unitOptions={data.filterOptions.units}
+            periodPublished={Boolean(data.periodAudit?.publishedLabel)}
+            hasRoster={data.totalRecords > 0}
           />
         }
       />

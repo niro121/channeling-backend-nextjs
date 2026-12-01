@@ -9,7 +9,6 @@ type LeaveTypeFilterSectionProps = {
   status?: string;
   isPaid?: string;
   requiresApproval?: string;
-  allowHalfDay?: string;
   onValuesChange?: (values: FilterValues) => void;
 };
 
@@ -27,14 +26,12 @@ export default function LeaveTypeFilterSection({
   status,
   isPaid,
   requiresApproval,
-  allowHalfDay,
   onValuesChange
 }: LeaveTypeFilterSectionProps) {
   const initialValues = {
     status,
     isPaid,
-    requiresApproval,
-    allowHalfDay
+    requiresApproval
   };
 
   return (
@@ -67,13 +64,6 @@ export default function LeaveTypeFilterSection({
             value={values.requiresApproval}
             defaultValue="__all__"
             onChange={(v) => setValue('requiresApproval', v)}
-          />
-          <Selector
-            label="Half-day Allowed"
-            options={YES_NO_OPTIONS}
-            value={values.allowHalfDay}
-            defaultValue="__all__"
-            onChange={(v) => setValue('allowHalfDay', v)}
           />
         </>
       )}

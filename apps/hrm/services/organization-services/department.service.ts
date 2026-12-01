@@ -8,7 +8,10 @@ import {
   resolveAuthUsers,
   type AuthUserSummary
 } from '@/lib/helpers/resolve-auth-users.helper';
-import { getInstitutionName } from '@/types/institution';
+import {
+  getInstitutionName,
+  getInstitutionShortCode
+} from '@/types/institution';
 import type {
   DepartmentPayload,
   DepartmentServiceRecord,
@@ -471,7 +474,16 @@ export async function setDepartmentMigrateSourceId(
  */
 export async function getDepartmentOptions(): Promise<{
   success: boolean;
-  data?: Array<{ id: string; name: string }>;
+  data?: Array<{
+    id: string;
+    /** Display label (may include institution disambiguation for other modules). */
+    name: string;
+    /** Raw Department.name without institution suffix. */
+    departmentName: string;
+    institutionId: number;
+    institutionName: string;
+    institutionCode: string;
+  }>;
   error?: { message?: string };
 }> {
   try {
@@ -489,15 +501,18 @@ export async function getDepartmentOptions(): Promise<{
     return {
       success: true,
       data: rows.map((row) => {
-        const institutionLabel = getInstitutionName(row.institution);
-        const institutionShort =
-          institutionLabel.match(/\(([^)]+)\)\s*$/)?.[1] ?? institutionLabel;
+        const institutionName = getInstitutionName(row.institution);
+        const institutionCode = getInstitutionShortCode(row.institution);
         const needsInstitution = (nameCounts.get(row.name) ?? 0) > 1;
         return {
           id: row.id,
+          departmentName: row.name,
           name: needsInstitution
-            ? `${row.name} (${institutionShort})`
-            : row.name
+            ? `${row.name} (${institutionCode || institutionName})`
+            : row.name,
+          institutionId: row.institution,
+          institutionName,
+          institutionCode
         };
       })
     };

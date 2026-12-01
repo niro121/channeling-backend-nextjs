@@ -26,6 +26,8 @@ export default function OvernightRecordActions({
 
   const canEdit = has('shift-roster', 'edit');
   const canDelete = has('shift-roster', 'delete');
+  const isLocked =
+    record.status === 'published' || record.status === 'amended';
 
   const handleDelete = async () => {
     setLoading(true);
@@ -101,7 +103,11 @@ export default function OvernightRecordActions({
         handleVisibilityChange={setOpen}
         loading={loading}
         title="Delete overnight shift?"
-        description={`This will remove the overnight duty for ${record.staffName} (${record.staffCode}).`}
+        description={
+          isLocked
+            ? `This date is published. Use a roster amendment before removing ${record.staffName} (${record.staffCode}).`
+            : `This will remove the overnight duty for ${record.staffName} (${record.staffCode}).`
+        }
         handleContinue={handleDelete}
         className={{ actionButton: buttonStyles.delete.danger }}
       />

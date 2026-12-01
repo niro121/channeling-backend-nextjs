@@ -32,6 +32,7 @@ const PATH_NAMES = [
   { path: 'holiday-calendar', name: 'Holiday Calendar' },
   { path: 'designations', name: 'Designations' },
   { path: 'staff-grades', name: 'Area / Staff Grade' },
+  { path: 'staff-categories', name: 'Staff Categories' },
   { path: 'staff-specialities', name: 'Staff Specialities' },
   { path: 'manage-rosters', name: 'Manage Rosters' },
   { path: 'paysheet-components', name: 'Paysheet Components' },

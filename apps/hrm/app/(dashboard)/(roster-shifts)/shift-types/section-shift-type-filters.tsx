@@ -5,7 +5,6 @@ import { Search } from 'lucide-react';
 import { Combobox, Input, Label } from '@archmage/ui';
 import { FilterWrapper } from '@/app/(dashboard)/filter-wrapper';
 import {
-  SHIFT_TYPE_CATEGORY_OPTIONS,
   SHIFT_TYPE_STATUS_OPTIONS,
   ROSTER_YES_NO_OPTIONS
 } from '@/types/roster';
@@ -13,7 +12,6 @@ import {
 export type ShiftTypeFilterValues = {
   code: string;
   name: string;
-  categoryId: string;
   nightShift: string;
   overnight: string;
   status: string;
@@ -29,7 +27,6 @@ function SectionShiftTypeFiltersInner({
   const initialValues = {
     code: initial.code ?? '',
     name: initial.name ?? '',
-    category: initial.categoryId ?? '',
     nightShift: initial.nightShift ?? '',
     overnight: initial.overnight ?? '',
     status: initial.status ?? ''
@@ -44,7 +41,6 @@ function SectionShiftTypeFiltersInner({
         key={[
           initialValues.code,
           initialValues.name,
-          initialValues.category,
           initialValues.nightShift,
           initialValues.overnight,
           initialValues.status
@@ -95,19 +91,6 @@ function SectionShiftTypeFiltersInner({
                   onChange={(e) => setValue('name', e.target.value)}
                 />
               </div>
-            </div>
-            <div className="space-y-2">
-              <Label className="text-xs uppercase text-muted-foreground">
-                Category
-              </Label>
-              <Combobox
-                label="Select Category"
-                options={SHIFT_TYPE_CATEGORY_OPTIONS}
-                value={values.category ?? ''}
-                defaultValue=""
-                onChange={(value) => setValue('category', value)}
-                clearable
-              />
             </div>
             <div className="space-y-2">
               <Label className="text-xs uppercase text-muted-foreground">

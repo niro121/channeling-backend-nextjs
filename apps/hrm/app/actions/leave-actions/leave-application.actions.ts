@@ -384,8 +384,6 @@ export async function processLeaveApplicationShiftsAction(params: {
   staffId: string;
   fromDate: Date | string;
   toDate: Date | string;
-  isHalfDay?: boolean;
-  halfDaySession?: string | null;
 }) {
   try {
     await requirePermission('leave-application', 'view');

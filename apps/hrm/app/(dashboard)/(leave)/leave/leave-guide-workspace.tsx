@@ -139,7 +139,7 @@ const MODULES: ModuleCard[] = [
     href: '/leave-types',
     title: 'Leave Types',
     description:
-      'Master categories and policies (paid, approval, half-day). Lieu is a separate Add Lieu path.',
+      'Master categories and policies (paid, approval, carry forward). Lieu is a separate Add Lieu path.',
     step: 'Setup',
     icon: <Tags className="h-5 w-5" />,
     resource: 'leave-types',

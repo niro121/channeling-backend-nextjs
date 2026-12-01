@@ -22,7 +22,7 @@ export default function SectionShiftTypeSummary({
     {
       label: 'Total Shift Types',
       value: String(summary.total),
-      subText: `${summary.categories} categories`,
+      subText: 'Hospital-wide templates',
       icon: <Clock className="h-4 w-4 text-teal-700" />,
       iconWrapClass: 'bg-teal-50'
     },

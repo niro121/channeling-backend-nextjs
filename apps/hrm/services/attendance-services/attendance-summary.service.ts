@@ -268,6 +268,7 @@ function applyDayStatus(acc: Accumulators, displayStatus: string) {
       acc.presentDays += 1;
       break;
     case 'late':
+    case 'late_major':
       acc.workingDays += 1;
       acc.presentDays += 1;
       acc.lateCount += 1;

@@ -116,13 +116,6 @@ export const leaveTypeColumns: ColumnDef<LeaveTypeRecord>[] = [
     )
   },
   {
-    accessorKey: 'allowHalfDay',
-    header: 'Half-day',
-    cell: ({ row }) => (
-      <BooleanBadge value={row.getValue('allowHalfDay') as boolean} />
-    )
-  },
-  {
     accessorKey: 'isLieuLeave',
     header: 'Lieu',
     cell: ({ row }) => (

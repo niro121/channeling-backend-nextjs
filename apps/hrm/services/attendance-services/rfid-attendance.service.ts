@@ -42,6 +42,7 @@ export function toLiveStatusLabel(input: {
 }): RfidLiveStatusLabel {
   if (input.status === 'on_leave') return 'Leave';
   if (input.status === 'late') return 'Late';
+  if (input.status === 'late_major') return 'Late (Major)';
   if (input.status === 'absent') return 'Absent';
   if (input.status === 'missing_punch') {
     if (input.flags.includes('missing_in')) return 'Missing In';
@@ -133,7 +134,9 @@ export async function getRfidAttendanceDashboard(
       ]);
 
     const present = days.filter((d) => d.status === 'present').length;
-    const late = days.filter((d) => d.status === 'late').length;
+    const late = days.filter(
+      (d) => d.status === 'late' || d.status === 'late_major'
+    ).length;
     const missingPunches = days.filter((d) => d.status === 'missing_punch').length;
     const absent = days.filter((d) => d.status === 'absent').length;
     const rosteredTotal = days.filter((d) => d.status !== 'not_rostered').length;

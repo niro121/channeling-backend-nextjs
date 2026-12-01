@@ -24,7 +24,6 @@ import {
 } from '@/app/actions/hr-admin-actions/change-staff.actions';
 import { getStaffShiftAssignmentCountAction } from '@/app/actions/staff-actions/staff.actions';
 import { EMPLOYEE_STATUS_OPTIONS } from '@/types/staff-employment-options';
-import { STAFF_CATEGORY_OPTIONS } from '@/types/staff-category';
 import type { ApplyChangeStaffPayload, ChangeStaffFormValues } from '@/types/change-staff';
 import { useChangeStaffUi } from './change-staff-ui-context';
 
@@ -168,8 +167,12 @@ export default function SectionChangeStaffForm() {
     []
   );
   const categoryOptions = useMemo(
-    () => STAFF_CATEGORY_OPTIONS.map((o) => ({ id: o.id, name: o.name })),
-    []
+    () =>
+      withOrphanOption(
+        formOptions.categories,
+        selectedMember?.categoryId ?? ''
+      ),
+    [formOptions.categories, selectedMember?.categoryId]
   );
 
   const departmentOptions = useMemo(

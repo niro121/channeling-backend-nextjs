@@ -35,7 +35,7 @@ type FormLeaveTypeProps = {
   initialValues?: Partial<LeaveTypeFormValues>;
   mode?: 'add' | 'edit';
   leaveTypeId?: string;
-  /** Normal types have no Lieu switch. Lieu path locks paid / half-day / CF policy. */
+  /** Normal types have no Lieu switch. Lieu path locks paid / CF policy. */
   variant?: LeaveTypeFormVariant;
 };
 
@@ -61,7 +61,6 @@ const emptyNormalValues: LeaveTypeFormValues = {
   description: '',
   isPaid: 'yes',
   requiresApproval: 'yes',
-  allowHalfDay: 'yes',
   isLieuLeave: false,
   carryForwardAllowed: 'no',
   maxDaysPerYear: '',
@@ -75,7 +74,6 @@ const emptyLieuValues: LeaveTypeFormValues = {
   description: 'Compensatory leave bank for Public Holiday Grant Lieu Leave.',
   isPaid: 'yes',
   requiresApproval: 'yes',
-  allowHalfDay: 'no',
   isLieuLeave: true,
   carryForwardAllowed: 'no',
   maxDaysPerYear: '',
@@ -93,9 +91,6 @@ const baseValidationSchema = Yup.object({
   requiresApproval: Yup.string()
     .oneOf(['yes', 'no'])
     .required('Approval required is required'),
-  allowHalfDay: Yup.string()
-    .oneOf(['yes', 'no'])
-    .required('Half-day allowed is required'),
   carryForwardAllowed: Yup.string()
     .oneOf(['yes', 'no'])
     .required('Carry forward allowed is required'),
@@ -132,7 +127,6 @@ export default function FormLeaveType({
       ? {
           isLieuLeave: true,
           isPaid: 'yes',
-          allowHalfDay: 'no',
           carryForwardAllowed: 'no',
           maxDaysPerYear: '',
           maxCarryForwardDays: ''
@@ -332,8 +326,8 @@ export default function FormLeaveType({
                           styleClasses={fieldStyleClasses}
                         />
                         <p className="text-xs text-muted-foreground md:col-span-2">
-                          Paid is fixed to Yes. Half-day and carry forward are
-                          not used for Lieu — balance comes from Public Holiday
+                          Paid is fixed to Yes. Carry forward is not used for
+                          Lieu — balance comes from Public Holiday
                           Grant Lieu Leave (+1 per grant).
                         </p>
                       </>
@@ -356,17 +350,6 @@ export default function FormLeaveType({
                           value={formik.values.requiresApproval}
                           onChange={(value) =>
                             formik.setFieldValue('requiresApproval', value)
-                          }
-                          required
-                          options={YES_NO_OPTIONS}
-                          styleClasses={fieldStyleClasses}
-                        />
-                        <CustomSelectField
-                          id="allowHalfDay"
-                          placeholder="Half-day Allowed"
-                          value={formik.values.allowHalfDay}
-                          onChange={(value) =>
-                            formik.setFieldValue('allowHalfDay', value)
                           }
                           required
                           options={YES_NO_OPTIONS}

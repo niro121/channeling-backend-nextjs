@@ -57,12 +57,14 @@ export default async function EditStaffPage({ params }: EditStaffPageProps) {
         departments: [],
         designations: [],
         grades: [],
+        categories: [],
         rosters: [] as Array<{ id: string; name: string; departmentId: string }>
       }
     : (employmentOptsRes.data ?? {
         departments: [],
         designations: [],
         grades: [],
+        categories: [],
         rosters: []
       });
 

@@ -67,6 +67,11 @@ export const RESOURCES: HrmPermissionResource[] = [
     group: 'HR Administration'
   },
   {
+    id: 'staff-categories',
+    name: 'Staff Categories',
+    group: 'HR Administration'
+  },
+  {
     id: 'staff-specialities',
     name: 'Staff Specialities',
     group: 'HR Administration'

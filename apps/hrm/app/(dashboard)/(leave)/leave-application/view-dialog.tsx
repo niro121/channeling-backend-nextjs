@@ -52,14 +52,7 @@ export function LeaveApplicationViewDialog({
             <DetailItem label="Staff">{record.staffName}</DetailItem>
             <DetailItem label="Leave type">{record.leaveType}</DetailItem>
             <DetailItem label="Days">
-              <span className="tabular-nums">
-                {record.days}
-                {record.halfDaySession === 'AM'
-                  ? ' (Morning)'
-                  : record.halfDaySession === 'PM'
-                    ? ' (Afternoon)'
-                    : ''}
-              </span>
+              <span className="tabular-nums">{record.days}</span>
             </DetailItem>
             <DetailItem label="From">{record.fromDate}</DetailItem>
             <DetailItem label="To">{record.toDate}</DetailItem>

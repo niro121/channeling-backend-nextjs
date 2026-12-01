@@ -249,7 +249,11 @@ async function buildDepartmentReport(
   for (const day of attendanceDays) {
     const deptId = staffDeptLookup.get(day.staffId);
     if (!deptId) continue;
-    if (day.status === 'present' || day.status === 'late') {
+    if (
+      day.status === 'present' ||
+      day.status === 'late' ||
+      day.status === 'late_major'
+    ) {
       if (!presentByDept.has(deptId)) presentByDept.set(deptId, new Set());
       presentByDept.get(deptId)!.add(day.staffId);
     }

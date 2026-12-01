@@ -8,7 +8,7 @@ export function emptyDesignationFormValues(): DesignationFormValues {
   return {
     name: '',
     code: '',
-    categoryId: '',
+    clinicalType: '',
     description: ''
   };
 }
@@ -19,7 +19,7 @@ export function designationRecordToFormValues(
   return {
     name: record.name,
     code: record.code,
-    categoryId: record.categoryId,
+    clinicalType: record.clinicalType,
     description: record.description
   };
 }
@@ -31,8 +31,12 @@ export function mapDesignationToUiRecord(
     id: record.id,
     code: record.code,
     name: record.name,
-    categoryId: record.categoryId,
+    clinicalType: record.clinicalType,
     description: record.description,
+    inUse: record.inUse,
+    staffCount: record.staffCount,
+    vacancyRequestCount: record.vacancyRequestCount,
+    jobPostCount: record.jobPostCount,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     createdByUser: {
@@ -42,7 +46,6 @@ export function mapDesignationToUiRecord(
     updatedByUser: {
       name: record.updatedUser?.name ?? '—',
       role: undefined
-    },
-    staffCount: record.staffCount
+    }
   };
 }

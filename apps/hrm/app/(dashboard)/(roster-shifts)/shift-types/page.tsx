@@ -18,7 +18,6 @@ type SearchParams = {
     limit?: string;
     code?: string;
     name?: string;
-    category?: string;
     nightShift?: string;
     overnight?: string;
     status?: string;
@@ -27,7 +26,6 @@ type SearchParams = {
 
 const EMPTY_SUMMARY: ShiftTypeSummary = {
   total: 0,
-  categories: 0,
   active: 0,
   nightOrOvernight: 0,
   holidayEligible: 0
@@ -53,7 +51,6 @@ export default async function ShiftTypesPage({ searchParams }: SearchParams) {
   const filters: ShiftTypeFilterValues = {
     code: params?.code ?? '',
     name: params?.name ?? '',
-    categoryId: params?.category ?? '',
     nightShift: params?.nightShift ?? '',
     overnight: params?.overnight ?? '',
     status: params?.status ?? ''
@@ -64,7 +61,6 @@ export default async function ShiftTypesPage({ searchParams }: SearchParams) {
     limit: params?.limit,
     code: params?.code,
     name: params?.name,
-    category: params?.category,
     nightShift: params?.nightShift,
     overnight: params?.overnight,
     status: params?.status
@@ -103,13 +99,13 @@ export default async function ShiftTypesPage({ searchParams }: SearchParams) {
       data: exportResponse.data.map((row) => ({
         code: row.code,
         name: row.name,
-        category: row.category,
         startTime: row.startTime,
         endTime: row.endTime,
         durationHours: row.durationHours,
         nightShift: row.isNightShift ? 'Yes' : 'No',
         overnight: row.isOvernight ? 'Yes' : 'No',
         holidayEligible: row.holidayEligible ? 'Yes' : 'No',
+        holidayMode: row.holidayMode === 'works_through' ? 'Works through' : 'Observes',
         status: row.status,
         updatedBy: row.updatedUser?.name ?? '',
         updatedAt: row.updatedAt,
