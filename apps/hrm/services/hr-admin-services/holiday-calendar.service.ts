@@ -329,7 +329,11 @@ export async function updateHolidayCalendar(
 
     const existing = await prisma.holidayCalendar.findUnique({
       where: { id },
-      select: { id: true }
+      select: {
+        id: true,
+        date: true,
+        _count: { select: { allocations: true } }
+      }
     });
     if (!existing) {
       return { success: false, error: { message: 'Holiday not found' } };
@@ -347,6 +351,22 @@ export async function updateHolidayCalendar(
     }
 
     const date = startOfDayUtc(parsed.data.date);
+    const existingDate = startOfDayUtc(existing.date);
+    const dateChanged = date.getTime() !== existingDate.getTime();
+    if (existing._count.allocations > 0 && dateChanged) {
+      return {
+        success: false,
+        error: {
+          message: `Cannot change date — ${existing._count.allocations} public holiday shift(s) reference this holiday. Name and type can still be updated.`,
+          issues: {
+            date: [
+              'Date is locked while public holiday shifts reference this holiday.'
+            ]
+          }
+        }
+      };
+    }
+
     const duplicate = await findDuplicateDate(date, id);
     if (duplicate) {
       return {

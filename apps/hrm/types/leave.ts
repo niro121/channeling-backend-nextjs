@@ -44,15 +44,6 @@ export const LEAVE_APPLICATION_STATUSES = [
 
 export type LeaveApplicationStatus = (typeof LEAVE_APPLICATION_STATUSES)[number];
 
-/** Stored on LeaveApplication.halfDaySession when days = 0.5. */
-export const LEAVE_HALF_DAY_SESSIONS = ['AM', 'PM'] as const;
-export type LeaveHalfDaySession = (typeof LEAVE_HALF_DAY_SESSIONS)[number];
-
-export const LEAVE_HALF_DAY_SESSION_OPTIONS = [
-  { id: 'AM', name: 'Morning' },
-  { id: 'PM', name: 'Afternoon' }
-] as const;
-
 export type LeaveApplicationShiftRow = {
   shiftLabel: string;
   from: string | Date;
@@ -105,10 +96,6 @@ export type LeaveApplicationRecord = {
   utilizedSnapshot?: number | null;
   balanceSnapshot?: number | null;
   shifts?: LeaveApplicationShiftRow[];
-  allowHalfDay?: boolean;
-  isHalfDay?: boolean;
-  /** "AM" | "PM" when half-day; null/undefined for full-day. */
-  halfDaySession?: LeaveHalfDaySession | string | null;
   createdAt: string | Date;
   updatedAt: string | Date;
   createdBy?: string | null;
@@ -149,9 +136,6 @@ export type LeaveApplicationFormValues = {
   lieuShiftId: string;
   comment: string;
   outWithCancel: boolean;
-  isHalfDay: boolean;
-  /** "" until user picks Morning/Afternoon; payload maps to AM|PM|null. */
-  halfDaySession: string;
 };
 
 /** Statuses that may be hard-deleted (approved must Cancel first). */
@@ -173,8 +157,6 @@ export type LeaveApplicationPayload = {
   approverId?: string | null;
   comment?: string | null;
   outWithCancel?: boolean;
-  isHalfDay?: boolean;
-  halfDaySession?: LeaveHalfDaySession | string | null;
   lieuShiftId?: string | null;
   lieuShiftLabel?: string | null;
   entitleSnapshot?: number | null;
@@ -304,7 +286,6 @@ export type LeaveTypeRecord = {
   status: number;
   isPaid: boolean;
   requiresApproval: boolean;
-  allowHalfDay: boolean;
   isLieuLeave: boolean;
   carryForwardAllowed: boolean;
   maxDaysPerYear?: number | null;
@@ -329,7 +310,6 @@ export type LeaveTypeOption = Pick<
   | 'id'
   | 'name'
   | 'code'
-  | 'allowHalfDay'
   | 'isLieuLeave'
   | 'requiresApproval'
   | 'carryForwardAllowed'
@@ -345,7 +325,6 @@ export type GetLeaveTypesParams = {
   status?: string;
   isPaid?: string;
   requiresApproval?: string;
-  allowHalfDay?: string;
   isLieuLeave?: string;
 };
 
@@ -361,7 +340,6 @@ export type LeaveTypeFormValues = {
   description: string;
   isPaid: string; // yes | no
   requiresApproval: string; // yes | no
-  allowHalfDay: string; // yes | no
   isLieuLeave: boolean;
   carryForwardAllowed: string; // yes | no
   maxDaysPerYear: string;
@@ -375,7 +353,6 @@ export type LeaveTypePayload = {
   description?: string | null;
   isPaid: boolean;
   requiresApproval: boolean;
-  allowHalfDay: boolean;
   isLieuLeave: boolean;
   carryForwardAllowed: boolean;
   maxDaysPerYear?: number | null;
@@ -383,7 +360,7 @@ export type LeaveTypePayload = {
   status: number;
 };
 
-/** Prefer multiples of 0.5 for whole / half days. */
+/** Entitlement amounts: prefer multiples of 0.5 (application days are whole days only). */
 export function isValidLeaveDayAmount(days: number): boolean {
   if (!Number.isFinite(days) || days < 0) return false;
   return Math.abs(days * 2 - Math.round(days * 2)) < 1e-9;

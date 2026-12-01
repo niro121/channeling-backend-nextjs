@@ -8,6 +8,11 @@ export type ManageRosterAuditUser = {
 export type ManageRosterDepartmentOption = {
   id: string;
   name: string;
+  /** Raw department name (no institution suffix). */
+  departmentName?: string;
+  institutionId?: number;
+  institutionName?: string;
+  institutionCode?: string;
 };
 
 export type ManageRosterUiRecord = {
@@ -18,6 +23,10 @@ export type ManageRosterUiRecord = {
   departmentId: string;
   /** Resolved from Department relation */
   departmentName: string;
+  /** From Department.institution */
+  institutionId: number | null;
+  institutionName: string;
+  institutionCode: string;
   shiftsPerPersonPerDay: number;
   assignedStaffCount: number;
   activeShiftCount: number;
@@ -58,6 +67,9 @@ export type ManageRosterServiceRecord = {
   name: string;
   departmentId: string;
   departmentName: string;
+  institutionId: number | null;
+  institutionName: string;
+  institutionCode: string;
   shiftsPerPersonPerDay: number;
   assignedStaffCount: number;
   activeShiftCount: number;

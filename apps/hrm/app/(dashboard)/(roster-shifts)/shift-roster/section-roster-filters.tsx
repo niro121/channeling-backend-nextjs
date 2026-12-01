@@ -1,9 +1,8 @@
 'use client';
 
-import { Suspense, useState } from 'react';
-import { Copy, Printer, Search } from 'lucide-react';
+import { Suspense } from 'react';
+import { Search } from 'lucide-react';
 import {
-  Button,
   Combobox,
   DateRangePicker,
   Input,
@@ -30,29 +29,6 @@ type SectionRosterFiltersProps = {
   rosterOptions: RosterFilterOption[];
   designationOptions: RosterFilterOption[];
   staffGradeOptions: RosterFilterOption[];
-  onCopyPreviousWeek: (values: {
-    department?: string;
-    unit?: string;
-    roster?: string;
-    designation?: string;
-    staffGrade?: string;
-    fromDate: string;
-    toDate: string;
-  }) => void;
-  onCopyPreviousMonth: (values: {
-    department?: string;
-    unit?: string;
-    roster?: string;
-    designation?: string;
-    staffGrade?: string;
-    fromDate: string;
-    toDate: string;
-  }) => void;
-  onPrintBlank: () => void | Promise<void>;
-  onPrintFilled: () => void | Promise<void>;
-  onHideStaffMeta: () => void;
-  onShowStaffMeta: () => void;
-  staffMetaVisible: boolean;
 };
 
 function SectionRosterFiltersInner({
@@ -61,28 +37,8 @@ function SectionRosterFiltersInner({
   unitOptions,
   rosterOptions,
   designationOptions,
-  staffGradeOptions,
-  onCopyPreviousWeek,
-  onCopyPreviousMonth,
-  onPrintBlank,
-  onPrintFilled,
-  onHideStaffMeta,
-  onShowStaffMeta,
-  staffMetaVisible
+  staffGradeOptions
 }: SectionRosterFiltersProps) {
-  const [draftDates, setDraftDates] = useState({
-    fromDate: initial.fromDate ?? '',
-    toDate: initial.toDate ?? ''
-  });
-  const [draftMeta, setDraftMeta] = useState({
-    department: initial.departmentId ?? '',
-    unit: initial.unitId ?? '',
-    roster: initial.rosterId ?? '',
-    designation: initial.designationId ?? '',
-    staffGrade: initial.staffGradeId ?? ''
-  });
-  const [printing, setPrinting] = useState<'blank' | 'filled' | null>(null);
-
   const initialValues = {
     department: initial.departmentId ?? '',
     unit: initial.unitId ?? '',
@@ -92,25 +48,6 @@ function SectionRosterFiltersInner({
     fromDate: initial.fromDate ?? '',
     toDate: initial.toDate ?? '',
     search: initial.staffSearch ?? ''
-  };
-
-  const workflowPayload = () => ({
-    department: draftMeta.department || undefined,
-    unit: draftMeta.unit || undefined,
-    roster: draftMeta.roster || undefined,
-    designation: draftMeta.designation || undefined,
-    staffGrade: draftMeta.staffGrade || undefined,
-    fromDate: draftDates.fromDate,
-    toDate: draftDates.toDate
-  });
-
-  const runPrint = async (mode: 'blank' | 'filled') => {
-    setPrinting(mode);
-    try {
-      await (mode === 'blank' ? onPrintBlank() : onPrintFilled());
-    } finally {
-      setPrinting(null);
-    }
   };
 
   return (
@@ -125,19 +62,6 @@ function SectionRosterFiltersInner({
           buttonLabel="Load Roster"
           showClearButton
           preserveQueryKeys={['limit']}
-          onValuesChange={(values) => {
-            setDraftDates({
-              fromDate: values.fromDate ?? '',
-              toDate: values.toDate ?? ''
-            });
-            setDraftMeta({
-              department: values.department ?? '',
-              unit: values.unit ?? '',
-              roster: values.roster ?? '',
-              designation: values.designation ?? '',
-              staffGrade: values.staffGrade ?? ''
-            });
-          }}
           searchButton={{
             variant: 'default',
             className: 'h-10 shrink-0 gap-2'
@@ -244,71 +168,6 @@ function SectionRosterFiltersInner({
             </div>
           )}
         </FilterWrapper>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-9"
-            disabled={!staffMetaVisible}
-            onClick={onHideStaffMeta}
-          >
-            Hide
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-9"
-            disabled={staffMetaVisible}
-            onClick={onShowStaffMeta}
-          >
-            Visible
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-9 gap-1.5"
-            onClick={() => onCopyPreviousWeek(workflowPayload())}
-          >
-            <Copy className="h-3.5 w-3.5" />
-            Copy Previous Week
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-9 gap-1.5"
-            onClick={() => onCopyPreviousMonth(workflowPayload())}
-          >
-            <Copy className="h-3.5 w-3.5" />
-            Copy Previous Month
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-9 gap-1.5"
-            disabled={printing !== null}
-            onClick={() => void runPrint('blank')}
-          >
-            <Printer className="h-3.5 w-3.5" />
-            {printing === 'blank' ? 'Printing…' : 'Print Blank Roster'}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-9 gap-1.5"
-            disabled={printing !== null}
-            onClick={() => void runPrint('filled')}
-          >
-            <Printer className="h-3.5 w-3.5" />
-            {printing === 'filled' ? 'Printing…' : 'Print Filled Roster'}
-          </Button>
-        </div>
       </div>
     </div>
   );

@@ -32,7 +32,6 @@ type SearchParams = {
     status?: string;
     isPaid?: string;
     requiresApproval?: string;
-    allowHalfDay?: string;
   }>;
 };
 
@@ -60,8 +59,7 @@ export default async function LeaveTypesPage({ searchParams }: SearchParams) {
       keyword: params?.keyword,
       status: params?.status,
       isPaid: params?.isPaid,
-      requiresApproval: params?.requiresApproval,
-      allowHalfDay: params?.allowHalfDay
+      requiresApproval: params?.requiresApproval
     }),
     getLieuLeaveTypeAction()
   ]);
@@ -79,8 +77,7 @@ export default async function LeaveTypesPage({ searchParams }: SearchParams) {
       keyword: params?.keyword,
       status: params?.status,
       isPaid: params?.isPaid,
-      requiresApproval: params?.requiresApproval,
-      allowHalfDay: params?.allowHalfDay
+      requiresApproval: params?.requiresApproval
     });
 
     if (!exportResponse.success || !exportResponse.data?.length) {
@@ -100,7 +97,6 @@ export default async function LeaveTypesPage({ searchParams }: SearchParams) {
         status: row.status === 1 ? 'Published' : 'Unpublished',
         paidType: row.isPaid ? 'Paid' : 'Unpaid',
         approvalRequired: row.requiresApproval ? 'Yes' : 'No',
-        halfDayAllowed: row.allowHalfDay ? 'Yes' : 'No',
         isLieuLeave: row.isLieuLeave ? 'Yes' : 'No',
         carryForwardAllowed: row.carryForwardAllowed ? 'Yes' : 'No',
         updatedBy: row.updatedUser?.name ?? '',
@@ -138,7 +134,6 @@ export default async function LeaveTypesPage({ searchParams }: SearchParams) {
               status={params?.status}
               isPaid={params?.isPaid}
               requiresApproval={params?.requiresApproval}
-              allowHalfDay={params?.allowHalfDay}
             />
           }
           toolbarRight={
@@ -192,7 +187,6 @@ export default async function LeaveTypesPage({ searchParams }: SearchParams) {
                     'Status',
                     'Paid Type',
                     'Approval Required',
-                    'Half-day Allowed',
                     'Lieu',
                     'Carry Forward Allowed',
                     'Updated By',
@@ -206,7 +200,6 @@ export default async function LeaveTypesPage({ searchParams }: SearchParams) {
                     'status',
                     'paidType',
                     'approvalRequired',
-                    'halfDayAllowed',
                     'isLieuLeave',
                     'carryForwardAllowed',
                     'updatedBy',

@@ -8,6 +8,10 @@ import {
   resolveAuthUsers,
   type AuthUserSummary
 } from '@/lib/helpers/resolve-auth-users.helper';
+import {
+  getInstitutionName,
+  getInstitutionShortCode
+} from '@/types/institution';
 import type {
   AssignStaffToManageRosterPayload,
   GetManageRosterParams,
@@ -95,7 +99,7 @@ type ManageRosterRow = {
   updatedAt: Date;
   createdBy: string | null;
   updatedBy: string | null;
-  department: { id: string; name: string } | null;
+  department: { id: string; name: string; institution: number } | null;
 };
 
 type ManageRosterUsage = {
@@ -420,12 +424,20 @@ function mapServiceRecord(
   },
   usage: ManageRosterUsage = emptyUsage()
 ): ManageRosterServiceRecord {
+  const institutionId =
+    typeof record.department?.institution === 'number'
+      ? record.department.institution
+      : null;
+
   return {
     id: record.id,
     code: record.code,
     name: record.name,
     departmentId: record.departmentId,
     departmentName: record.department?.name ?? '',
+    institutionId,
+    institutionName: getInstitutionName(institutionId),
+    institutionCode: getInstitutionShortCode(institutionId),
     shiftsPerPersonPerDay: record.shiftsPerPersonPerDay,
     assignedStaffCount: usage.staffMembershipCount,
     activeShiftCount: usage.activeShiftCount,
@@ -472,7 +484,7 @@ const manageRosterSelect = {
   createdBy: true,
   updatedBy: true,
   department: {
-    select: { id: true, name: true }
+    select: { id: true, name: true, institution: true }
   }
 } as const;
 

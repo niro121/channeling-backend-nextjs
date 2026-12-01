@@ -8,6 +8,7 @@ import {
   bulkCreatePublicHolidayShifts,
   createPublicHolidayShift,
   deletePublicHolidayShift,
+  deletePublicHolidayShifts,
   getPublicHolidayShiftConflictPreview,
   getPublicHolidayShiftFilterOptions,
   getPublicHolidayShiftFormOptions,
@@ -418,6 +419,42 @@ export async function deletePublicHolidayShiftAction(id: string) {
         message: error.message ?? 'Error deleting data. Please try again later'
       }
     };
+  }
+}
+
+export async function bulkDeletePublicHolidayShiftsAction(ids: string[]) {
+  await requirePermission('shift-roster', 'delete');
+  try {
+    const auditUser = await getAuditUser();
+    const result = await deletePublicHolidayShifts(ids, auditUser);
+
+    if ((result.data?.deleted ?? 0) > 0) {
+      revalidateHolidayPaths();
+    }
+
+    if (!result.success) {
+      throw new Error(
+        result.error?.message ??
+          'Error deleting records. Please try again later'
+      );
+    }
+
+    if (auditUser?.id) {
+      logActivityNonBlocking({
+        userId: auditUser.id,
+        action: 'shift.holiday.bulkDeleted',
+        entityType: 'RosterAllocation',
+        importance: 'high',
+        metadata: { count: result.data?.deleted ?? ids.length }
+      });
+    }
+
+    return true;
+  } catch (error: any) {
+    console.error('bulkDeletePublicHolidayShiftsAction error:', error);
+    throw new Error(
+      error.message ?? 'Error deleting records. Please try again later'
+    );
   }
 }
 

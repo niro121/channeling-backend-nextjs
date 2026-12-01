@@ -113,6 +113,7 @@ export function toDailyDisplayStatus(
   if (s === 'day_off' || s === 'not_rostered') return 'day_off';
   if (s === 'missing_punch') return 'missing_punch';
   if (s === 'late') return 'late';
+  if (s === 'late_major') return 'late_major';
   if (s === 'absent') return 'absent';
   if (s === 'present') {
     if (flags.includes('early_exit')) return 'early_out';
@@ -162,6 +163,10 @@ function deriveRemarks(input: {
       return input.lateMinutes
         ? `Late by ${formatDurationMinutes(input.lateMinutes)}`
         : 'Late arrival';
+    case 'late_major':
+      return input.lateMinutes
+        ? `Major late by ${formatDurationMinutes(input.lateMinutes)} (exception for HR)`
+        : 'Major late arrival (exception for HR)';
     case 'early_out':
       return input.earlyOutMinutes
         ? `Left early by ${formatDurationMinutes(input.earlyOutMinutes)}`
@@ -233,6 +238,9 @@ function matchesDisplayStatusFilter(
     return (
       displayStatus === 'early_out' || flags.includes('early_exit')
     );
+  }
+  if (filterStatus === 'late') {
+    return displayStatus === 'late' || displayStatus === 'late_major';
   }
   if (filterStatus === 'leave') {
     return displayStatus === 'leave';
@@ -565,7 +573,9 @@ export async function getDailyAttendanceRegister(
 
       if (displayStatus === 'present') present += 1;
       if (displayStatus === 'absent') absent += 1;
-      if (displayStatus === 'late') lateCount += 1;
+      if (displayStatus === 'late' || displayStatus === 'late_major') {
+        lateCount += 1;
+      }
       if (displayStatus === 'early_out' || day.flags.includes('early_exit')) {
         earlyOutCount += 1;
       }

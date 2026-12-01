@@ -27,12 +27,16 @@ import { getInstitutionName } from '@/types/institution';
 import {
   DEFAULT_HOLIDAY_PAY_RATE,
   HOLIDAY_PAY_RATES,
+  PUBLIC_HOLIDAY_SHIFT_EDITABLE_STATUSES,
+  PUBLIC_HOLIDAY_SHIFT_EDITABLE_STATUS_OPTIONS,
+  PUBLIC_HOLIDAY_SHIFT_STATUSES,
   PUBLIC_HOLIDAY_SHIFT_STATUS_OPTIONS,
   type GetPublicHolidayShiftsParams,
   type HolidayPayRate,
   type PublicHolidayBulkCreateResult,
   type PublicHolidayBulkShiftPayload,
   type PublicHolidayShiftConflictPreview,
+  type PublicHolidayShiftEditableStatus,
   type PublicHolidayShiftFilterOptions,
   type PublicHolidayShiftFormOptions,
   type PublicHolidayShiftHistoryEntry,
@@ -45,6 +49,78 @@ import {
 const holidayPayRateSchema = z.enum(
   HOLIDAY_PAY_RATES as unknown as [HolidayPayRate, ...HolidayPayRate[]]
 );
+
+/** Includes system + legacy draft so edit-locked forms can round-trip. */
+const phStatusSchema = z.enum([
+  ...PUBLIC_HOLIDAY_SHIFT_STATUSES,
+  'draft'
+] as unknown as [string, ...string[]]);
+
+function normalizePhEditableStatus(
+  value: string | null | undefined
+): PublicHolidayShiftEditableStatus {
+  if (
+    value &&
+    (PUBLIC_HOLIDAY_SHIFT_EDITABLE_STATUSES as readonly string[]).includes(
+      value
+    )
+  ) {
+    return value as PublicHolidayShiftEditableStatus;
+  }
+  // Legacy draft / unknown → pending
+  return 'pending_approval';
+}
+
+/**
+ * Soft warn when other roster duties already exist on the holiday date
+ * (Fill may have left a standing cell). User must Continue via acknowledgedWarnings.
+ */
+async function assertOtherDutiesSoftWarn(input: {
+  staffId: string;
+  dutyDate: Date;
+  excludeAllocationId?: string | null;
+  acknowledgedWarnings?: boolean;
+}): Promise<
+  | { ok: true }
+  | { ok: false; softWarnings: string[]; requiresAck: true }
+> {
+  if (input.acknowledgedWarnings) return { ok: true };
+
+  const excludeId = input.excludeAllocationId?.trim() || null;
+  const others = await prisma.rosterAllocation.findMany({
+    where: {
+      staffId: input.staffId,
+      date: input.dutyDate,
+      ...(excludeId ? { id: { not: excludeId } } : {})
+    },
+    select: {
+      shiftType: {
+        select: { name: true, chipLabel: true, startTime: true, endTime: true }
+      }
+    },
+    take: 5
+  });
+
+  if (others.length === 0) return { ok: true };
+
+  const labels = others
+    .map((row) => {
+      const name =
+        row.shiftType.chipLabel?.trim() ||
+        row.shiftType.name ||
+        'Shift';
+      return `${name} (${row.shiftType.startTime}–${row.shiftType.endTime})`;
+    })
+    .join('; ');
+
+  return {
+    ok: false,
+    softWarnings: [
+      `This staff already has duty that day: ${labels}. Continue to add a public holiday shift as well (day limits and time overlap still apply).`
+    ],
+    requiresAck: true
+  };
+}
 
 const PUBLISHED_LOCK_MESSAGE =
   'This date is already published. Use a roster amendment before changing it.';
@@ -120,7 +196,7 @@ const holidayShiftPayloadSchema = z.object({
   dutyRoomId: z.string().optional().nullable(),
   grantLieuLeave: z.boolean().optional().default(false),
   sendToPayroll: z.boolean().optional().default(false),
-  status: z.string().optional().default('pending_approval'),
+  status: phStatusSchema.optional().default('pending_approval'),
   remarks: z.string().max(500).optional().nullable(),
   acknowledgedWarnings: z.boolean().optional()
 });
@@ -717,7 +793,7 @@ export async function getPublicHolidayShiftFormOptions(): Promise<{
           locationId: r.locationId
         })),
         payRates: HOLIDAY_PAY_RATES.map((id) => ({ id, name: `${id}x` })),
-        statuses: PUBLIC_HOLIDAY_SHIFT_STATUS_OPTIONS
+        statuses: PUBLIC_HOLIDAY_SHIFT_EDITABLE_STATUS_OPTIONS
       }
     };
   } catch (error: any) {
@@ -764,9 +840,16 @@ export async function getPublicHolidayShiftConflictPreview(input: {
 
     const snapshot = await getStaffSnapshot(staffId);
     const { limit } = await getShiftsPerPersonPerDayLimit(snapshot?.roster);
+    const candidate = shiftTypeId
+      ? await prisma.shiftType.findUnique({
+          where: { id: shiftTypeId },
+          select: { startTime: true }
+        })
+      : null;
     const dayLimit = await assertStaffDayShiftLimit({
       staffId,
       date: dutyDate,
+      startTime: candidate?.startTime,
       rosterCode: snapshot?.roster,
       excludeAllocationId: excludeId,
       issueField: 'dutyDate'
@@ -823,7 +906,7 @@ export async function getPublicHolidayShiftConflictPreview(input: {
       const labels = allocations
         .map((row) => `${row.shiftLabel} (${row.startTime}–${row.endTime})`)
         .join('; ');
-      infoMessage = `Also rostered that day: ${labels}. Day limit ${limit} (currently ${allocations.length}).`;
+      infoMessage = `Also rostered that day: ${labels}. Day limit ${limit} (currently ${allocations.length}). Saving will ask you to Continue.`;
     }
 
     return {
@@ -941,6 +1024,22 @@ export async function createPublicHolidayShift(
       };
     }
 
+    const otherDutiesWarn = await assertOtherDutiesSoftWarn({
+      staffId: data.staffId,
+      dutyDate,
+      acknowledgedWarnings: data.acknowledgedWarnings
+    });
+    if (!otherDutiesWarn.ok) {
+      return {
+        success: false,
+        error: {
+          message: otherDutiesWarn.softWarnings[0],
+          softWarnings: otherDutiesWarn.softWarnings,
+          requiresAck: true
+        }
+      };
+    }
+
     const periodFrom = addDays(dutyDate, -dutyDate.getUTCDay());
     const periodTo = addDays(periodFrom, 6);
 
@@ -957,7 +1056,8 @@ export async function createPublicHolidayShift(
         comments: data.remarks?.trim() ?? '',
         acknowledgedWarnings: data.acknowledgedWarnings
       },
-      user
+      user,
+      { holidayDuty: true }
     );
 
     if (!draftResult.success || !draftResult.data?.id) {
@@ -973,6 +1073,7 @@ export async function createPublicHolidayShift(
     }
 
     const auditUser = toAuditUser(user);
+    const nextStatus = normalizePhEditableStatus(data.status);
     await prisma.rosterAllocation.update({
       where: { id: draftResult.data.id },
       data: {
@@ -986,7 +1087,7 @@ export async function createPublicHolidayShift(
         dutyRoomId: data.dutyRoomId?.trim() || null,
         grantLieuLeave: data.grantLieuLeave ?? false,
         sendToPayroll: data.sendToPayroll ?? false,
-        status: data.status || 'pending_approval',
+        status: nextStatus,
         updatedBy: auditUser?.id
       }
     });
@@ -1093,10 +1194,23 @@ export async function bulkCreatePublicHolidayShifts(
       acknowledgedWarnings: data.acknowledgedWarnings
     });
 
-    if (!leaveWarn.ok || !weeklyOffWarn.ok) {
+    const otherDutyWarnings: string[] = [];
+    if (!data.acknowledgedWarnings) {
+      for (const staffId of staffIds) {
+        const other = await assertOtherDutiesSoftWarn({
+          staffId,
+          dutyDate,
+          acknowledgedWarnings: false
+        });
+        if (!other.ok) otherDutyWarnings.push(...other.softWarnings);
+      }
+    }
+
+    if (!leaveWarn.ok || !weeklyOffWarn.ok || otherDutyWarnings.length > 0) {
       const softWarnings = [
         ...(!leaveWarn.ok ? leaveWarn.softWarnings : []),
-        ...(!weeklyOffWarn.ok ? weeklyOffWarn.softWarnings : [])
+        ...(!weeklyOffWarn.ok ? weeklyOffWarn.softWarnings : []),
+        ...otherDutyWarnings
       ];
       return {
         success: false,
@@ -1275,6 +1389,23 @@ export async function updatePublicHolidayShift(
         };
       }
 
+      const otherDutiesWarn = await assertOtherDutiesSoftWarn({
+        staffId: data.staffId,
+        dutyDate,
+        excludeAllocationId: id,
+        acknowledgedWarnings: data.acknowledgedWarnings
+      });
+      if (!otherDutiesWarn.ok) {
+        return {
+          success: false,
+          error: {
+            message: otherDutiesWarn.softWarnings[0],
+            softWarnings: otherDutiesWarn.softWarnings,
+            requiresAck: true
+          }
+        };
+      }
+
       const snapshot = await getStaffSnapshot(data.staffId);
       if (!snapshot) return { success: false, error: { message: 'Staff member not found' } };
 
@@ -1295,7 +1426,8 @@ export async function updatePublicHolidayShift(
           comments: data.remarks?.trim() ?? '',
           acknowledgedWarnings: data.acknowledgedWarnings
         },
-        user
+        user,
+        { holidayDuty: true }
       );
       if (!draftResult.success) {
         return {
@@ -1335,6 +1467,12 @@ export async function updatePublicHolidayShift(
       };
     }
 
+    const systemLockedStatus =
+      existing.status === 'published' || existing.status === 'amended';
+    const nextStatus = systemLockedStatus
+      ? existing.status
+      : normalizePhEditableStatus(data.status);
+
     const auditUser = toAuditUser(user);
     await prisma.rosterAllocation.update({
       where: { id },
@@ -1349,7 +1487,7 @@ export async function updatePublicHolidayShift(
         dutyRoomId: data.dutyRoomId?.trim() || null,
         grantLieuLeave: data.grantLieuLeave ?? false,
         sendToPayroll: data.sendToPayroll ?? false,
-        status: data.status || 'pending_approval',
+        status: nextStatus,
         comments: data.remarks?.trim() ?? '',
         updatedBy: auditUser?.id
       }
@@ -1429,6 +1567,97 @@ export async function deletePublicHolidayShift(
   } catch (error: any) {
     console.error('deletePublicHolidayShift error:', error);
     return { success: false, error: { message: error.message || 'Failed to delete holiday shift' } };
+  }
+}
+
+export async function deletePublicHolidayShifts(
+  ids: string[],
+  user?: AuditUser
+): Promise<{
+  success: boolean;
+  data?: { deleted: number; locked: number; failed: number };
+  message?: string;
+  error?: { message?: string };
+}> {
+  try {
+    if (!ids?.length) {
+      return {
+        success: false,
+        error: { message: 'No holiday shift IDs provided' }
+      };
+    }
+
+    let deleted = 0;
+    let locked = 0;
+    let failed = 0;
+
+    for (const id of ids) {
+      const result = await deletePublicHolidayShift(id, user);
+      if (result.success) {
+        deleted += 1;
+        continue;
+      }
+      const message = result.error?.message ?? '';
+      if (message === PUBLISHED_LOCK_MESSAGE || /published/i.test(message)) {
+        locked += 1;
+      } else {
+        failed += 1;
+      }
+    }
+
+    if (deleted === 0) {
+      if (locked > 0 && failed === 0) {
+        return {
+          success: false,
+          data: { deleted, locked, failed },
+          error: {
+            message:
+              'Selected holiday shifts are published or amended. Use Roster Amendments before removing them.'
+          }
+        };
+      }
+      return {
+        success: false,
+        data: { deleted, locked, failed },
+        error: {
+          message:
+            locked > 0
+              ? `${locked} published/amended (use Roster Amendments); ${failed} could not be deleted.`
+              : 'No holiday shifts could be deleted.'
+        }
+      };
+    }
+
+    if (locked > 0 || failed > 0) {
+      const parts = [`${deleted} deleted`];
+      if (locked > 0) {
+        parts.push(
+          `${locked} published/amended (use Roster Amendments)`
+        );
+      }
+      if (failed > 0) {
+        parts.push(`${failed} failed`);
+      }
+      return {
+        success: false,
+        data: { deleted, locked, failed },
+        error: { message: parts.join('. ') + '.' }
+      };
+    }
+
+    return {
+      success: true,
+      data: { deleted, locked, failed },
+      message: `${deleted} holiday shift${deleted === 1 ? '' : 's'} deleted successfully`
+    };
+  } catch (error: any) {
+    console.error('deletePublicHolidayShifts error:', error);
+    return {
+      success: false,
+      error: {
+        message: error.message || 'Failed to delete holiday shifts'
+      }
+    };
   }
 }
 

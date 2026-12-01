@@ -248,6 +248,18 @@ export default function SheetHolidayForm({
   const rooms = formOptions?.rooms ?? [];
   const payRates = formOptions?.payRates ?? [];
   const statuses = formOptions?.statuses ?? [];
+  const isLocked =
+    isEdit &&
+    (record?.status === 'published' || record?.status === 'amended');
+  const statusSelectOptions = isLocked
+    ? [
+        {
+          id: record!.status,
+          name:
+            record!.status === 'published' ? 'Published' : 'Amended'
+        }
+      ]
+    : statuses;
 
   /** Active + holidayEligible; on edit, keep the current shift even if the flag was later cleared. */
   const shifts = useMemo(() => {
@@ -530,6 +542,13 @@ export default function SheetHolidayForm({
                   ) : null}
 
                   <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
+                    {isLocked ? (
+                      <p className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2.5 text-sm text-orange-800">
+                        This date is published. Direct changes are rejected —
+                        use Roster Amendments instead.
+                      </p>
+                    ) : null}
+
                     {isBulk ? (
                       <div className="rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground">
                         {uniqueStaffIds.length || selectedCount} staff selected
@@ -549,6 +568,7 @@ export default function SheetHolidayForm({
                             formik.setFieldValue('holidayId', value)
                           }
                           required
+                          disabled={isLocked}
                           options={holidayOptions}
                           styleClasses={fieldStyleClasses}
                         />
@@ -604,8 +624,8 @@ export default function SheetHolidayForm({
                               options={staffList}
                               value={formik.values.staffId}
                               defaultValue=""
-                              clearable={!isEdit}
-                              disabled={isEdit}
+                              clearable={!isEdit && !isLocked}
+                              disabled={isEdit || isLocked}
                               triggerClassName="w-full max-w-none font-normal!"
                               popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
                               onChange={(value) => {
@@ -629,6 +649,7 @@ export default function SheetHolidayForm({
                             formik.setFieldValue('shiftId', value)
                           }
                           required
+                          disabled={isLocked}
                           options={shifts}
                           styleClasses={fieldStyleClasses}
                         />
@@ -691,7 +712,9 @@ export default function SheetHolidayForm({
                             selectedStaff?.departmentId ?? ''
                           );
                         }}
-                        disabled={showStaff && !formik.values.staffId}
+                        disabled={
+                          isLocked || (showStaff && !formik.values.staffId)
+                        }
                       />
                     </div>
 
@@ -726,8 +749,12 @@ export default function SheetHolidayForm({
                             options={dutyDepartmentOptions}
                             value={formik.values.dutyLocationDepartmentId}
                             defaultValue=""
-                            clearable={!formik.values.useWorkingDepartment}
-                            disabled={formik.values.useWorkingDepartment}
+                            clearable={
+                              !isLocked && !formik.values.useWorkingDepartment
+                            }
+                            disabled={
+                              isLocked || formik.values.useWorkingDepartment
+                            }
                             triggerClassName="w-full max-w-none font-normal!"
                             popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
                             onChange={(value) =>
@@ -746,6 +773,7 @@ export default function SheetHolidayForm({
                         dutyZoneId={formik.values.dutyZoneId}
                         dutyRoomId={formik.values.dutyRoomId}
                         fieldStyleClasses={fieldStyleClasses}
+                        disabled={isLocked}
                         onZoneChange={(value) => {
                           void formik.setFieldValue('dutyZoneId', value);
                         }}
@@ -761,6 +789,7 @@ export default function SheetHolidayForm({
                         onChange={formik.handleChange}
                         onBlur={formik.handleBlur}
                         required={false}
+                        disabled={isLocked}
                         min={0}
                         styleClasses={fieldStyleClasses}
                       />
@@ -772,6 +801,7 @@ export default function SheetHolidayForm({
                           formik.setFieldValue('payRate', value)
                         }
                         required
+                        disabled={isLocked}
                         options={payRates}
                         styleClasses={fieldStyleClasses}
                       />
@@ -783,6 +813,7 @@ export default function SheetHolidayForm({
                         onChange={formik.handleChange}
                         onBlur={formik.handleBlur}
                         required={false}
+                        disabled={isLocked}
                         min={0}
                         styleClasses={fieldStyleClasses}
                       />
@@ -794,9 +825,16 @@ export default function SheetHolidayForm({
                           formik.setFieldValue('status', value)
                         }
                         required
-                        options={statuses}
+                        disabled={isLocked}
+                        options={statusSelectOptions}
                         styleClasses={fieldStyleClasses}
                       />
+                      {isLocked ? (
+                        <p className="sm:col-span-2 text-xs text-muted-foreground">
+                          Published and Amended are set automatically by
+                          Publish Roster / Roster Amendments.
+                        </p>
+                      ) : null}
                     </div>
 
                     <div className="flex items-center justify-between gap-4 rounded-lg border border-border px-4 py-3">
@@ -821,6 +859,7 @@ export default function SheetHolidayForm({
                         onCheckedChange={(checked) =>
                           formik.setFieldValue('grantLieuLeave', checked)
                         }
+                        disabled={isLocked}
                         className="shrink-0"
                       />
                     </div>
@@ -852,6 +891,7 @@ export default function SheetHolidayForm({
                         onCheckedChange={(checked) =>
                           formik.setFieldValue('sendToPayroll', checked)
                         }
+                        disabled={isLocked}
                         className="shrink-0"
                       />
                     </div>
@@ -864,6 +904,7 @@ export default function SheetHolidayForm({
                       onChange={formik.handleChange}
                       onBlur={formik.handleBlur}
                       required={false}
+                      disabled={isLocked}
                       styleClasses={fieldStyleClasses}
                     />
 
@@ -909,7 +950,9 @@ export default function SheetHolidayForm({
                       type="submit"
                       size="sm"
                       disabled={
-                        loading || Boolean(conflictPreview?.blocksSave)
+                        loading ||
+                        isLocked ||
+                        Boolean(conflictPreview?.blocksSave)
                       }
                       className={buttonStyles.save}
                     >

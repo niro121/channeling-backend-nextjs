@@ -41,3 +41,8 @@ next-env.d.ts
 
 # prisma generated (HRM-isolated client)
 /lib/generated/
+
+#docs
+/docs/COMPLETED_MODULE_GROUP.md
+/docs/RUHUNU_HOSPITAL_TIMEFRAME.md
+/docs/TIMEFRAME_ORG_QUESTIONNAIRE.md

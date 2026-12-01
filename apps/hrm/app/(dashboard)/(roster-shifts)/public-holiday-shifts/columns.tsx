@@ -10,10 +10,7 @@ import {
   formatHolidayMoney,
   formatPayRate
 } from '@/lib/utils/public-holiday-shift';
-import type {
-  PublicHolidayShiftRecord,
-  PublicHolidayShiftStatus
-} from '@/types/roster';
+import type { PublicHolidayShiftRecord } from '@/types/roster';
 import HolidayRecordActions from './record-actions';
 
 function formatDisplayDate(value: string | null): string {
@@ -28,20 +25,22 @@ function displayText(value: string | null | undefined): string {
   return trimmed ? trimmed : '—';
 }
 
-const STATUS_STYLES: Record<PublicHolidayShiftStatus, string> = {
+const STATUS_STYLES: Record<string, string> = {
   pending_approval: 'bg-orange-100 text-orange-700 hover:bg-orange-100',
   approved: 'bg-emerald-100 text-emerald-700 hover:bg-emerald-100',
   rejected: 'bg-red-100 text-red-700 hover:bg-red-100',
-  draft: 'bg-muted text-muted-foreground hover:bg-muted',
-  amended: 'bg-slate-100 text-slate-600 hover:bg-slate-100'
+  published: 'bg-sky-100 text-sky-800 hover:bg-sky-100',
+  amended: 'bg-slate-100 text-slate-600 hover:bg-slate-100',
+  draft: 'bg-orange-100 text-orange-700 hover:bg-orange-100'
 };
 
-const STATUS_LABELS: Record<PublicHolidayShiftStatus, string> = {
+const STATUS_LABELS: Record<string, string> = {
   pending_approval: 'Pending Approval',
   approved: 'Approved',
   rejected: 'Rejected',
-  draft: 'Draft',
-  amended: 'Amended'
+  published: 'Published',
+  amended: 'Amended',
+  draft: 'Pending Approval'
 };
 
 const HOLIDAY_TYPE_STYLES: Record<string, string> = {

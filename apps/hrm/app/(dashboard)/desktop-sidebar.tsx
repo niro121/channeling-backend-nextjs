@@ -761,6 +761,7 @@ export function DesktopSidebar({ session, className }: { session: Session | null
         {(hasAccess('/holiday-calendar') ||
           hasAccess('/designations') ||
           hasAccess('/staff-grades') ||
+          hasAccess('/staff-categories') ||
           hasAccess('/staff-specialities') ||
           hasAccess('/change-staff') ||
           hasAccess('/manage-rosters') ||
@@ -775,6 +776,7 @@ export function DesktopSidebar({ session, className }: { session: Session | null
                 '/holiday-calendar',
                 '/designations',
                 '/staff-grades',
+                '/staff-categories',
                 '/staff-specialities',
                 '/change-staff',
                 '/manage-rosters',
@@ -803,6 +805,13 @@ export function DesktopSidebar({ session, className }: { session: Session | null
                   href="/staff-grades"
                   label="Area / Staff Grade"
                   icon={<Award className="h-5 w-5" />}
+                />
+              )}
+              {hasAccess('/staff-categories') && (
+                <NavLink
+                  href="/staff-categories"
+                  label="Staff Categories"
+                  icon={<Layers className="h-5 w-5" />}
                 />
               )}
               {hasAccess('/staff-specialities') && (

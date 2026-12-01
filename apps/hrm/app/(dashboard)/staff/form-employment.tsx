@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/accordion';
 import type {
   EmploymentFormValues,
+  StaffEmploymentDepartmentOption,
   StaffEmploymentFormOptions,
   StaffEmploymentRosterOption,
   StaffRecord
@@ -37,7 +38,6 @@ import {
   SALARY_PAYMENT_METHOD_OPTIONS
 } from '@/types/staff-employment-options';
 import { INSTITUTION_OPTIONS } from '@/types/institution';
-import { STAFF_CATEGORY_OPTIONS } from '@/types/staff-category';
 import {
   getStaffEmploymentRosterShiftSummaryAction,
   updateStaffEmploymentAction,
@@ -69,6 +69,20 @@ function withOrphanOption(
 ) {
   if (!currentId || options.some((o) => o.id === currentId)) return options;
   return [{ id: currentId, name: currentId }, ...options];
+}
+
+function departmentsForInstitution(
+  departments: StaffEmploymentDepartmentOption[],
+  institutionId: string,
+  currentDepartmentId: string
+) {
+  const filtered = institutionId
+    ? departments.filter((d) => String(d.institutionId) === institutionId)
+    : [];
+  return withOrphanOption(
+    filtered.map((d) => ({ id: d.id, name: d.name })),
+    currentDepartmentId
+  );
 }
 
 function findRosterMeta(
@@ -208,6 +222,7 @@ export default function FormEmployment({
     departments: [],
     designations: [],
     grades: [],
+    categories: [],
     rosters: []
   },
   onRegisterActions,
@@ -257,14 +272,6 @@ export default function FormEmployment({
       ),
     [resolvedInitialValues.institution]
   );
-  const departmentOptions = useMemo(
-    () =>
-      withOrphanOption(
-        formOptions.departments,
-        resolvedInitialValues.department
-      ),
-    [formOptions.departments, resolvedInitialValues.department]
-  );
   const designationOptions = useMemo(
     () =>
       withOrphanOption(
@@ -277,6 +284,14 @@ export default function FormEmployment({
     () =>
       withOrphanOption(formOptions.grades, resolvedInitialValues.staffGrade),
     [formOptions.grades, resolvedInitialValues.staffGrade]
+  );
+  const categoryOptions = useMemo(
+    () =>
+      withOrphanOption(
+        formOptions.categories,
+        resolvedInitialValues.staffCategory
+      ),
+    [formOptions.categories, resolvedInitialValues.staffCategory]
   );
 
   const persistEmployment = async (
@@ -422,8 +437,8 @@ export default function FormEmployment({
     ) {
       const meta = findRosterMeta(formOptions.rosters, values.roster);
       const deptLabel =
-        departmentOptions.find((d) => d.id === values.department)?.name ??
-        values.department;
+        formOptions.departments.find((d) => d.id === values.department)
+          ?.name ?? values.department;
       pendingSubmitRef.current = { values, helpers };
       setConfirmKind('roster-mismatch');
       setConfirmDescription(
@@ -462,6 +477,11 @@ export default function FormEmployment({
       enableReinitialize
     >
       {(formik) => {
+        const departmentOptions = departmentsForInstitution(
+          formOptions.departments,
+          formik.values.institution,
+          formik.values.department
+        );
         const rosterOptionsForDept = formOptions.rosters.filter(
           (r) =>
             !formik.values.department ||
@@ -538,7 +558,23 @@ export default function FormEmployment({
                       placeholder="Institution"
                       options={institutionOptions}
                       value={formik.values.institution}
-                      onChange={(v) => formik.setFieldValue('institution', v)}
+                      onChange={(v) => {
+                        void formik.setFieldValue('institution', v);
+                        const deptId = formik.values.department;
+                        if (!deptId) return;
+                        const deptMeta = formOptions.departments.find(
+                          (d) => d.id === deptId
+                        );
+                        if (
+                          !deptMeta ||
+                          String(deptMeta.institutionId) !== String(v)
+                        ) {
+                          void formik.setFieldValue('department', '');
+                          if (!rosterLockedByAssignments) {
+                            void formik.setFieldValue('roster', '');
+                          }
+                        }
+                      }}
                       required
                       styleClasses={fieldStyleClasses}
                     />
@@ -608,18 +644,23 @@ export default function FormEmployment({
                     required
                     styleClasses={fieldStyleClasses}
                   />
-                  <CustomSelectField
-                    id="staffCategory"
-                    placeholder="Staff Category"
-                    options={STAFF_CATEGORY_OPTIONS.map((o) => ({
-                      id: o.id,
-                      name: o.name
-                    }))}
-                    value={formik.values.staffCategory}
-                    onChange={(v) => formik.setFieldValue('staffCategory', v)}
-                    required={false}
-                    styleClasses={fieldStyleClasses}
-                  />
+                  <div className={fieldStyleClasses.parentDiv}>
+                    <Label className={fieldStyleClasses.labelClassName}>
+                      Staff Category
+                    </Label>
+                    <Combobox
+                      label="Staff Category"
+                      options={categoryOptions}
+                      value={formik.values.staffCategory || ''}
+                      defaultValue=""
+                      clearable
+                      onChange={(value) =>
+                        void formik.setFieldValue('staffCategory', value)
+                      }
+                      triggerClassName="w-full max-w-none font-normal!"
+                      popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
+                    />
+                  </div>
                   <div className={fieldStyleClasses.parentDiv}>
                     <Label className={fieldStyleClasses.labelClassName}>
                       Staff Grade
