@@ -28,7 +28,7 @@ Pages must not call Prisma. No business rules in components. Device traffic uses
 **Existing hooks already in the codebase:**
 
 - Staff enrollment field: `fingerPrintRfid` on `StaffHrDetails` + denormalized `Staff.fingerPrintRfid` (UI: staff general form text field today; scan-to-capture later — §4.3).
-- Planned shift + Late thresholds: `ShiftType.graceMinutes` / `lateThresholdMinutes` / `earlyExitThresholdMinutes`.
+- Shift timing rules: `ShiftType.graceMinutes` / `lateThresholdMinutes` / `earlyExitThresholdMinutes` (implemented; see §5.2).
 - Planned duty cell: `RosterAllocation` (`attendance` enum, overnight `attendanceAllocation`).
 - Permission route reserved: `/attendance` → `attendance` (`PERMISSION_FLOW.md`, `HRM_DEVELOPMENT_GUIDELINES.md` §9).
 - Roster guide explicitly deferred RFID engine in v1 — this doc owns the engine.
@@ -175,8 +175,8 @@ One document per staff per **calendar date in Asia/Colombo**. That is the shippe
 | `firstInAt`, `lastOutAt` | Pairing result (device punches — immutable from Fingerprint Verification) |
 | `verifiedFirstInAt`, `verifiedLastOutAt` | HR-verified times from Fingerprint Verification |
 | `verifiedBy`, `verifiedAt` | Who/when last verified |
-| `status` | `present` \| `late` \| `absent` \| `missing_punch` \| `on_leave` \| `not_rostered` |
-| `flags` | e.g. `missing_in`, `missing_out`, `early_exit`, `exception` |
+| `status` | `present` \| `late` \| `late_major` \| `absent` \| `missing_punch` \| `on_leave` \| `not_rostered` |
+| `flags` | e.g. `missing_in`, `missing_out`, `early_exit` (any departure before shift end when the early-exit threshold is 0), `exception` |
 | `shiftTypeId` | From planned `RosterAllocation` when present |
 | `rosterAllocationId` | Optional link |
 | `department`, `location` | Denormalized for filters |
@@ -371,7 +371,8 @@ Recompute runs after each punch (and on correction / nightly job for Absent).
 | UI status | Rule (summary) |
 |-----------|----------------|
 | **Present** | Rostered; first in ≤ shift start + grace |
-| **Late** | Rostered; first in after grace (card hint uses shift start + grace, e.g. “After 08:15”) |
+| **Late** | Rostered; first in after grace, up to the late threshold (minutes after shift start). Card hint uses shift start + grace, e.g. “After 08:15” |
+| **Late (Major)** | Rostered; first in after the late threshold (`late_major`). Counted in Late totals. Threshold 0 means no major tier, so every late arrival is Late |
 | **Missing Punches** | Incomplete IN/OUT pair (`missing_in` / `missing_out`) |
 | **Absent** | Rostered; no punches; not on leave |
 | **Exceptions** | Unmatched RFID, inactive staff, duplicate burst, policy violations |
@@ -381,7 +382,7 @@ Recompute runs after each punch (and on correction / nightly job for Absent).
 
 Action: **Confirm to Duty Roster** (single day or bulk).
 
-- Maps `AttendanceDay.status` → `RosterAllocation.attendance` (`present` \| `late` \| `absent`).
+- Maps `AttendanceDay.status` → `RosterAllocation.attendance` (`present` \| `late` \| `absent`). `late_major` maps to `late`.
 - Skips cells with no allocation / already amended policy (define in service).
 - Sets `confirmedToRosterAt` for audit.
 - Never runs automatically on punch ingest.
@@ -571,7 +572,7 @@ Use these checkboxes while building. Mark items done in PRs / when closing a pha
 ## 11. Acceptance criteria (MVP)
 
 1. Staff with a unique `fingerPrintRfid` receives a punch via ingest → appears on RFID Attendance live table within poll interval.
-2. Late is computed from rostered `ShiftType` + grace (Colombo time).
+2. Late and Late (Major) are computed from rostered `ShiftType` grace and late threshold (Colombo time). On time up to start + grace; Late up to the late threshold; Late (Major) after it.
 3. Missing Out / unmatched RFID appear in Missing Punches / Exceptions counts.
 4. Duty Roster attendance enum does **not** change until Confirm.
 5. Duplicate `externalPunchId` from the same device does not create a second punch.

@@ -137,12 +137,76 @@ const validationSchema = Yup.object({
   lateThresholdMinutes: Yup.number()
     .transform((value, original) => (original === '' ? undefined : value))
     .min(0, 'Must be 0 or greater')
-    .required('Late threshold is required'),
+    .required('Late threshold is required')
+    .test(
+      'late-after-grace',
+      'Late threshold must be 0 or at least the grace period',
+      function (value) {
+        const grace = Number(this.parent.graceMinutes);
+        if (typeof value !== 'number' || !(value > 0)) return true;
+        if (Number.isNaN(grace)) return true;
+        return value >= grace;
+      }
+    ),
   earlyExitThresholdMinutes: Yup.number()
     .transform((value, original) => (original === '' ? undefined : value))
     .min(0, 'Must be 0 or greater')
     .required('Early exit threshold is required')
 });
+
+function minutesToClock(total: number): string {
+  const day = 24 * 60;
+  const m = ((total % day) + day) % day;
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Plain-language cut-offs for the three timing fields, based on the start time.
+ * Mirrors lateLevelFromMinutes: arrival up to start + grace is on time; later arrivals
+ * are Late until the late threshold, then Late (Major). Threshold 0 = no major tier.
+ */
+function describeLatenessWindows(
+  startTime: string,
+  endTime: string,
+  grace: string,
+  late: string,
+  earlyExit: string
+): string[] {
+  const [h, m] = (startTime || '').split(':').map(Number);
+  const g = Number(grace);
+  const l = Number(late);
+  const e = Number(earlyExit);
+  if (!Number.isFinite(h) || !Number.isFinite(m) || !Number.isFinite(g) || g < 0) {
+    return [];
+  }
+
+  const start = h * 60 + m;
+  const onTimeUntil = start + g;
+  const lines = [`On time: arrive by ${minutesToClock(onTimeUntil)}.`];
+
+  if (Number.isFinite(l) && l > 0) {
+    const majorFrom = start + Math.max(l, g) + 1;
+    lines.push(
+      `Late: ${minutesToClock(onTimeUntil + 1)} to ${minutesToClock(majorFrom - 1)}.`,
+      `Late (Major): from ${minutesToClock(majorFrom)}.`
+    );
+  } else {
+    lines.push(
+      `Late: from ${minutesToClock(onTimeUntil + 1)} (Late Threshold is 0, so there is no Major tier).`
+    );
+  }
+
+  const [eh, em] = (endTime || '').split(':').map(Number);
+  if (Number.isFinite(eh) && Number.isFinite(em) && Number.isFinite(e) && e >= 0) {
+    const earlyBefore = eh * 60 + em - e;
+    lines.push(
+      e > 0
+        ? `Early exit: leaving before ${minutesToClock(earlyBefore)} (${e} min before the end).`
+        : `Early exit: leaving before ${minutesToClock(eh * 60 + em)} (any departure before the end).`
+    );
+  }
+  return lines;
+}
 
 function sheetCopy(mode: ShiftTypeFormSheetMode) {
   if (mode === 'edit') {
@@ -241,7 +305,9 @@ export default function SheetShiftTypeForm({
   const [loading, setLoading] = useState(false);
   const copy = sheetCopy(mode);
   // Duplicate creates a new type, so only an edit of a type in use is locked.
-  const timesLocked = mode === 'edit' && Boolean(record?.inUse);
+  // Locked: start/end time, break, overnight, night shift and holiday handling
+  // (saved duties hold values calculated under them). The server enforces the same list.
+  const locked = mode === 'edit' && Boolean(record?.inUse);
 
   const initialValues = useMemo(() => {
     if (record && (mode === 'edit' || mode === 'duplicate')) {
@@ -384,7 +450,7 @@ export default function SheetShiftTypeForm({
                     onChange={formik.handleChange}
                     onBlur={formik.handleBlur}
                     required
-                    disabled={timesLocked}
+                    disabled={locked}
                     styleClasses={fieldStyleClasses}
                   />
                   <CustomFormField
@@ -395,14 +461,16 @@ export default function SheetShiftTypeForm({
                     onChange={formik.handleChange}
                     onBlur={formik.handleBlur}
                     required
-                    disabled={timesLocked}
+                    disabled={locked}
                     styleClasses={fieldStyleClasses}
                   />
-                  {timesLocked ? (
+                  {locked ? (
                     <p className="text-xs text-muted-foreground sm:col-span-2">
-                      Start and end times are locked because this shift type is
-                      used by assignments, allocations, or amendments. Create a
-                      new shift type to use different times.
+                      Start and end times, break duration, overnight, night
+                      shift and holiday handling are locked because this shift
+                      type is used by assignments, allocations, or amendments.
+                      Create a new shift type and deactivate this one to change
+                      them.
                     </p>
                   ) : null}
                   <CustomFormField
@@ -413,6 +481,7 @@ export default function SheetShiftTypeForm({
                     onChange={formik.handleChange}
                     onBlur={formik.handleBlur}
                     required
+                    disabled={locked}
                     min={0}
                     styleClasses={fieldStyleClasses}
                   />
@@ -460,7 +529,39 @@ export default function SheetShiftTypeForm({
                     min={0}
                     styleClasses={fieldStyleClasses}
                   />
+                  {locked ? (
+                    <p className="text-xs text-muted-foreground sm:col-span-2">
+                      Grace period and the two thresholds stay editable. A change
+                      applies to attendance recomputed from now on, so existing
+                      days may be re-classified.
+                    </p>
+                  ) : null}
                 </div>
+
+                {describeLatenessWindows(
+                  formik.values.startTime,
+                  formik.values.endTime,
+                  formik.values.graceMinutes,
+                  formik.values.lateThresholdMinutes,
+                  formik.values.earlyExitThresholdMinutes
+                ).length > 0 ? (
+                  <div className="rounded-md border border-dashed border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+                    <p className="mb-1 font-medium text-foreground">
+                      Attendance cut-offs (from the start time {formik.values.startTime})
+                    </p>
+                    <ul className="list-disc space-y-0.5 pl-4">
+                      {describeLatenessWindows(
+                        formik.values.startTime,
+                        formik.values.endTime,
+                        formik.values.graceMinutes,
+                        formik.values.lateThresholdMinutes,
+                        formik.values.earlyExitThresholdMinutes
+                      ).map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
 
                 <div className="space-y-2 pt-1">
                   <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -489,6 +590,11 @@ export default function SheetShiftTypeForm({
                           <Switch
                             id={rule.id}
                             checked={formik.values[rule.id]}
+                            disabled={
+                              locked &&
+                              (rule.id === 'isOvernight' ||
+                                rule.id === 'isNightShift')
+                            }
                             onCheckedChange={(checked) =>
                               formik.setFieldValue(rule.id, checked)
                             }
@@ -513,6 +619,7 @@ export default function SheetShiftTypeForm({
                           key={option.value}
                           type="button"
                           aria-pressed={selected}
+                          disabled={locked}
                           onClick={() => {
                             void formik.setFieldValue('holidayMode', option.value);
                             if (option.value === 'works_through') {
@@ -521,8 +628,8 @@ export default function SheetShiftTypeForm({
                           }}
                           className={
                             selected
-                              ? 'rounded-lg border border-primary bg-primary/5 px-3 py-2.5 text-left ring-1 ring-primary/30'
-                              : 'rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-left hover:bg-muted/50'
+                              ? 'rounded-lg border border-primary bg-primary/5 px-3 py-2.5 text-left ring-1 ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60'
+                              : 'rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-left hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-muted/30'
                           }
                         >
                           <p className="text-sm font-semibold text-foreground">
@@ -552,6 +659,7 @@ export default function SheetShiftTypeForm({
                       <Switch
                         id="holidayEligible"
                         checked={formik.values.holidayEligible}
+                        disabled={locked}
                         onCheckedChange={(checked) =>
                           formik.setFieldValue('holidayEligible', checked)
                         }

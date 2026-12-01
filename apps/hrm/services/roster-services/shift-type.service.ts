@@ -72,6 +72,22 @@ const shiftTypeBaseSchema = z.object({
   status: z.enum(SHIFT_TYPE_STATUSES).optional().default('active')
 });
 
+/**
+ * A late threshold above 0 defines the Late (Major) tier, which starts after the grace
+ * period. A threshold below the grace period would leave no room for the minor Late tier.
+ */
+const LATE_THRESHOLD_GRACE_MESSAGE =
+  'Late threshold must be 0 or at least the grace period';
+
+function lateThresholdGraceMessage(
+  graceMinutes: number,
+  lateThresholdMinutes: number
+): string | null {
+  return lateThresholdMinutes > 0 && lateThresholdMinutes < graceMinutes
+    ? LATE_THRESHOLD_GRACE_MESSAGE
+    : null;
+}
+
 /** Create payload: base fields plus the roster-day (07:00 to 07:00) window rule. */
 const shiftTypePayloadSchema = shiftTypeBaseSchema.superRefine((data, ctx) => {
   const windowCheck = explainShiftTypeWindow(data.startTime, data.endTime);
@@ -80,6 +96,17 @@ const shiftTypePayloadSchema = shiftTypeBaseSchema.superRefine((data, ctx) => {
       code: 'custom',
       path: ['endTime'],
       message: windowCheck.message
+    });
+  }
+  const lateMessage = lateThresholdGraceMessage(
+    data.graceMinutes,
+    data.lateThresholdMinutes
+  );
+  if (lateMessage) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['lateThresholdMinutes'],
+      message: lateMessage
     });
   }
 });
@@ -170,6 +197,9 @@ async function findShiftTypeIdsInUse(ids: string[]): Promise<Set<string>> {
 
 const SHIFT_TYPE_TIME_LOCK_MESSAGE =
   'Start and end times cannot be changed while this shift type is used by assignments, allocations, or amendments. Create a new shift type instead.';
+
+const SHIFT_TYPE_RULES_LOCK_MESSAGE =
+  'Break, overnight, night shift and holiday rules cannot be changed while this shift type is used by assignments, allocations, or amendments. Create a new shift type and deactivate this one instead.';
 
 function mapShiftTypeRecord(record: any): ShiftTypeRecord {
   return {
@@ -600,32 +630,79 @@ export async function updateShiftType(
       };
     }
 
-    // Saved duties, assignments and amendments keep pointing at this type, so
-    // its times must not move under them. Same rule family as the delete guard.
-    const startChanged = startTime !== existing.startTime;
-    const endChanged = endTime !== existing.endTime;
-    if (startChanged || endChanged) {
-      const usedIds = await findShiftTypeIdsInUse([id]);
-      if (usedIds.has(id)) {
-        return {
-          success: false,
-          error: {
-            message: SHIFT_TYPE_TIME_LOCK_MESSAGE,
-            issues: {
-              ...(startChanged && { startTime: [SHIFT_TYPE_TIME_LOCK_MESSAGE] }),
-              ...(endChanged && { endTime: [SHIFT_TYPE_TIME_LOCK_MESSAGE] })
-            }
-          }
-        };
-      }
+    const lateMessage = lateThresholdGraceMessage(
+      data.graceMinutes ?? existing.graceMinutes,
+      data.lateThresholdMinutes ?? existing.lateThresholdMinutes
+    );
+    if (lateMessage) {
+      return {
+        success: false,
+        error: {
+          message: lateMessage,
+          issues: { lateThresholdMinutes: [lateMessage] }
+        }
+      };
     }
 
     const breakMinutes = data.breakMinutes ?? existing.breakMinutes;
-    const isOvernight = data.isOvernight ?? existing.isOvernight;
+    const isOvernight = Boolean(data.isOvernight ?? existing.isOvernight);
+    const isNightShift = Boolean(data.isNightShift ?? existing.isNightShift);
     const holidayFlags = resolveHolidayFlags({
       holidayMode: data.holidayMode ?? existing.holidayMode,
       holidayEligible: data.holidayEligible ?? existing.holidayEligible
     });
+    const existingHolidayFlags = resolveHolidayFlags({
+      holidayMode: existing.holidayMode,
+      holidayEligible: existing.holidayEligible
+    });
+
+    // Saved duties, assignments and amendments keep pointing at this type and hold
+    // values calculated under its current rules, so the schedule and holiday rules must
+    // not move under them. Same "in use" definition as the delete guard. Only real
+    // changes count: the form posts every field on each save.
+    const lockedChanges: Record<string, string> = {};
+    if (startTime !== existing.startTime) {
+      lockedChanges.startTime = SHIFT_TYPE_TIME_LOCK_MESSAGE;
+    }
+    if (endTime !== existing.endTime) {
+      lockedChanges.endTime = SHIFT_TYPE_TIME_LOCK_MESSAGE;
+    }
+    if (Number(breakMinutes ?? 0) !== Number(existing.breakMinutes ?? 0)) {
+      lockedChanges.breakMinutes = SHIFT_TYPE_RULES_LOCK_MESSAGE;
+    }
+    if (isOvernight !== Boolean(existing.isOvernight)) {
+      lockedChanges.isOvernight = SHIFT_TYPE_RULES_LOCK_MESSAGE;
+    }
+    if (isNightShift !== Boolean(existing.isNightShift)) {
+      lockedChanges.isNightShift = SHIFT_TYPE_RULES_LOCK_MESSAGE;
+    }
+    if (holidayFlags.holidayMode !== existingHolidayFlags.holidayMode) {
+      lockedChanges.holidayMode = SHIFT_TYPE_RULES_LOCK_MESSAGE;
+    }
+    if (holidayFlags.holidayEligible !== existingHolidayFlags.holidayEligible) {
+      lockedChanges.holidayEligible = SHIFT_TYPE_RULES_LOCK_MESSAGE;
+    }
+
+    const lockedKeys = Object.keys(lockedChanges);
+    if (lockedKeys.length > 0) {
+      const usedIds = await findShiftTypeIdsInUse([id]);
+      if (usedIds.has(id)) {
+        const timesOnly = lockedKeys.every(
+          (key) => key === 'startTime' || key === 'endTime'
+        );
+        return {
+          success: false,
+          error: {
+            message: timesOnly
+              ? SHIFT_TYPE_TIME_LOCK_MESSAGE
+              : SHIFT_TYPE_RULES_LOCK_MESSAGE,
+            issues: Object.fromEntries(
+              lockedKeys.map((key) => [key, [lockedChanges[key]!]])
+            )
+          }
+        };
+      }
+    }
 
     const shiftType = await prisma.shiftType.update({
       where: { id },

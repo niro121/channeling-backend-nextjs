@@ -131,6 +131,108 @@ describe('shift-type.service module', () => {
     });
   });
 
+  describe('rule lock while the shift type is in use', () => {
+    const inUse = () => allocationFindMany.mockResolvedValue([{ shiftTypeId: 'st1' }]);
+
+    it.each([
+      ['breakMinutes', { breakMinutes: 30 }],
+      ['isOvernight', { isOvernight: true }],
+      ['isNightShift', { isNightShift: true }],
+      ['holidayMode', { holidayMode: 'works_through' }],
+      ['holidayEligible', { holidayEligible: true }]
+    ])('blocks changing %s', async (field, change) => {
+      findUnique.mockResolvedValue(existing);
+      inUse();
+
+      const result = await updateShiftType('st1', change as never);
+
+      expect(result.success).toBe(false);
+      expect(result.error?.issues?.[field]?.length).toBeGreaterThan(0);
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('allows name, status and the attendance thresholds to change', async () => {
+      findUnique.mockResolvedValue(existing);
+      inUse();
+      update.mockResolvedValue({ ...existing, name: 'Day shift' });
+
+      const result = await updateShiftType('st1', {
+        name: 'Day shift',
+        status: 'inactive',
+        graceMinutes: 5,
+        lateThresholdMinutes: 20,
+        earlyExitThresholdMinutes: 0
+      });
+
+      expect(result.success).toBe(true);
+      expect(update).toHaveBeenCalledTimes(1);
+      // Nothing locked changed, so the usage lookup is not needed.
+      expect(allocationFindMany).not.toHaveBeenCalled();
+    });
+
+    it('allows a full form post with unchanged locked values', async () => {
+      findUnique.mockResolvedValue(existing);
+      inUse();
+      update.mockResolvedValue(existing);
+
+      const result = await updateShiftType('st1', {
+        name: 'Day',
+        startTime: '07:00',
+        endTime: '19:00',
+        breakMinutes: 0,
+        isOvernight: false,
+        isNightShift: false,
+        holidayMode: 'observes',
+        holidayEligible: false
+      });
+
+      expect(result.success).toBe(true);
+      expect(allocationFindMany).not.toHaveBeenCalled();
+    });
+
+    it('does not treat legacy works_through + eligible as a holiday change', async () => {
+      findUnique.mockResolvedValue({
+        ...existing,
+        holidayMode: 'works_through',
+        holidayEligible: true
+      });
+      inUse();
+      update.mockResolvedValue(existing);
+
+      const result = await updateShiftType('st1', {
+        holidayMode: 'works_through',
+        holidayEligible: false
+      });
+
+      expect(result.success).toBe(true);
+    });
+
+    it('allows the rule changes when nothing uses the shift type', async () => {
+      findUnique.mockResolvedValue(existing);
+      update.mockResolvedValue(existing);
+
+      const result = await updateShiftType('st1', {
+        breakMinutes: 30,
+        isNightShift: true,
+        holidayMode: 'works_through'
+      });
+
+      expect(result.success).toBe(true);
+      expect(update).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('update rejects a late threshold below the grace period', async () => {
+    findUnique.mockResolvedValue(existing);
+    const result = await updateShiftType('st1', {
+      graceMinutes: 10,
+      lateThresholdMinutes: 5
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues?.lateThresholdMinutes?.length).toBeGreaterThan(0);
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('update rejects changing only startTime so the duty crosses 07:00', async () => {
     findUnique.mockResolvedValue(existing);
     const result = await updateShiftType('st1', { startTime: '05:00' });

@@ -501,9 +501,9 @@ model ShiftType {
   endTime                    String // HH:mm
   breakMinutes               Int     @default(0)
   durationHours              Float   @default(0)
-  graceMinutes               Int     @default(0)
-  lateThresholdMinutes       Int     @default(0)
-  earlyExitThresholdMinutes  Int     @default(0)
+  graceMinutes               Int     @default(0) // on time up to start + grace
+  lateThresholdMinutes       Int     @default(0) // Late (Major) after start + this; 0 = no major tier; must be >= grace when set
+  earlyExitThresholdMinutes  Int     @default(0) // early exit if out before end - this; 0 = any departure before end
   isNightShift               Boolean @default(false)
   isOvernight                Boolean @default(false)
   holidayEligible            Boolean @default(false)
@@ -1462,7 +1462,7 @@ model AttendanceDay {
   verifiedLastOutAt   DateTime?
   verifiedBy          String?   @db.ObjectId
   verifiedAt          DateTime?
-  status              String    @default("absent") // present | late | absent | missing_punch | on_leave | not_rostered
+  status              String    @default("absent") // present | late | late_major | absent | missing_punch | on_leave | not_rostered
   flags               String[]  @default([])
   shiftTypeId         String?   @db.ObjectId
   rosterAllocationId  String?   @db.ObjectId
