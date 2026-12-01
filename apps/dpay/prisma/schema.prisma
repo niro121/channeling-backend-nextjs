@@ -25,7 +25,7 @@ model PatientBill {
   customerName      String
   customerNicPhone  String?
   customerAddress   String?
-  /// Patient Medical Record Number, format MRN-0012345678 (MRN- + 10 digits). Optional only for legacy bills.
+  /// Patient Medical Record Number (free-form, required on new bills). Optional only for legacy bills.
   mrn               String?
   totalAmount       Float
   paidAmount        Float    @default(0)
