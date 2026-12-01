@@ -652,7 +652,7 @@ export async function completeBillApproval(
     };
   } else if (type === BILL_APPROVAL_TYPE.RECEIPT_CANCEL) {
     if (!row.receiptId) return fail('This request is not tied to a receipt.');
-    if (!refundMethod) return fail('This request has no refund method.');
+    if (refundMethod === undefined) return fail('This request has no refund method.');
     const result = await cancelPatientBillReceipt({
       receiptId: row.receiptId,
       cancelReason: row.remarks,
@@ -680,7 +680,7 @@ export async function completeBillApproval(
     }
     message = 'Original copy allowed. Print the bill to get the original copy.';
   } else {
-    if (!refundMethod) return fail('This request has no refund method.');
+    if (refundMethod === undefined) return fail('This request has no refund method.');
     const bill = await prisma.patientBill.findUnique({
       where: { id: row.billId },
       select: { paidAmount: true, totalAmount: true }
