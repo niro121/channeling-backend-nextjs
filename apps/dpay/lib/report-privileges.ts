@@ -74,6 +74,64 @@ export const DPAY_REPORTS: ReportPrivilege[] = [
   },
 ];
 
+export const FINANCE_PAGES_HEADING = 'Billing & Payments';
+
+export type FinancePage = {
+  id: string;
+  name: string;
+  description: string;
+  route: string;
+  /** User-group resource that controls access (same as before the move). */
+  resource: string;
+  rank: number;
+};
+
+/**
+ * Operational pages listed on the Reports page. Access still follows each
+ * page's own user-group resource (e.g. `patient-bills.view`), not `reports.*`.
+ */
+export const DPAY_FINANCE_PAGES: FinancePage[] = [
+  {
+    id: 'patient-bills',
+    name: 'Patient Bills',
+    description: 'Bills raised for admitted patients. Create, view, and manage bills.',
+    route: '/patient-bills',
+    resource: 'patient-bills',
+    rank: 1,
+  },
+  {
+    id: 'receipts',
+    name: 'Receipts',
+    description: 'Patient payment receipts with filters and printing.',
+    route: '/receipts',
+    resource: 'receipts',
+    rank: 2,
+  },
+  {
+    id: 'receipt-manager',
+    name: 'Receipt Manager',
+    description: 'Review and manage issued receipts.',
+    route: '/receipt-manager',
+    resource: 'receipt-manager',
+    rank: 3,
+  },
+  {
+    id: 'doctor-payments',
+    name: 'Doctor Payments',
+    description: 'Payments made to doctors. Create and review doctor payments.',
+    route: '/doctor-payments',
+    resource: 'doctor-payments',
+    rank: 4,
+  },
+];
+
+export function canViewFinancePage(
+  permissions: Permissions | null | undefined,
+  page: FinancePage
+): boolean {
+  return permissions?.[page.resource]?.view === true;
+}
+
 const BY_ACTION = new Map(DPAY_REPORTS.map((report) => [report.action, report]));
 const BY_ROUTE = new Map(DPAY_REPORTS.map((report) => [report.route, report]));
 
@@ -121,6 +179,7 @@ export function reportPrivilegeChecked(
 
 /** Open the reports page when the group can see the list or at least one report. */
 export function canOpenReportsCatalog(permissions: Permissions | null | undefined): boolean {
+  if (DPAY_FINANCE_PAGES.some((page) => canViewFinancePage(permissions, page))) return true;
   const reports = permissions?.reports;
   if (!reports) return false;
   if (reports.view === true) return true;

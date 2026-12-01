@@ -10,12 +10,30 @@ export type DpayNavLink = {
 };
 
 export const FINANCE_LINKS: DpayNavLink[] = [
-  { href: '/patient-bills', label: 'Patient Bills', resource: 'patient-bills' },
-  { href: '/receipts', label: 'Receipts', resource: 'receipts' },
-  { href: '/receipt-manager', label: 'Receipt Manager', resource: 'receipt-manager' },
-  { href: '/doctor-payments', label: 'Doctor Payments', resource: 'doctor-payments' },
   { href: '/reports', label: 'Reports', resource: 'reports' },
 ];
+
+export type DpayQuickAction = {
+  href: string;
+  label: string;
+  resource: string;
+  action: string;
+};
+
+/** Create buttons shown in the sidebar. */
+export const QUICK_ACTIONS: DpayQuickAction[] = [
+  { href: '/patient-bills/create', label: 'Create Bill', resource: 'patient-bills', action: 'add' },
+  { href: '/doctor-payments/make', label: 'Create Doctor Payment', resource: 'doctor-payments', action: 'add' },
+];
+
+export function canSeeAction(
+  action: DpayQuickAction,
+  permissions: Permissions | null | undefined,
+  userType?: number | null
+): boolean {
+  if (userType === userTypes.admin) return true;
+  return hasPermission(permissions, action.resource, action.action);
+}
 
 export const ADMIN_LINKS: DpayNavLink[] = [
   { href: '/users', label: 'Users', resource: 'users' },
