@@ -27,6 +27,30 @@ import {
 import { buildReceiptPrintHtml, printReceiptHtml } from '@/lib/receipts/print-receipt';
 import { ReceiptStatusBadge } from '@/components/receipts/receipt-status-badge';
 
+/** Records the print and opens the receipt / refund slip print. Used by the dialog and by auto-print. */
+export async function printPatientReceipt(receipt: PatientBillReceipt, bxtNumber: string) {
+  const [letterhead, printed, slip] = await Promise.all([
+    getReceiptLetterheadAction(receipt.locationId),
+    markPatientReceiptPrintedAction(receipt.id),
+    getPatientReceiptPrintSlipAction(receipt.id),
+  ]);
+  printReceiptHtml(
+    buildReceiptPrintHtml(receipt, bxtNumber, {
+      locationName: letterhead.locationName,
+      addressLine: letterhead.addressLine,
+      isDuplicate: printed.success && printed.isDuplicate,
+      slip: slip.kind,
+      originalReceiptNumber: slip.originalReceiptNumber,
+      createdByCode: slip.createdByCode,
+      printedByCode: slip.printedByCode,
+      canceledByCode: slip.canceledByCode,
+      createdAt: slip.createdAt,
+      patientName: slip.patientName,
+    }),
+    { width: '148mm', height: '210mm' }
+  );
+}
+
 type PaymentDetailsDialogProps = {
   receipt: PatientBillReceipt | null;
   bxtNumber: string;
@@ -101,26 +125,7 @@ export function PaymentDetailsDialog({
 
   const handlePrint = useCallback(async () => {
     if (!receipt) return;
-    const [letterhead, printed, slip] = await Promise.all([
-      getReceiptLetterheadAction(receipt.locationId),
-      markPatientReceiptPrintedAction(receipt.id),
-      getPatientReceiptPrintSlipAction(receipt.id),
-    ]);
-    printReceiptHtml(
-      buildReceiptPrintHtml(receipt, bxtNumber, {
-        locationName: letterhead.locationName,
-        addressLine: letterhead.addressLine,
-        isDuplicate: printed.success && printed.isDuplicate,
-        slip: slip.kind,
-        originalReceiptNumber: slip.originalReceiptNumber,
-        createdByCode: slip.createdByCode,
-        printedByCode: slip.printedByCode,
-        canceledByCode: slip.canceledByCode,
-        createdAt: slip.createdAt,
-        patientName: slip.patientName,
-      }),
-      { width: '148mm', height: '210mm' }
-    );
+    await printPatientReceipt(receipt, bxtNumber);
   }, [receipt, bxtNumber]);
 
   if (!receipt) return null;

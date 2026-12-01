@@ -6,7 +6,6 @@ import {
   validatePaymentMethodMetaMessage
 } from '@/lib/patient-bills/payment-validations';
 import {
-  validateRefundPaymentMethodForReceiptsMessage,
   validateRefundPaymentMethodMessage
 } from '@/lib/patient-bills/refund-method-rules';
 import { allocateRefundShares, parsePayableShares } from '@/lib/patient-bills/payable-shares';
@@ -34,7 +33,10 @@ import {
   type BillApprovalType,
   type RequestBillApprovalInput
 } from '@/types/patient-bill-approval-request';
-import { cancelPatientBill } from '@/services/patient-bills/cancel-patient-bill.service';
+import {
+  BILL_CANCEL_BLOCKED_BY_PAYMENTS_MESSAGE,
+  cancelPatientBill
+} from '@/services/patient-bills/cancel-patient-bill.service';
 import { refundOverpaidPatientBill } from '@/services/patient-bills/refund-overpaid-patient-bill.service';
 import { cancelPatientBillReceipt } from '@/services/receipts/cancel-patient-bill-receipt.service';
 import { expirePendingBillEditRequests } from '@/services/patient-bill-edit-requests/patient-bill-edit-request.service';
@@ -194,24 +196,18 @@ async function checkBillCancel(
     );
   }
 
+  // A bill with an active payment cannot be cancelled. The payment receipt must be cancelled first.
   const activeReceipts = bill.receipts.filter(isVoidablePaymentReceipt);
   if (activeReceipts.length > 0) {
-    if (!input.refund) return fail('Refund method is required when cancelling a bill with payments.');
-    const methodError = validateRefundPaymentMethodForReceiptsMessage(
-      activeReceipts.map((receipt) => receipt.paymentMethod),
-      input.refund.refundPaymentMethod
-    );
-    if (methodError) return fail(methodError);
-    const metaError = refundMetaError(input.refund);
-    if (metaError) return fail(metaError);
+    return fail(BILL_CANCEL_BLOCKED_BY_PAYMENTS_MESSAGE);
   }
 
   return {
     success: true,
     checked: {
       billId: bill.id,
-      amount: round2(activeReceipts.reduce((sum, receipt) => sum + receipt.amountPaid, 0)),
-      needsRefund: activeReceipts.length > 0
+      amount: 0,
+      needsRefund: false
     }
   };
 }

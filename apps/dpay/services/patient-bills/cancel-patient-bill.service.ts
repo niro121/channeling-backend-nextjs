@@ -11,6 +11,9 @@ import { generateCancelReceiptNumber } from '@/services/patient-bills/generate-r
 import { postTillJournal, requireActiveShift, type ActiveShift } from '@/lib/dpay-shift';
 import { parsePayableShares, type PayableShare } from '@/lib/patient-bills/payable-shares';
 
+export const BILL_CANCEL_BLOCKED_BY_PAYMENTS_MESSAGE =
+  'Cannot cancel this bill because it has patient payments. Cancel the payment receipt first, then cancel the bill.';
+
 export type CancelPatientBillInput = {
   billId: string;
   cancelReason: string;
@@ -30,10 +33,8 @@ export type CancelPatientBillResult =
   | { success: false; message: string };
 
 /**
- * Soft-cancel an open patient bill and void all active payment receipts.
- * Each active receipt gets a separate refund receipt (`{code}DPAY-REF/########`)
- * linked via cancelReceiptNumber / refundOfReceiptId (same as single-receipt cancel).
- * Refund method is chosen by the user (may differ from original payment methods).
+ * Soft-cancel an open patient bill.
+ * Blocked while any payment receipt is active; cancel the receipt(s) first.
  * Closed bills cannot be cancelled (including after excess refund).
  * Blocked when any line item is still linked to a non-cancelled doctor payment.
  * Also blocked while active doctor charges remain; remove those lines first.
@@ -121,7 +122,11 @@ export async function cancelPatientBill(
     };
   }
 
+  // A bill with an active payment cannot be cancelled. The payment receipt must be cancelled first.
   const activeReceipts = bill.receipts.filter(isVoidablePaymentReceipt);
+  if (activeReceipts.length > 0) {
+    return { success: false, message: BILL_CANCEL_BLOCKED_BY_PAYMENTS_MESSAGE };
+  }
 
   let refundMeta: ReturnType<typeof buildPaymentMethodMeta> | null = null;
   if (activeReceipts.length > 0) {
