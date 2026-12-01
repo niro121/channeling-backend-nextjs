@@ -13,6 +13,7 @@ import { addPatientBillLineItem } from '@/services/patient-bills/add-patient-bil
 import { removePatientBillLineItem } from '@/services/patient-bills/remove-patient-bill-line-item.service';
 import { recordPatientBillPayment } from '@/services/patient-bills/record-patient-bill-payment.service';
 import { closePatientBill } from '@/services/patient-bills/close-patient-bill.service';
+import { markPatientBillPrinted } from '@/services/patient-bills/mark-patient-bill-printed.service';
 import { getPatientBillLineItemHistory } from '@/services/patient-bills/get-line-item-history.service';
 import { getBillActivityLogs } from '@/services/patient-bills/get-bill-activity-logs.service';
 import { isOverpaymentRefundReceipt } from '@/lib/patient-bills/overpayment-refund';
@@ -253,6 +254,34 @@ export async function closePatientBillAction(billId: string) {
       entityId: billId,
       importance: 'high',
     });
+  }
+
+  return result;
+}
+
+/**
+ * Records one print of the professional bill and returns its copy (Original or Duplicate).
+ * Call this right before printing. Only closed bills can be printed.
+ */
+export async function markPatientBillPrintedAction(billId: string) {
+  await requirePermission('patient-bills', 'view');
+  const session = await fetchServerSession();
+
+  const result = await markPatientBillPrinted(billId);
+
+  if (result.success) {
+    revalidatePath(`/patient-bills/${billId}`);
+
+    if (session?.user?.id) {
+      logActivityNonBlocking({
+        userId: session.user.id,
+        action: 'patient-bills.patient-bill.printed',
+        entityType: 'PatientBill',
+        entityId: billId,
+        importance: 'medium',
+        metadata: { copy: result.copy },
+      });
+    }
   }
 
   return result;

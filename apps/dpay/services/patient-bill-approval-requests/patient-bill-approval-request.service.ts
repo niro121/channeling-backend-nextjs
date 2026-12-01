@@ -16,6 +16,7 @@ import {
 } from '@/lib/patient-bills/overpayment-refund';
 import { isVoidablePaymentReceipt } from '@/lib/receipts/helpers';
 import { canApproveBillApprovalType } from '@/lib/permissions';
+import { billPrintState } from '@/lib/patient-bills/print-copies';
 import { isPatientBillPaymentMethod } from '@/types/patient-bill';
 import {
   BILL_APPROVAL_CONFIRMATIONS,
@@ -37,7 +38,10 @@ import { cancelPatientBill } from '@/services/patient-bills/cancel-patient-bill.
 import { refundOverpaidPatientBill } from '@/services/patient-bills/refund-overpaid-patient-bill.service';
 import { cancelPatientBillReceipt } from '@/services/receipts/cancel-patient-bill-receipt.service';
 import { expirePendingBillEditRequests } from '@/services/patient-bill-edit-requests/patient-bill-edit-request.service';
-import { findOpenBillApproval } from './open-bill-approval.service';
+import {
+  findOpenBillApproval,
+  findOpenOriginalCopyApproval
+} from './open-bill-approval.service';
 
 export type BillApprovalActor = { id: string; name: string | null };
 
@@ -52,6 +56,9 @@ function activityAction(type: string, event: ActivityEvent): string {
   }
   if (type === BILL_APPROVAL_TYPE.RECEIPT_CANCEL) {
     return `patient-bills.patient-bill.receipt-cancel-request.${event}`;
+  }
+  if (type === BILL_APPROVAL_TYPE.ORIGINAL_COPY) {
+    return `patient-bills.patient-bill.original-copy-request.${event}`;
   }
   return `patient-bills.patient-bill.overpayment-refund-request.${event}`;
 }
@@ -320,6 +327,28 @@ async function checkOverpaymentRefund(
   return { success: true, checked: { billId: bill.id, amount: overpaid, needsRefund: true } };
 }
 
+/** An original copy is only needed once the bill has no original left to print. */
+async function checkOriginalCopy(
+  input: RequestBillApprovalInput
+): Promise<{ success: true; checked: Checked } | { success: false; message: string }> {
+  const billId = input.billId?.trim();
+  if (!billId) return fail('Bill id is required.');
+
+  const bill = await prisma.patientBill.findUnique({
+    where: { id: billId },
+    select: { id: true, status: true, originalPrintCount: true, approvedOriginalCopies: true }
+  });
+  if (!bill) return fail('Patient bill not found.');
+  if (bill.status !== 'closed') {
+    return fail('An original copy can only be requested for a closed patient bill.');
+  }
+  if (billPrintState(bill).nextCopy === 'original') {
+    return fail('The original copy has not been used yet. Print the bill to get it instead of requesting approval.');
+  }
+
+  return { success: true, checked: { billId: bill.id, amount: 0, needsRefund: false } };
+}
+
 /**
  * Ask for approval to cancel a bill, cancel one payment, or refund an excess payment.
  * Nothing is posted yet: the till and the bill stay as they are until the requester
@@ -340,9 +369,11 @@ export async function requestBillApproval(
     if (item.required && !confirmations[item.id]) return fail(item.label);
   }
 
-  // The requester completes it on their own shift, so they need one open now.
-  const shiftGate = await requireActiveShift(actor.id);
-  if (!shiftGate.success) return fail(shiftGate.message);
+  // Cancel and refund requests are completed on the requester's own shift, so they need one open now.
+  // An original copy only changes the next print label, so it needs no shift.
+  const needsShift = input.type !== BILL_APPROVAL_TYPE.ORIGINAL_COPY;
+  const shiftGate = needsShift ? await requireActiveShift(actor.id) : null;
+  if (shiftGate && !shiftGate.success) return fail(shiftGate.message);
 
   try {
     const checkedResult =
@@ -350,11 +381,16 @@ export async function requestBillApproval(
         ? await checkBillCancel(input)
         : input.type === BILL_APPROVAL_TYPE.RECEIPT_CANCEL
           ? await checkReceiptCancel(input)
-          : await checkOverpaymentRefund(input);
+          : input.type === BILL_APPROVAL_TYPE.ORIGINAL_COPY
+            ? await checkOriginalCopy(input)
+            : await checkOverpaymentRefund(input);
     if (!checkedResult.success) return checkedResult;
     const { checked } = checkedResult;
 
-    const open = await findOpenBillApproval(checked.billId);
+    const open =
+      input.type === BILL_APPROVAL_TYPE.ORIGINAL_COPY
+        ? await findOpenOriginalCopyApproval(checked.billId)
+        : await findOpenBillApproval(checked.billId);
     if (open) {
       return fail(
         `This bill already has an open ${billApprovalTypeNoun(open.type)} request. Complete, withdraw, or wait for rejection first.`
@@ -368,7 +404,7 @@ export async function requestBillApproval(
         status: BILL_APPROVAL_STATUS.PENDING,
         billId: checked.billId,
         receiptId: checked.receiptId,
-        shiftId: shiftGate.shift.shiftId,
+        shiftId: shiftGate?.success ? shiftGate.shift.shiftId : undefined,
         amount: checked.amount,
         remarks,
         refundPaymentMethod: refund?.refundPaymentMethod,
@@ -633,6 +669,16 @@ export async function completeBillApproval(
       cancelReceiptNumber: result.cancelReceiptNumber,
       amountVoided: result.amountVoided
     };
+  } else if (type === BILL_APPROVAL_TYPE.ORIGINAL_COPY) {
+    // Nothing is posted. The approved grant lets the next print come out as an original.
+    const granted = await prisma.patientBill.updateMany({
+      where: { id: row.billId, status: 'closed' },
+      data: { approvedOriginalCopies: { increment: 1 } }
+    });
+    if (granted.count !== 1) {
+      return fail('This patient bill is no longer closed, so an original copy cannot be allowed.');
+    }
+    message = 'Original copy allowed. Print the bill to get the original copy.';
   } else {
     if (!refundMethod) return fail('This request has no refund method.');
     const bill = await prisma.patientBill.findUnique({
@@ -707,7 +753,7 @@ export async function completeBillApproval(
       importance: 'high',
       metadata: { requestId, billId: row.billId, ...extraMetadata }
     });
-  } else {
+  } else if (type === BILL_APPROVAL_TYPE.RECEIPT_CANCEL) {
     logActivityNonBlocking({
       userId: actor.id,
       action: 'patient-bills.patient-bill.receipt.cancelled',
@@ -721,35 +767,67 @@ export async function completeBillApproval(
   return { success: true, id: requestId, type, billId: row.billId, reference, message };
 }
 
-/** Open request and the latest rejected / withdrawn one for a bill. */
+/** Statuses where the original copy request is still worth showing on the bill. */
+const SHOWN_ORIGINAL_COPY_STATUSES: number[] = [
+  BILL_APPROVAL_STATUS.PENDING,
+  BILL_APPROVAL_STATUS.APPROVED,
+  BILL_APPROVAL_STATUS.REJECTED
+];
+
+const EMPTY_BILL_APPROVAL_SUMMARY: BillApprovalSummary = {
+  open: null,
+  latestClosed: null,
+  originalCopy: null
+};
+
+/**
+ * Open cancel / refund request and the latest rejected / withdrawn one for a bill,
+ * plus the latest original copy request. Original copy requests never fill `open`,
+ * so they do not freeze the bill.
+ */
 export async function getBillApprovalSummary(billId: string): Promise<BillApprovalSummary> {
-  if (!billId?.trim()) return { open: null, latestClosed: null };
+  if (!billId?.trim()) return EMPTY_BILL_APPROVAL_SUMMARY;
   try {
-    const [open, closed] = await Promise.all([
+    const [open, closed, latestCopy] = await Promise.all([
       prisma.patientBillApprovalRequest.findFirst({
-        where: { billId, status: { in: OPEN_STATUS } },
+        where: {
+          billId,
+          status: { in: OPEN_STATUS },
+          type: { not: BILL_APPROVAL_TYPE.ORIGINAL_COPY }
+        },
         include: requestInclude,
         orderBy: { createdAt: 'desc' }
       }),
       prisma.patientBillApprovalRequest.findFirst({
         where: {
           billId,
-          status: { in: [BILL_APPROVAL_STATUS.REJECTED, BILL_APPROVAL_STATUS.WITHDRAWN] }
+          status: { in: [BILL_APPROVAL_STATUS.REJECTED, BILL_APPROVAL_STATUS.WITHDRAWN] },
+          type: { not: BILL_APPROVAL_TYPE.ORIGINAL_COPY }
         },
+        include: requestInclude,
+        orderBy: { createdAt: 'desc' }
+      }),
+      prisma.patientBillApprovalRequest.findFirst({
+        where: { billId, type: BILL_APPROVAL_TYPE.ORIGINAL_COPY },
         include: requestInclude,
         orderBy: { createdAt: 'desc' }
       })
     ]);
-    const items = await mapRows([open, closed].filter((row): row is RequestRow => Boolean(row)));
+    const copy =
+      latestCopy && SHOWN_ORIGINAL_COPY_STATUSES.includes(latestCopy.status) ? latestCopy : null;
+    const items = await mapRows(
+      [open, closed, copy].filter((row): row is RequestRow => Boolean(row))
+    );
     const byId = new Map(items.map((item) => [item.id, item]));
     return {
       open: open ? (byId.get(open.id) ?? null) : null,
       // A rejected request is only worth showing while nothing newer exists.
-      latestClosed: !open && closed ? (byId.get(closed.id) ?? null) : null
+      latestClosed: !open && closed ? (byId.get(closed.id) ?? null) : null,
+      originalCopy: copy ? (byId.get(copy.id) ?? null) : null
     };
   } catch (error: unknown) {
     console.error('getBillApprovalSummary error', error);
-    return { open: null, latestClosed: null };
+    return EMPTY_BILL_APPROVAL_SUMMARY;
   }
 }
 
@@ -772,6 +850,7 @@ function attendableTypes(access: BillApprovalAccess): BillApprovalType[] {
   if (access.canApproveBillCancel) types.push(BILL_APPROVAL_TYPE.BILL_CANCEL);
   if (access.canApproveReceiptCancel) types.push(BILL_APPROVAL_TYPE.RECEIPT_CANCEL);
   if (access.canApproveOverpaymentRefund) types.push(BILL_APPROVAL_TYPE.OVERPAYMENT_REFUND);
+  if (access.canApproveOriginalCopy) types.push(BILL_APPROVAL_TYPE.ORIGINAL_COPY);
   return types;
 }
 

@@ -13,7 +13,10 @@ import {
   useToast,
 } from '@archmage/ui';
 import type { PatientBillDetail } from '@/types/patient-bill';
-import { closePatientBillAction } from '@/app/actions/patient-bills/patient-bills.actions';
+import {
+  closePatientBillAction,
+  markPatientBillPrintedAction,
+} from '@/app/actions/patient-bills/patient-bills.actions';
 import { getReceiptLetterheadAction } from '@/app/actions/receipts/receipts.actions';
 import { printFinalBill } from '@/lib/patient-bills/print-final-bill';
 
@@ -47,10 +50,24 @@ export function ClosePatientBillDialog({
           bill.receipts[0]?.locationId ??
           null;
         const letterhead = await getReceiptLetterheadAction(receiptLocationId);
-        printFinalBill(bill, {
-          locationName: letterhead.locationName,
-          addressLine: letterhead.addressLine,
-        });
+        // The first print after closing is the original copy.
+        const printed = await markPatientBillPrintedAction(bill.id);
+        if (printed.success) {
+          printFinalBill(
+            bill,
+            {
+              locationName: letterhead.locationName,
+              addressLine: letterhead.addressLine,
+            },
+            printed.copy
+          );
+        } else {
+          toast({
+            variant: 'destructive',
+            title: 'Print not recorded',
+            description: `${printed.message} Use Print on the closed bill to print the original.`,
+          });
+        }
         router.refresh();
       } else {
         toast({

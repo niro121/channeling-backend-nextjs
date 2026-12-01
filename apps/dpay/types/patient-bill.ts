@@ -121,6 +121,18 @@ export type PatientBill = {
   updatedByName?: string | null;
 };
 
+/** Which copy of the professional bill a print is. The first print is the original. */
+export type BillCopyKind = 'original' | 'duplicate';
+
+export type BillPrintState = {
+  originalsPrinted: number;
+  /** 1 plus one per approved original copy request. */
+  originalsAllowed: number;
+  duplicatesPrinted: number;
+  /** What the next print will be labelled as. */
+  nextCopy: BillCopyKind;
+};
+
 export type PatientBillDetail = {
   id: string;
   bxtNumber: string;
@@ -144,6 +156,7 @@ export type PatientBillDetail = {
   updatedByName?: string | null;
   lineItems: BillLineItem[];
   receipts: PatientBillReceipt[];
+  printState: BillPrintState;
 };
 
 export type GetPatientBillsParams = {

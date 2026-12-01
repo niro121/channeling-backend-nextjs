@@ -12,6 +12,7 @@ import type { PermissionAction, ResourceWithOptionalActions } from '@archmage/sh
 import { APPROVE_PATIENT_BILL_EDIT } from '@/types/patient-bill-edit-request';
 import {
   APPROVE_BILL_CANCEL,
+  APPROVE_ORIGINAL_COPY,
   APPROVE_OVERPAYMENT_REFUND,
   APPROVE_RECEIPT_CANCEL
 } from '@/types/patient-bill-approval-request';
@@ -46,7 +47,8 @@ export const RESOURCES: DpayPermissionResource[] = [
       { id: APPROVE_PATIENT_BILL_EDIT, name: 'Approve Patient Bill Edits' },
       { id: APPROVE_BILL_CANCEL, name: 'Approve Bill Cancellations' },
       { id: APPROVE_RECEIPT_CANCEL, name: 'Approve Payment Cancellations' },
-      { id: APPROVE_OVERPAYMENT_REFUND, name: 'Approve Excess Refunds' }
+      { id: APPROVE_OVERPAYMENT_REFUND, name: 'Approve Excess Refunds' },
+      { id: APPROVE_ORIGINAL_COPY, name: 'Approve Original Copies' }
     ],
   },
   { id: 'reports', name: 'Reports', group: 'Reports', actions: ['view'] },

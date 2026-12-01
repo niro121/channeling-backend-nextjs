@@ -45,6 +45,13 @@ model PatientBill {
   /// Channeling shift that was active when this bill was issued.
   shiftId             String?
 
+  /// Professional bill copies printed. The first print is the original; later prints are duplicates.
+  /// Missing on older bills means not printed yet.
+  originalPrintCount     Int?
+  duplicatePrintCount    Int?
+  /// Extra original copies allowed by approved `original_copy` requests (one per approval).
+  approvedOriginalCopies Int?
+
   lineItems           PatientBillItem[]
   receipts            PatientBillReceipt[]
   doctorPaymentItems  DoctorPaymentItem[]
@@ -55,7 +62,7 @@ model PatientBill {
 /// Approval for a bill cancel, a single payment (receipt) cancel, or an excess refund.
 /// Same flow as Channeling's ApprovalRequest: request -> approve -> the requester completes it
 /// on their own active shift (nothing is posted until then).
-/// type: bill_cancel | receipt_cancel | overpayment_refund
+/// type: bill_cancel | receipt_cancel | overpayment_refund | original_copy
 /// status: 0=PENDING, 1=APPROVED, 2=REJECTED, 3=WITHDRAWN, 4=COMPLETED
 model PatientBillApprovalRequest {
   id                  String    @id @default(auto()) @map("_id") @db.ObjectId
