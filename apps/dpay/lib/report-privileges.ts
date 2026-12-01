@@ -65,6 +65,15 @@ export const DPAY_REPORTS: ReportPrivilege[] = [
     rank: 6,
   },
   {
+    action: 'approval-requests',
+    name: 'Approval Requests Report',
+    description:
+      'Approval Center bill cancellations, payment cancellations, excess refunds, original copies, and bill edits for a period, including who requested, approved, and rejected each one.',
+    route: '/reports/approval-requests',
+    category: 'Financial',
+    rank: 7,
+  },
+  {
     action: 'user-activity',
     name: 'User Activity Report',
     description: 'View user activity logs with filters for date range, user, and action.',

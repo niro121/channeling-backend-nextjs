@@ -1,7 +1,6 @@
 import { format } from 'date-fns';
 import type { BillCopyKind, PatientBillDetail } from '@/types/patient-bill';
 import { formatLkr } from '@/lib/patient-bills/calculations';
-import { copyBannerLabel } from '@/lib/patient-bills/print-copies';
 import { isActiveLineItem } from '@/lib/patient-bills/line-item-status';
 import { printReceiptHtml } from '@/lib/receipts/print-receipt';
 
@@ -68,7 +67,7 @@ export function buildFinalBillPrintHtml(
       .hospital-name { font-size: 16pt; font-weight: 700; margin: 0; line-height: 1.25; }
       .contact { font-size: 10pt; font-weight: 600; margin: 2px 0 0; line-height: 1.4; }
       .bill-title { font-size: 15pt; font-weight: 700; margin: 14px 0 10px; }
-      .copy-banner { font-size: 12pt; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin: 10px 0 0; }
+      .status-banner { font-size: 13pt; font-weight: 700; margin: 3px 0 8px; }
       .invoice-fields {
         margin: 0 auto 14px;
         border-collapse: collapse;
@@ -130,8 +129,8 @@ export function buildFinalBillPrintHtml(
   </head>
   <body>
     <div class="invoice-wrap">
-      ${copy ? `<div class="copy-banner">${escapeHtml(copyBannerLabel(copy))}</div>` : ''}
       <div class="bill-title">Professional Bill</div>
+      ${copy === 'duplicate' ? `<div class="status-banner">${escapeHtml('**Duplicate**')}</div>` : ''}
       <table class="invoice-fields">
         <colgroup>
           <col class="label" />

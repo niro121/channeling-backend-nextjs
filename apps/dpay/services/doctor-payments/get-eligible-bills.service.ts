@@ -17,7 +17,7 @@ function normalizeBillStatus(status: string): DoctorPayoutBillStatus {
 }
 
 /**
- * Open patient bills (pending / partial / paid / over_paid) with unpaid line items for the given doctor.
+ * Open patient bills (pending / partial / paid / over_paid / closed) with unpaid line items for the given doctor.
  * Patient payment is not required — doctor fees can be paid before the patient settles.
  * One row per unpaid line item (same bill + doctor can appear multiple times).
  * Discount / refund are 0 in v1 (no fields on line items yet).

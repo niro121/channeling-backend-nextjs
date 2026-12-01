@@ -80,8 +80,7 @@ function MrnField({
           id={id}
           value={value}
           onChange={(e) => onChange(formatMrnInput(e.target.value))}
-          placeholder={`e.g. ${MRN_PLACEHOLDER}`}
-          maxLength={MRN_PLACEHOLDER.length}
+          placeholder={MRN_PLACEHOLDER}
           autoComplete="off"
           className={`h-10 pl-9 font-medium ${error ? 'border-destructive' : ''}`}
         />
