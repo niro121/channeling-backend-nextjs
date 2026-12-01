@@ -24,6 +24,8 @@ type BillApprovalBannerProps = {
   billId: string;
   summary: BillApprovalSummary;
   currentUserId?: string | null;
+  /** Called with the refund receipt number when an approved request is completed. */
+  onCompleted?: (refundReceiptNumber: string) => void;
 };
 
 function formatWhen(iso: string | null): string {
@@ -69,11 +71,13 @@ function RequestDetails({ request }: { request: BillApprovalRequestItem }) {
 function OpenRequestBanner({
   billId,
   request,
-  currentUserId
+  currentUserId,
+  onCompleted
 }: {
   billId: string;
   request: BillApprovalRequestItem;
   currentUserId?: string | null;
+  onCompleted?: (refundReceiptNumber: string) => void;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -105,6 +109,7 @@ function OpenRequestBanner({
       const result = await completeBillApprovalAction(request.id);
       if (result.success) {
         toast({ title: 'Done', description: result.message });
+        if (result.reference) onCompleted?.(result.reference);
         router.refresh();
       } else {
         toast({ variant: 'destructive', title: 'Could not complete', description: result.message });
@@ -229,7 +234,12 @@ function RejectedNotice({ request }: { request: BillApprovalRequestItem }) {
  * Open requests on this bill: cancel / refund requests (which freeze the bill) and original copy
  * requests (which do not). Also shows why the last request was rejected.
  */
-export function BillApprovalBanner({ billId, summary, currentUserId }: BillApprovalBannerProps) {
+export function BillApprovalBanner({
+  billId,
+  summary,
+  currentUserId,
+  onCompleted
+}: BillApprovalBannerProps) {
   const { open, latestClosed, originalCopy } = summary;
 
   const openOriginalCopy =
@@ -244,7 +254,12 @@ export function BillApprovalBanner({ billId, summary, currentUserId }: BillAppro
   return (
     <div className="space-y-3">
       {open ? (
-        <OpenRequestBanner billId={billId} request={open} currentUserId={currentUserId} />
+        <OpenRequestBanner
+          billId={billId}
+          request={open}
+          currentUserId={currentUserId}
+          onCompleted={onCompleted}
+        />
       ) : null}
       {openOriginalCopy ? (
         <OpenRequestBanner
