@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { CheckCircle2, Loader2, Pencil, Printer, Undo2 } from 'lucide-react';
 import { BackButton, Button, useToast } from '@archmage/ui';
 import type { PatientBillDetail } from '@/types/patient-bill';
+import type { BillEditRequestSummary } from '@/types/patient-bill-edit-request';
+import type { BillApprovalSummary } from '@/types/patient-bill-approval-request';
 import { getReceiptLetterheadAction } from '@/app/actions/receipts/receipts.actions';
 import { printFinalBill } from '@/lib/patient-bills/print-final-bill';
 import { formatLkr } from '@/lib/patient-bills/calculations';
@@ -19,12 +21,22 @@ import { RecordPaymentDialog } from './record-payment-dialog';
 import { CancelPatientBillDialog } from './cancel-patient-bill-dialog';
 import { ClosePatientBillDialog } from './close-patient-bill-dialog';
 import { RefundOverpaymentDialog } from './refund-overpayment-dialog';
+import { BillEditRequestBanner } from './bill-edit-request-banner';
+import { BillApprovalBanner } from './bill-approval-banner';
 
 type PatientBillDetailViewProps = {
   bill: PatientBillDetail;
+  editRequests?: BillEditRequestSummary;
+  approvals?: BillApprovalSummary;
+  currentUserId?: string | null;
 };
 
-export function PatientBillDetailView({ bill }: PatientBillDetailViewProps) {
+export function PatientBillDetailView({
+  bill,
+  editRequests,
+  approvals,
+  currentUserId,
+}: PatientBillDetailViewProps) {
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [closeOpen, setCloseOpen] = useState(false);
@@ -60,13 +72,17 @@ export function PatientBillDetailView({ bill }: PatientBillDetailViewProps) {
   const isDraft = bill.status === 'draft';
   const isLocked = isCancelled || isClosed;
   const canEdit = !isLocked;
-  const canClose = bill.status === 'paid' || bill.status === 'over_paid';
-  const canPay = !isLocked && !isDraft && bill.outstandingAmount > 0;
+  const hasPendingEditRequest = Boolean(editRequests?.open);
+  /** A cancel / refund request is open: the bill is frozen until it is completed, withdrawn or rejected. */
+  const hasOpenApproval = Boolean(approvals?.open);
+  const canClose = !hasOpenApproval && (bill.status === 'paid' || bill.status === 'over_paid');
+  const canPay = !isLocked && !isDraft && !hasOpenApproval && bill.outstandingAmount > 0;
   const overpaidAmount = Math.max(0, bill.paidAmount - bill.totalAmount);
   /** Excess refund stays available after close; blocked only for cancelled/draft. */
-  const canRefundOverpayment = !isCancelled && !isDraft && overpaidAmount > 0;
+  const canRefundOverpayment =
+    !isCancelled && !isDraft && !hasOpenApproval && overpaidAmount > 0;
   /** Closed bills cannot be cancelled (including after excess refund). */
-  const canCancelBill = !isCancelled && !isClosed;
+  const canCancelBill = !isCancelled && !isClosed && !hasOpenApproval;
 
   return (
     <div className="space-y-6">
@@ -109,8 +125,8 @@ export function PatientBillDetailView({ bill }: PatientBillDetailViewProps) {
             ) : null}
             {overpaidAmount > 0 && !isCancelled ? (
               <p className="text-sm text-teal-800">
-                This bill is over-paid by {formatLkr(overpaidAmount)}. Use Refund to settle the
-                excess and generate a separate refund receipt.
+                This bill is over-paid by {formatLkr(overpaidAmount)}. Request a refund to settle the
+                excess. A separate refund receipt is created once it is approved and you complete it.
               </p>
             ) : null}
           </div>
@@ -122,14 +138,27 @@ export function PatientBillDetailView({ bill }: PatientBillDetailViewProps) {
             className="h-auto self-start px-3.5 py-1.5 text-sm font-semibold tracking-wide sm:self-end"
           />
           <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-            {canEdit && (
-              <Button variant="outline" size="sm" className="gap-1.5" asChild>
-                <Link href={`/patient-bills/${bill.id}/edit`}>
+            {canEdit &&
+              (hasPendingEditRequest ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  type="button"
+                  disabled
+                  title="An edit request is already pending approval"
+                >
                   <Pencil className="h-4 w-4" />
-                  Edit Bill
-                </Link>
-              </Button>
-            )}
+                  Edit Pending Approval
+                </Button>
+              ) : (
+                <Button variant="outline" size="sm" className="gap-1.5" asChild>
+                  <Link href={`/patient-bills/${bill.id}/edit`}>
+                    <Pencil className="h-4 w-4" />
+                    Request Edit
+                  </Link>
+                </Button>
+              ))}
             {isClosed && (
               <Button
                 variant="outline"
@@ -161,7 +190,7 @@ export function PatientBillDetailView({ bill }: PatientBillDetailViewProps) {
             )}
             {canCancelBill && (
               <CancelActionButton
-                label="Cancel Bill"
+                label="Request Cancel"
                 onClick={() => setCancelOpen(true)}
               />
             )}
@@ -174,7 +203,7 @@ export function PatientBillDetailView({ bill }: PatientBillDetailViewProps) {
                 onClick={() => setRefundOpen(true)}
               >
                 <Undo2 className="h-4 w-4" />
-                Refund {formatLkr(overpaidAmount)}
+                Request refund {formatLkr(overpaidAmount)}
               </Button>
             )}
             {!isLocked && !isDraft && (
@@ -182,6 +211,7 @@ export function PatientBillDetailView({ bill }: PatientBillDetailViewProps) {
                 size="sm"
                 className="gap-1.5"
                 disabled={!canPay}
+                title={hasOpenApproval ? 'A cancel or refund request is open on this bill' : undefined}
                 onClick={() => setPaymentOpen(true)}
               >
                 Pay {formatLkr(bill.outstandingAmount)}
@@ -190,6 +220,18 @@ export function PatientBillDetailView({ bill }: PatientBillDetailViewProps) {
           </div>
         </div>
       </div>
+
+      {editRequests ? (
+        <BillEditRequestBanner
+          billId={bill.id}
+          summary={editRequests}
+          currentUserId={currentUserId}
+        />
+      ) : null}
+
+      {approvals ? (
+        <BillApprovalBanner billId={bill.id} summary={approvals} currentUserId={currentUserId} />
+      ) : null}
 
       <BillDetailSummaryCards
         totalAmount={bill.totalAmount}
@@ -205,7 +247,7 @@ export function PatientBillDetailView({ bill }: PatientBillDetailViewProps) {
             billId={bill.id}
             lineItems={bill.lineItems}
             totalAmount={bill.totalAmount}
-            canManageItems={canEdit}
+            canManageItems={canEdit && !hasOpenApproval}
           />
         </div>
         <BillActivityTimeline
@@ -231,6 +273,7 @@ export function PatientBillDetailView({ bill }: PatientBillDetailViewProps) {
         bxtNumber={bill.bxtNumber}
         billNumber={bill.billNumber}
         billCancelled={isLocked}
+        approvalOpen={hasOpenApproval}
       />
 
       <RecordPaymentDialog bill={bill} open={paymentOpen} onOpenChange={setPaymentOpen} />

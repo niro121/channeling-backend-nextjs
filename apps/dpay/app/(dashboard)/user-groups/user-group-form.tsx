@@ -23,7 +23,7 @@ import {
   reportPermissionFlags,
   reportPrivilegeChecked,
 } from '@/lib/report-privileges';
-import { RESOURCES, groupPermissionResources } from '@/types/user-group';
+import { RESOURCES, groupPermissionResources, resourceActionIds } from '@/types/user-group';
 
 const styleClasses = {
   parentDiv: 'grid grid-cols-1 items-center gap-4 sm:grid-cols-4',
@@ -34,7 +34,7 @@ const styleClasses = {
 function emptyPermissions(): Permissions {
   const permissions: Permissions = {};
   for (const resource of RESOURCES) {
-    permissions[resource.id] = Object.fromEntries(resource.actions.map((action) => [action, false]));
+    permissions[resource.id] = Object.fromEntries(resourceActionIds(resource).map((action) => [action, false]));
   }
   return permissions;
 }
@@ -116,7 +116,7 @@ export function UserGroupForm({
             next[resource.id] =
               resource.id === 'reports'
                 ? reportPermissionFlags(checked)
-                : Object.fromEntries(resource.actions.map((action) => [action, checked]));
+                : Object.fromEntries(resourceActionIds(resource).map((action) => [action, checked]));
           }
           formik.setFieldValue('permissions', next);
         };
@@ -187,7 +187,10 @@ export function UserGroupForm({
                     <div key={group.name} className="space-y-6">
                       <h4 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">{group.name}</h4>
                       {group.resources.map((resource) => {
-                        const actions = PERMISSION_ACTIONS.filter((action) => resource.actions.includes(action.id));
+                        const actions: { id: string; name: string }[] = [
+                          ...PERMISSION_ACTIONS.filter((action) => resource.actions.includes(action.id)),
+                          ...(resource.customActions ?? []),
+                        ];
                         const values = formik.values.permissions[resource.id] ?? {};
                         const setResource = (checked: boolean) => {
                           formik.setFieldValue('permissions', {
@@ -195,7 +198,7 @@ export function UserGroupForm({
                             [resource.id]:
                               resource.id === 'reports'
                                 ? reportPermissionFlags(checked)
-                                : Object.fromEntries(resource.actions.map((action) => [action, checked])),
+                                : Object.fromEntries(resourceActionIds(resource).map((action) => [action, checked])),
                           });
                         };
                         return (

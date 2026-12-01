@@ -20,10 +20,15 @@ import {
   validatePatientBillForm,
 } from '@/lib/patient-bills/validations';
 import { usePatientBillDraft } from '@/hooks/patient-bills/use-patient-bill-draft';
+import { createPatientBillAction } from '@/app/actions/patient-bills/patient-bills.actions';
+import { requestPatientBillEditAction } from '@/app/actions/patient-bills/bill-edit-request.actions';
 import {
-  createPatientBillAction,
-  updatePatientBillDetailsAction,
-} from '@/app/actions/patient-bills/patient-bills.actions';
+  billToEditValues,
+  diffBillEditValues,
+  normalizeProposedValues,
+} from '@/lib/patient-bills/edit-request';
+import type { BillEditField, BillEditValues } from '@/types/patient-bill-edit-request';
+import { RequestBillEditDialog } from './request-bill-edit-dialog';
 import { BillInformationSection } from './bill-information-section';
 import { BillSummaryCard } from './bill-summary-card';
 import { BillBreakdownSection } from './bill-breakdown-section';
@@ -44,6 +49,11 @@ export function PatientBillForm({ bill, isEditPage = false }: PatientBillFormPro
   const [errors, setErrors] = useState<PatientBillFormErrors>({});
   const [hydrated, setHydrated] = useState(isEditPage);
   const [isSaving, startSaveTransition] = useTransition();
+  const [pendingEdit, setPendingEdit] = useState<{
+    changedFields: BillEditField[];
+    previousValues: BillEditValues;
+    proposedValues: BillEditValues;
+  } | null>(null);
 
   useEffect(() => {
     if (isEditPage) return;
@@ -72,6 +82,35 @@ export function PatientBillForm({ bill, isEditPage = false }: PatientBillFormPro
     setErrors({});
   }, []);
 
+  const handleSubmitEditRequest = (remarks: string) => {
+    if (!pendingEdit || !bill) return;
+    startSaveTransition(async () => {
+      const result = await requestPatientBillEditAction(bill.id, {
+        values: {
+          bxtNumber: draft.bxtNumber,
+          admissionDate: draft.admissionDate,
+          dischargeDate: draft.dischargeDate,
+          customerName: draft.customerName,
+          mrn: draft.mrn,
+          customerNicPhone: draft.customerNicPhone,
+          customerAddress: draft.customerAddress,
+        },
+        remarks,
+      });
+      if (!result.success) {
+        toast({ variant: 'destructive', title: 'Request failed', description: result.message });
+        return;
+      }
+      setPendingEdit(null);
+      toast({
+        title: 'Sent for approval',
+        description: 'The bill will update once an approver approves your request.',
+      });
+      router.push(`/patient-bills/${bill.id}`);
+      router.refresh();
+    });
+  };
+
   const handleSaveBill = () => {
     const validationErrors = isEditPage
       ? validatePatientBillDetailsForm(draft, { mrnRequired: Boolean(bill?.mrn?.trim()) })
@@ -91,34 +130,36 @@ export function PatientBillForm({ bill, isEditPage = false }: PatientBillFormPro
       return;
     }
 
-    startSaveTransition(async () => {
-      if (isEditPage) {
-        const result = await updatePatientBillDetailsAction(bill!.id, {
-          admissionDate: draft.admissionDate,
-          dischargeDate: draft.dischargeDate,
-          customerName: draft.customerName,
-          customerNicPhone: draft.customerNicPhone,
-          customerAddress: draft.customerAddress,
-          mrn: draft.mrn,
-        });
-        if (!result.success) {
-          toast({
-            variant: 'destructive',
-            title: 'Save failed',
-            description: result.message,
-          });
-          return;
-        }
-
-        toast({
-          title: 'Bill updated',
-          description: 'Patient bill has been updated successfully.',
-        });
-        router.push(`/patient-bills/${bill!.id}`);
-        router.refresh();
+    if (isEditPage) {
+      // Header edits never save directly. They are sent for approval with remarks.
+      const previousValues = billToEditValues({
+        bxtNumber: bill!.bxtNumber,
+        admissionDate: bill!.admissionDate,
+        dischargeDate: bill!.dischargeDate ?? null,
+        customerName: bill!.customerName,
+        mrn: bill!.mrn ?? null,
+        customerNicPhone: bill!.customerNicPhone ?? null,
+        customerAddress: bill!.customerAddress ?? null,
+      });
+      const proposedValues = normalizeProposedValues({
+        bxtNumber: draft.bxtNumber,
+        admissionDate: draft.admissionDate,
+        dischargeDate: draft.dischargeDate,
+        customerName: draft.customerName,
+        mrn: draft.mrn,
+        customerNicPhone: draft.customerNicPhone,
+        customerAddress: draft.customerAddress,
+      });
+      const changedFields = diffBillEditValues(previousValues, proposedValues);
+      if (changedFields.length === 0) {
+        toast({ title: 'No changes', description: 'Change at least one field to request an edit.' });
         return;
       }
+      setPendingEdit({ changedFields, previousValues, proposedValues });
+      return;
+    }
 
+    startSaveTransition(async () => {
       const result = await createPatientBillAction(draft);
       if (!result.success) {
         toast({
@@ -159,7 +200,7 @@ export function PatientBillForm({ bill, isEditPage = false }: PatientBillFormPro
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
               {isEditPage
-                ? 'Update admission and customer details. Manage doctor charges from the bill detail page.'
+                ? 'Changes to these details need approval. The bill is updated once an approver approves your request. Manage doctor charges from the bill detail page.'
                 : 'Enter BHT manually. Bill number is assigned on save. You can save admission details as Draft, then add doctor charges later.'}
             </p>
           </div>
@@ -173,7 +214,7 @@ export function PatientBillForm({ bill, isEditPage = false }: PatientBillFormPro
             disabled={isSaving}
           >
             <Save className="h-4 w-4" />
-            {isSaving ? 'Saving…' : isEditPage ? 'Update Bill' : 'Save Bill'}
+            {isSaving ? 'Saving…' : isEditPage ? 'Submit for Approval' : 'Save Bill'}
           </Button>
         </div>
       </div>
@@ -220,6 +261,21 @@ export function PatientBillForm({ bill, isEditPage = false }: PatientBillFormPro
           </Link>
         </p>
       )}
+
+      {isEditPage && bill && pendingEdit ? (
+        <RequestBillEditDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setPendingEdit(null);
+          }}
+          billNumber={bill.billNumber}
+          changedFields={pendingEdit.changedFields}
+          previousValues={pendingEdit.previousValues}
+          proposedValues={pendingEdit.proposedValues}
+          submitting={isSaving}
+          onSubmit={handleSubmitEditRequest}
+        />
+      ) : null}
     </div>
   );
 }
