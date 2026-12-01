@@ -1,4 +1,5 @@
 import prisma from '@/lib/prisma';
+import { openBillApprovalBlockMessage } from '@/services/patient-bill-approval-requests/open-bill-approval.service';
 
 export type ClosePatientBillResult =
   | { success: true }
@@ -16,6 +17,9 @@ export async function closePatientBill(
   if (!billId?.trim()) {
     return { success: false, message: 'Bill id is required.' };
   }
+
+  const approvalBlock = await openBillApprovalBlockMessage(billId);
+  if (approvalBlock) return { success: false, message: approvalBlock };
 
   try {
     const bill = await prisma.patientBill.findUnique({

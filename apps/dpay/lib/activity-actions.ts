@@ -39,7 +39,112 @@ export const KNOWN_ACTIVITY_ACTIONS: Array<{
   {
     action: 'patient-bills.patient-bill.updated.details',
     importance: 'high',
-    when: 'User updates admission/customer details on a bill',
+    when: 'Legacy: admission/customer details updated directly (now only via approved edit requests)',
+  },
+  {
+    action: 'patient-bills.patient-bill.edit-request.requested',
+    importance: 'high',
+    when: 'User asks for approval to change a bill\'s BHT, dates or customer details',
+  },
+  {
+    action: 'patient-bills.patient-bill.edit-request.approved',
+    importance: 'high',
+    when: 'Approver approves an edit request and the bill details are updated',
+  },
+  {
+    action: 'patient-bills.patient-bill.edit-request.rejected',
+    importance: 'high',
+    when: 'Approver rejects a bill edit request',
+  },
+  {
+    action: 'patient-bills.patient-bill.edit-request.withdrawn',
+    importance: 'high',
+    when: 'Requester withdraws a pending bill edit request',
+  },
+  {
+    action: 'patient-bills.patient-bill.edit-request.closed',
+    importance: 'medium',
+    when: 'A pending edit request is closed because the bill was cancelled or closed',
+  },
+  {
+    action: 'patient-bills.patient-bill.cancel-request.requested',
+    importance: 'high',
+    when: 'User asks for approval for a bill cancellation; nothing is posted yet',
+  },
+  {
+    action: 'patient-bills.patient-bill.cancel-request.approved',
+    importance: 'high',
+    when: 'Approver approves a bill cancellation request; the requester can now complete it',
+  },
+  {
+    action: 'patient-bills.patient-bill.cancel-request.rejected',
+    importance: 'high',
+    when: 'Approver rejects a bill cancellation request',
+  },
+  {
+    action: 'patient-bills.patient-bill.cancel-request.withdrawn',
+    importance: 'high',
+    when: 'Requester withdraws a bill cancellation request',
+  },
+  {
+    action: 'patient-bills.patient-bill.cancel-request.completed',
+    importance: 'high',
+    when: 'Requester completes an approved bill cancellation on their own shift',
+  },
+  {
+    action: 'patient-bills.patient-bill.receipt-cancel-request.requested',
+    importance: 'high',
+    when: 'User asks for approval for a payment (receipt) cancellation; nothing is posted yet',
+  },
+  {
+    action: 'patient-bills.patient-bill.receipt-cancel-request.approved',
+    importance: 'high',
+    when: 'Approver approves a payment (receipt) cancellation request; the requester can now complete it',
+  },
+  {
+    action: 'patient-bills.patient-bill.receipt-cancel-request.rejected',
+    importance: 'high',
+    when: 'Approver rejects a payment (receipt) cancellation request',
+  },
+  {
+    action: 'patient-bills.patient-bill.receipt-cancel-request.withdrawn',
+    importance: 'high',
+    when: 'Requester withdraws a payment (receipt) cancellation request',
+  },
+  {
+    action: 'patient-bills.patient-bill.receipt-cancel-request.completed',
+    importance: 'high',
+    when: 'Requester completes an approved payment (receipt) cancellation on their own shift',
+  },
+  {
+    action: 'patient-bills.patient-bill.overpayment-refund-request.requested',
+    importance: 'high',
+    when: 'User asks for approval for a excess payment refund; nothing is posted yet',
+  },
+  {
+    action: 'patient-bills.patient-bill.overpayment-refund-request.approved',
+    importance: 'high',
+    when: 'Approver approves a excess payment refund request; the requester can now complete it',
+  },
+  {
+    action: 'patient-bills.patient-bill.overpayment-refund-request.rejected',
+    importance: 'high',
+    when: 'Approver rejects a excess payment refund request',
+  },
+  {
+    action: 'patient-bills.patient-bill.overpayment-refund-request.withdrawn',
+    importance: 'high',
+    when: 'Requester withdraws a excess payment refund request',
+  },
+  {
+    action: 'patient-bills.patient-bill.overpayment-refund-request.completed',
+    importance: 'high',
+    when: 'Requester completes an approved excess payment refund on their own shift',
+  },
+  {
+    action: 'patient-bills.patient-bill.receipt.cancelled',
+    importance: 'high',
+    when: 'Approved payment cancellation completed; the receipt is voided with a refund receipt',
   },
   {
     action: 'patient-bills.patient-bill.line-item.created',
@@ -59,7 +164,7 @@ export const KNOWN_ACTIVITY_ACTIONS: Array<{
   {
     action: 'patient-bills.patient-bill.cancelled',
     importance: 'high',
-    when: 'User cancels an open patient bill; active receipts are voided with refunds (closed bills cannot be cancelled)',
+    when: 'Approved bill cancellation completed; active receipts are voided with refunds (closed bills cannot be cancelled)',
   },
   {
     action: 'patient-bills.patient-bill.closed',
@@ -69,6 +174,6 @@ export const KNOWN_ACTIVITY_ACTIONS: Array<{
   {
     action: 'patient-bills.patient-bill.overpayment.refunded',
     importance: 'high',
-    when: 'User refunds excess payment on an open or closed over-paid bill and creates a dedicated refund receipt',
+    when: 'Approved excess refund completed on an open or closed over-paid bill; a dedicated refund receipt is created',
   },
 ];

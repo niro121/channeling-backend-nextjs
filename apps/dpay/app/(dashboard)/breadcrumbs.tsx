@@ -14,6 +14,7 @@ const PATH_NAMES = [
   { path: 'payments', name: 'Payments' },
   { path: 'receipts', name: 'Receipts' },
   { path: 'receipt-manager', name: 'Receipt Manager' },
+  { path: 'approvals', name: 'Approvals' },
   { path: 'bank-accounts', name: 'Bank Accounts' },
   { path: 'ledger', name: 'Ledger' },
   { path: 'reconciliation', name: 'Reconciliation' },

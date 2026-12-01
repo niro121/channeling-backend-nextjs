@@ -23,6 +23,8 @@ type BillPaymentHistoryProps = {
   bxtNumber: string;
   billNumber?: string;
   billCancelled?: boolean;
+  /** A cancel / refund request is open on the bill, so no payment can be cancelled. */
+  approvalOpen?: boolean;
 };
 
 export function BillPaymentHistory({
@@ -30,6 +32,7 @@ export function BillPaymentHistory({
   bxtNumber,
   billNumber,
   billCancelled = false,
+  approvalOpen = false,
 }: BillPaymentHistoryProps) {
   const [selectedReceipt, setSelectedReceipt] = useState<PatientBillReceipt | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -79,7 +82,8 @@ export function BillPaymentHistory({
                     status === 'active' &&
                     !receipt.cancelReceiptNumber &&
                     !receipt.refundOfReceiptId &&
-                    !billCancelled;
+                    !billCancelled &&
+                    !approvalOpen;
                   return (
                     <TableRow key={receipt.id}>
                       <TableCell

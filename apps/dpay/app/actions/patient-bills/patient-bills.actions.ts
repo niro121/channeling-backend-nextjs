@@ -8,13 +8,11 @@ import { getPatientBills } from '@/services/patient-bills/get-patient-bills.serv
 import { getPatientBillById } from '@/services/patient-bills/get-patient-bill.service';
 import { createPatientBill } from '@/services/patient-bills/create-patient-bill.service';
 import { updatePatientBill } from '@/services/patient-bills/update-patient-bill.service';
-import { updatePatientBillDetails } from '@/services/patient-bills/update-patient-bill-details.service';
+import { expirePendingBillEditRequests } from '@/services/patient-bill-edit-requests/patient-bill-edit-request.service';
 import { addPatientBillLineItem } from '@/services/patient-bills/add-patient-bill-line-item.service';
 import { removePatientBillLineItem } from '@/services/patient-bills/remove-patient-bill-line-item.service';
 import { recordPatientBillPayment } from '@/services/patient-bills/record-patient-bill-payment.service';
-import { cancelPatientBill } from '@/services/patient-bills/cancel-patient-bill.service';
 import { closePatientBill } from '@/services/patient-bills/close-patient-bill.service';
-import { refundOverpaidPatientBill } from '@/services/patient-bills/refund-overpaid-patient-bill.service';
 import { getPatientBillLineItemHistory } from '@/services/patient-bills/get-line-item-history.service';
 import { getBillActivityLogs } from '@/services/patient-bills/get-bill-activity-logs.service';
 import { isOverpaymentRefundReceipt } from '@/lib/patient-bills/overpayment-refund';
@@ -23,7 +21,6 @@ import type {
   AddPatientBillLineItemInput,
   GetPatientBillsParams,
   PatientBillDraft,
-  PatientBillPaymentMethod,
   RecordPatientBillPaymentInput,
 } from '@/types/patient-bill';
 
@@ -120,40 +117,9 @@ export async function updatePatientBillAction(id: string, draft: PatientBillDraf
   return result;
 }
 
-export async function updatePatientBillDetailsAction(
-  id: string,
-  details: Pick<
-    PatientBillDraft,
-    'admissionDate' | 'dischargeDate' | 'customerName' | 'customerNicPhone' | 'customerAddress'
-  > & { mrn?: string }
-) {
-  await requirePermission('patient-bills', 'edit');
-  const session = await fetchServerSession();
-  const result = await updatePatientBillDetails(
-    id,
-    details,
-    session?.user?.id ?? null,
-    session?.user?.name ?? null
-  );
-
-  if (result.success) {
-    revalidatePath('/patient-bills');
-    revalidatePath(`/patient-bills/${id}`);
-    revalidatePath(`/patient-bills/${id}/edit`);
-
-    if (session?.user?.id) {
-      logActivityNonBlocking({
-        userId: session.user.id,
-        action: 'patient-bills.patient-bill.updated.details',
-        entityType: 'PatientBill',
-        entityId: result.id,
-        importance: 'high',
-      });
-    }
-  }
-
-  return result;
-}
+// Header fields (BHT, dates, customer details) are not editable directly.
+// They change only when an approver approves a request:
+// see app/actions/patient-bills/bill-edit-request.actions.ts
 
 export async function addPatientBillLineItemAction(input: AddPatientBillLineItemInput) {
   await requirePermission('patient-bills', 'add');
@@ -259,59 +225,6 @@ export async function recordPatientBillPaymentAction(input: RecordPatientBillPay
   return result;
 }
 
-export async function cancelPatientBillAction(
-  billId: string,
-  cancelReason: string,
-  refund?: {
-    refundPaymentMethod: PatientBillPaymentMethod;
-    bank?: string;
-    bankId?: string;
-    cardReference?: string;
-    slipReference?: string;
-    slipDate?: string;
-  }
-) {
-  await requirePermission('patient-bills', 'edit');
-  const session = await fetchServerSession();
-  if (!session?.user?.id) {
-    return { success: false as const, message: 'You must be logged in to cancel a patient bill.' };
-  }
-
-  const result = await cancelPatientBill({
-    billId,
-    cancelReason,
-    refundPaymentMethod: refund?.refundPaymentMethod,
-    bank: refund?.bank,
-    bankId: refund?.bankId,
-    cardReference: refund?.cardReference,
-    slipReference: refund?.slipReference,
-    slipDate: refund?.slipDate,
-    canceledBy: session.user.id,
-    canceledByName: session.user.name ?? null,
-  });
-
-  if (result.success) {
-    revalidatePath('/patient-bills');
-    revalidatePath(`/patient-bills/${billId}`);
-    revalidatePath('/receipts');
-
-    logActivityNonBlocking({
-      userId: session.user.id,
-      action: 'patient-bills.patient-bill.cancelled',
-      entityType: 'PatientBill',
-      entityId: billId,
-      importance: 'high',
-      metadata: {
-        cancelReason,
-        voidedReceiptCount: result.voidedReceiptCount,
-        previousStatus: result.previousStatus,
-      },
-    });
-  }
-
-  return result;
-}
-
 export async function closePatientBillAction(billId: string) {
   await requirePermission('patient-bills', 'edit');
   const session = await fetchServerSession();
@@ -326,6 +239,10 @@ export async function closePatientBillAction(billId: string) {
   );
 
   if (result.success) {
+    await expirePendingBillEditRequests(billId, 'Bill was closed', {
+      id: session.user.id,
+      name: session.user.name ?? null,
+    });
     revalidatePath('/patient-bills');
     revalidatePath(`/patient-bills/${billId}`);
 
@@ -361,62 +278,6 @@ export async function getPatientBillOverpaymentRefundStatusAction(billId: string
     overpaidAmount,
     overpaymentRefunds,
   };
-}
-
-export async function refundOverpaidPatientBillAction(
-  billId: string,
-  refundReason: string,
-  refund: {
-    refundPaymentMethod: PatientBillPaymentMethod;
-    bank?: string;
-    bankId?: string;
-    cardReference?: string;
-    slipReference?: string;
-    slipDate?: string;
-  }
-) {
-  await requirePermission('patient-bills', 'edit');
-  const session = await fetchServerSession();
-  if (!session?.user?.id) {
-    return { success: false as const, message: 'You must be logged in to refund a bill.' };
-  }
-
-  const result = await refundOverpaidPatientBill({
-    billId,
-    refundReason,
-    refundPaymentMethod: refund.refundPaymentMethod,
-    bank: refund.bank,
-    bankId: refund.bankId,
-    cardReference: refund.cardReference,
-    slipReference: refund.slipReference,
-    slipDate: refund.slipDate,
-    refundedBy: session.user.id,
-    refundedByName: session.user.name ?? null,
-  });
-
-  if (result.success) {
-    revalidatePath('/patient-bills');
-    revalidatePath(`/patient-bills/${billId}`);
-    revalidatePath('/receipts');
-
-    logActivityNonBlocking({
-      userId: session.user.id,
-      action: 'patient-bills.patient-bill.overpayment.refunded',
-      entityType: 'PatientBillReceipt',
-      entityId: result.receiptId,
-      importance: 'high',
-      metadata: {
-        billId,
-        billNumber: result.billNumber,
-        receiptNumber: result.refundReceiptNumber,
-        refundAmount: result.refundAmount,
-        refundReason,
-        paymentMethod: refund.refundPaymentMethod,
-      },
-    });
-  }
-
-  return result;
 }
 
 export async function getPatientBillLineItemHistoryAction(lineItemId: string) {

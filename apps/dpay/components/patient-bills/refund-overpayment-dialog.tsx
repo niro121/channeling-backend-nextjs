@@ -14,10 +14,16 @@ import {
   Textarea,
   useToast,
 } from '@archmage/ui';
+import { getPatientBillOverpaymentRefundStatusAction } from '@/app/actions/patient-bills/patient-bills.actions';
+import { requestOverpaymentRefundApprovalAction } from '@/app/actions/patient-bills/bill-approval-request.actions';
 import {
-  getPatientBillOverpaymentRefundStatusAction,
-  refundOverpaidPatientBillAction,
-} from '@/app/actions/patient-bills/patient-bills.actions';
+  emptyBillApprovalConfirmations,
+  type BillApprovalConfirmations
+} from '@/types/patient-bill-approval-request';
+import {
+  BillApprovalConfirmationsField,
+  requiredBillApprovalConfirmationsChecked
+} from './bill-approval-confirmations';
 import type { PatientBillPaymentMethod, PatientBillReceipt } from '@/types/patient-bill';
 import { formatLkr } from '@/lib/patient-bills/calculations';
 import { OVERPAYMENT_ALREADY_REFUNDED_MESSAGE } from '@/lib/patient-bills/overpayment-refund';
@@ -69,12 +75,16 @@ export function RefundOverpaymentDialog({
   const [refund, setRefund] = useState<RefundMethodValues>(() => emptyRefundMethodValues());
   const [errors, setErrors] = useState<ReturnType<typeof validatePaymentMethodFields>>({});
   const [loading, setLoading] = useState(false);
+  const [confirmations, setConfirmations] = useState<BillApprovalConfirmations>(() =>
+    emptyBillApprovalConfirmations()
+  );
   const [view, setView] = useState<DialogView>({ kind: 'loading' });
 
   useEffect(() => {
     if (!open) return;
 
     setReason('');
+    setConfirmations(emptyBillApprovalConfirmations());
     setRefund(emptyRefundMethodValues());
     setErrors({});
     setView({ kind: 'loading' });
@@ -156,9 +166,18 @@ export function RefundOverpaymentDialog({
       return;
     }
 
+    if (!requiredBillApprovalConfirmationsChecked(confirmations)) {
+      toast({
+        variant: 'destructive',
+        title: 'Confirmation required',
+        description: 'Tick the checklist before sending the request.',
+      });
+      return;
+    }
+
     setLoading(true);
     try {
-      const result = await refundOverpaidPatientBillAction(billId, trimmed, {
+      const result = await requestOverpaymentRefundApprovalAction(billId, trimmed, confirmations, {
         refundPaymentMethod: refund.refundPaymentMethod as PatientBillPaymentMethod,
         bank: refund.bank,
         bankId: refund.bankId || undefined,
@@ -169,22 +188,22 @@ export function RefundOverpaymentDialog({
 
       if (result.success) {
         toast({
-          title: 'Overpayment refunded',
-          description: `Refund receipt ${result.refundReceiptNumber} created for ${formatLkr(result.refundAmount)}.`,
+          title: 'Refund requested',
+          description: `An approver must approve refunding ${formatLkr(formAmount)}. Complete it from the bill once it is approved.`,
         });
         onOpenChange(false);
         router.refresh();
       } else if (isAlreadySettledMessage(result.message)) {
         toast({
           variant: 'destructive',
-          title: 'Refund failed',
+          title: 'Request failed',
           description: result.message,
         });
         await showAlreadyRefunded();
       } else {
         toast({
           variant: 'destructive',
-          title: 'Refund failed',
+          title: 'Request failed',
           description: result.message,
         });
       }
@@ -215,7 +234,7 @@ export function RefundOverpaymentDialog({
           <DialogTitle className="text-base">
             {view.kind === 'already_refunded'
               ? 'Overpayment already refunded'
-              : 'Refund overpayment'}
+              : 'Request excess refund'}
           </DialogTitle>
         </DialogHeader>
 
@@ -285,8 +304,8 @@ export function RefundOverpaymentDialog({
             <>
               <p className="text-sm text-muted-foreground">
                 Bill <strong>{billNumber}</strong> is over-paid by{' '}
-                <strong>{formatLkr(formAmount)}</strong>. This will create a separate refund
-                receipt using the method below.
+                <strong>{formatLkr(formAmount)}</strong>. A separate refund receipt is created
+                only after an approver approves and you complete it on your own shift.
               </p>
 
               <RefundMethodFields
@@ -314,6 +333,13 @@ export function RefundOverpaymentDialog({
                   disabled={loading}
                 />
               </div>
+
+              <BillApprovalConfirmationsField
+                idPrefix="refund-overpayment"
+                value={confirmations}
+                onChange={setConfirmations}
+                disabled={loading}
+              />
             </>
           ) : null}
         </div>
@@ -328,14 +354,22 @@ export function RefundOverpaymentDialog({
             {view.kind === 'already_refunded' || view.kind === 'error' ? 'Close' : 'Back'}
           </Button>
           {view.kind === 'form' ? (
-            <Button type="button" onClick={handleRefund} disabled={loading || !reason.trim()}>
+            <Button
+              type="button"
+              onClick={handleRefund}
+              disabled={
+                loading ||
+                !reason.trim() ||
+                !requiredBillApprovalConfirmationsChecked(confirmations)
+              }
+            >
               {loading ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Refunding…
+                  Sending…
                 </>
               ) : (
-                'Refund'
+                'Request refund'
               )}
             </Button>
           ) : null}

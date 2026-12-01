@@ -12,6 +12,7 @@ import { requireActiveShift, postTillJournal } from '@/lib/dpay-shift';
 import { allocatePaymentShares, parsePayableShares } from '@/lib/patient-bills/payable-shares';
 import { activeLineItemWhere } from '@/lib/patient-bills/line-item-status';
 import { isVoidablePaymentReceipt } from '@/lib/receipts/helpers';
+import { openBillApprovalBlockMessage } from '@/services/patient-bill-approval-requests/open-bill-approval.service';
 
 export type RecordPatientBillPaymentResult =
   | {
@@ -156,6 +157,9 @@ export async function recordPatientBillPayment(
   if (metaError) {
     return { success: false, message: metaError };
   }
+
+  const approvalBlock = await openBillApprovalBlockMessage(input.billId);
+  if (approvalBlock) return { success: false, message: approvalBlock };
 
   const shiftGate = await requireActiveShift(createdBy);
   if (!shiftGate.success) return { success: false, message: shiftGate.message };

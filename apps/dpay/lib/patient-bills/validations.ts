@@ -109,12 +109,19 @@ export function isDischargeBeforeAdmission(
  * Validates admission and customer fields only (edit bill page).
  */
 export function validatePatientBillDetailsForm(
-  draft: Pick<PatientBillDraft, 'admissionDate' | 'dischargeDate' | 'customerName'> & {
+  draft: Pick<PatientBillDraft, 'bxtNumber' | 'admissionDate' | 'dischargeDate' | 'customerName'> & {
     mrn?: string;
   },
   options: { mrnRequired?: boolean } = {}
 ): PatientBillFormErrors {
   const errors: PatientBillFormErrors = {};
+
+  const bhtNo = draft.bxtNumber.trim();
+  if (!bhtNo) {
+    errors.bxtNumber = 'BHT number is required';
+  } else if (!/^[A-Za-z0-9/-]{3,30}$/.test(bhtNo)) {
+    errors.bxtNumber = 'Use 3-30 letters, numbers, "/" or "-" only';
+  }
 
   // Legacy bills without an MRN may be edited without entering one;
   // a value, when entered, must still match the MRN format.
@@ -140,7 +147,11 @@ export function validatePatientBillDetailsForm(
 
 export function hasPatientBillDetailsErrors(errors: PatientBillFormErrors): boolean {
   return Boolean(
-    errors.mrn || errors.admissionDate || errors.dischargeDate || errors.customerName
+    errors.bxtNumber ||
+      errors.mrn ||
+      errors.admissionDate ||
+      errors.dischargeDate ||
+      errors.customerName
   );
 }
 

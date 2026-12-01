@@ -16,7 +16,15 @@ import {
   Textarea,
   useToast,
 } from '@archmage/ui';
-import { cancelPatientBillReceiptAction } from '@/app/actions/receipts/receipts.actions';
+import { requestReceiptCancelApprovalAction } from '@/app/actions/patient-bills/bill-approval-request.actions';
+import {
+  emptyBillApprovalConfirmations,
+  type BillApprovalConfirmations
+} from '@/types/patient-bill-approval-request';
+import {
+  BillApprovalConfirmationsField,
+  requiredBillApprovalConfirmationsChecked
+} from '@/components/patient-bills/bill-approval-confirmations';
 import type { PatientBillPaymentMethod } from '@/types/patient-bill';
 import { formatLkr } from '@/lib/patient-bills/calculations';
 import {
@@ -91,11 +99,15 @@ export function CancelPatientBillReceiptDialog({
   );
   const [errors, setErrors] = useState<ReturnType<typeof validatePaymentMethodFields>>({});
   const [loading, setLoading] = useState(false);
+  const [confirmations, setConfirmations] = useState<BillApprovalConfirmations>(() =>
+    emptyBillApprovalConfirmations()
+  );
   const allowedMethods = getAllowedRefundPaymentMethods(originalPaymentMethod);
 
   useEffect(() => {
     if (!open) return;
     setReason('');
+    setConfirmations(emptyBillApprovalConfirmations());
     setRefund(defaultRefundValues(originalPaymentMethod, originalPaymentDetails));
     setErrors({});
     // receiptId identifies the receipt; avoids resetting on new details object identity
@@ -142,9 +154,18 @@ export function CancelPatientBillReceiptDialog({
       return;
     }
 
+    if (!requiredBillApprovalConfirmationsChecked(confirmations)) {
+      toast({
+        variant: 'destructive',
+        title: 'Confirmation required',
+        description: 'Tick the checklist before sending the request.',
+      });
+      return;
+    }
+
     setLoading(true);
     try {
-      const result = await cancelPatientBillReceiptAction(receiptId, trimmed, {
+      const result = await requestReceiptCancelApprovalAction(receiptId, trimmed, confirmations, {
         refundPaymentMethod: refund.refundPaymentMethod,
         bank: refund.bank,
         bankId: refund.bankId || undefined,
@@ -154,15 +175,15 @@ export function CancelPatientBillReceiptDialog({
       });
       if (result.success) {
         toast({
-          title: 'Receipt cancelled',
-          description: `Refund ${result.cancelReceiptNumber} (${paymentMethodLabel(refund.refundPaymentMethod)}) created for ${receiptNumber} (${formatLkr(result.amountVoided)}). Bill outstanding is now ${formatLkr(result.outstandingAmount)}.`,
+          title: 'Cancellation requested',
+          description: `An approver must approve cancelling ${receiptNumber} (${formatLkr(amountPaid)}, refund by ${paymentMethodLabel(refund.refundPaymentMethod)}). Complete it from the bill once it is approved.`,
         });
         onOpenChange(false);
         router.refresh();
       } else {
         toast({
           variant: 'destructive',
-          title: 'Cancel failed',
+          title: 'Request failed',
           description: result.message,
         });
       }
@@ -186,20 +207,21 @@ export function CancelPatientBillReceiptDialog({
     >
       <DialogContent className="sm:max-w-md gap-0 p-0 overflow-hidden">
         <DialogHeader className="border-b px-4 py-3">
-          <DialogTitle className="text-base">Cancel receipt</DialogTitle>
+          <DialogTitle className="text-base">Request payment cancellation</DialogTitle>
         </DialogHeader>
 
         <div className="max-h-[70vh] space-y-3 overflow-y-auto px-4 py-3">
           <p className="text-sm text-muted-foreground">
-            Cancel <strong>{receiptNumber}</strong>
+            Ask to cancel <strong>{receiptNumber}</strong>
             {billNumber ? (
               <>
                 {' '}
                 on bill <strong>{billNumber}</strong>
               </>
             ) : null}{' '}
-            for <strong>{formatLkr(amountPaid)}</strong> and create a separate refund receipt.
-            Choose how the amount is being refunded.
+            for <strong>{formatLkr(amountPaid)}</strong>. A separate refund receipt is created
+            only after an approver approves and you complete it on your own shift. Choose how the
+            amount will be refunded.
           </p>
 
           <RefundMethodFields
@@ -228,6 +250,13 @@ export function CancelPatientBillReceiptDialog({
               disabled={loading}
             />
           </div>
+
+          <BillApprovalConfirmationsField
+            idPrefix="cancel-receipt"
+            value={confirmations}
+            onChange={setConfirmations}
+            disabled={loading}
+          />
         </div>
 
         <DialogFooter className="border-t bg-muted/20 px-4 py-3 sm:justify-end">
@@ -243,15 +272,19 @@ export function CancelPatientBillReceiptDialog({
             type="button"
             variant="destructive"
             onClick={handleCancel}
-            disabled={loading || !reason.trim()}
+            disabled={
+              loading ||
+              !reason.trim() ||
+              !requiredBillApprovalConfirmationsChecked(confirmations)
+            }
           >
             {loading ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Cancelling…
+                Sending…
               </>
             ) : (
-              'Cancel & refund'
+              'Request cancellation'
             )}
           </Button>
         </DialogFooter>

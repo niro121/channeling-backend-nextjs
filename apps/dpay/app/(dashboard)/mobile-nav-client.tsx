@@ -3,11 +3,12 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Button, Sheet, SheetContent, SheetTrigger, NavLink } from '@archmage/ui';
-import { PanelLeft, LayoutGrid, Landmark, BarChart3, Users, Shield, Plus } from 'lucide-react';
+import { PanelLeft, LayoutGrid, Landmark, BarChart3, Users, Shield, Plus, ClipboardCheck } from 'lucide-react';
 import type { Permissions } from '@archmage/shared';
 import { ADMIN_LINKS, FINANCE_LINKS, QUICK_ACTIONS, canSeeAction, canSeeLink, type DpayNavLink } from '@/lib/dpay-nav';
 
 const ICONS: Record<string, ReactNode> = {
+  '/approvals': <ClipboardCheck className="h-5 w-5" />,
   '/reports': <BarChart3 className="h-5 w-5" />,
   '/users': <Users className="h-5 w-5" />,
   '/user-groups': <Shield className="h-5 w-5" />,
