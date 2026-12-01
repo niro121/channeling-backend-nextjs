@@ -3,7 +3,7 @@
 import prisma from "@/lib/prisma"
 import { SHIFT_STATUS } from "@/types/shift"
 import { HANDOVER_STATUS, RECONCILIATION_STATUS } from "@/types/handover"
-import { logActivityNonBlocking } from "@/lib/activity-log"
+import { logActivity, logActivityNonBlocking } from "@/lib/activity-log"
 import { getIO, shiftUpdateRoom } from "@/lib/socket-server"
 import { formatUserDisplayName } from "@/lib/helpers/user-display.helper"
 import { ShiftRequirementError, type ShiftRequirementErrorCode } from "@/lib/shift-requirement-error"
@@ -21,6 +21,7 @@ import {
   openFloatsBlockingMessage,
 } from "@/services/float-request.service"
 import type { Permissions } from "@/types/user-group"
+import type { ShiftEndsAtChange } from "@/lib/shift-ends-at-changes"
 import { z } from "zod"
 
 // ==== SHIFT: VALIDATION SCHEMAS ==== //
@@ -195,6 +196,59 @@ export async function requireActiveShift(
   throw new ShiftRequirementError(message, failure.code)
 }
 
+/**
+ * Manual end-time edits per shift, read from the activity log (action `shift.ends_at_changed`).
+ * Oldest first. Returns an empty list for shifts that were never edited.
+ */
+async function loadShiftEndsAtChanges(shiftIds: string[]): Promise<Map<string, ShiftEndsAtChange[]>> {
+  const byShift = new Map<string, ShiftEndsAtChange[]>()
+  if (shiftIds.length === 0) return byShift
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PrismaClient.activityLog exists after generate
+    const rows = await (prisma as any).activityLog.findMany({
+      where: {
+        action: "shift.ends_at_changed",
+        entityType: "Shift",
+        entityId: { in: shiftIds },
+      },
+      orderBy: { createdAt: "asc" },
+      select: {
+        entityId: true,
+        userId: true,
+        createdAt: true,
+        metadata: true,
+        user: { select: { id: true, name: true } },
+      },
+    })
+    for (const row of rows as Array<{
+      entityId: string | null
+      userId: string
+      createdAt: Date
+      metadata: unknown
+      user: { id: string; name: string | null } | null
+    }>) {
+      if (!row.entityId) continue
+      const meta = (row.metadata ?? {}) as Record<string, unknown>
+      if (typeof meta.previousEndsAt !== "string" || typeof meta.newEndsAt !== "string") continue
+      const change: ShiftEndsAtChange = {
+        previousEndsAt: meta.previousEndsAt,
+        newEndsAt: meta.newEndsAt,
+        reason: typeof meta.reason === "string" ? meta.reason : "",
+        editedById: row.userId,
+        editedByName: row.user?.name?.trim() || "Unknown user",
+        editedAt: new Date(row.createdAt).toISOString(),
+      }
+      const list = byShift.get(row.entityId)
+      if (list) list.push(change)
+      else byShift.set(row.entityId, [change])
+    }
+  } catch (err) {
+    // History is informational; never block the shift views if the log read fails.
+    console.error("[Shift] Failed to load end-time change history:", err)
+  }
+  return byShift
+}
+
 export type GetShiftsParams = {
   page?: number
   limit?: number
@@ -275,7 +329,9 @@ export async function getShiftById(id: string) {
       },
     },
   })
-  return shift
+  if (!shift) return shift
+  const changesByShift = await loadShiftEndsAtChanges([shift.id])
+  return { ...shift, endsAtChanges: changesByShift.get(shift.id) ?? [] }
 }
 
 /** Users who have at least one shift (for filter dropdown). Optionally all active users. */
@@ -446,6 +502,75 @@ export async function resumeShift(shiftId: string, userId: string) {
   })
   const io = getIO()
   if (io) io.to(shiftUpdateRoom(validUserId)).emit("shift-update", {})
+  return { success: true }
+}
+
+const MIN_SHIFT_END_CHANGE_REASON_LENGTH = 5
+
+/**
+ * Manager edit: change a shift's end date and time (`endsAt`, the max-duration cutoff).
+ * Takes effect immediately. Old and new values and the reason are written to the activity log.
+ * Caller must check permission (shifts → edit).
+ */
+export async function updateShiftEndsAt(
+  shiftId: string,
+  newEndsAt: Date,
+  actorUserId: string,
+  reason: string
+): Promise<{ success: true } | { success: false; message: string }> {
+  const trimmedReason = reason.trim()
+  if (trimmedReason.length < MIN_SHIFT_END_CHANGE_REASON_LENGTH) {
+    return {
+      success: false,
+      message: `Enter a reason for the change (at least ${MIN_SHIFT_END_CHANGE_REASON_LENGTH} characters).`,
+    }
+  }
+  if (Number.isNaN(newEndsAt.getTime())) {
+    return { success: false, message: "Enter a valid end date and time." }
+  }
+
+  const shift = await shiftModel.findUnique({
+    where: { id: shiftId },
+    select: { id: true, userId: true, status: true, startedAt: true, endsAt: true },
+  })
+  if (!shift) return { success: false, message: "Shift not found." }
+  if (Number(shift.status) === SHIFT_STATUS.HANDOVER_PENDING) {
+    return { success: false, message: "End time cannot be changed while a handover is pending." }
+  }
+  if (newEndsAt.getTime() <= new Date(shift.startedAt).getTime()) {
+    return { success: false, message: "End date and time must be after the shift started." }
+  }
+  if (newEndsAt.getTime() === new Date(shift.endsAt).getTime()) {
+    return { success: false, message: "End date and time is unchanged." }
+  }
+
+  const now = new Date()
+  // Guard on status so a handover started after the read above is not overwritten.
+  const updated = await shiftModel.updateMany({
+    where: { id: shiftId, status: { not: SHIFT_STATUS.HANDOVER_PENDING } },
+    data: { endsAt: newEndsAt, updatedAt: now },
+  })
+  if (updated.count === 0) {
+    return { success: false, message: "The shift changed while saving. Refresh and try again." }
+  }
+
+  await logActivity({
+    userId: actorUserId,
+    action: "shift.ends_at_changed",
+    entityType: "Shift",
+    entityId: shiftId,
+    metadata: {
+      cashierUserId: shift.userId,
+      shiftStatus: Number(shift.status),
+      previousEndsAt: new Date(shift.endsAt).toISOString(),
+      newEndsAt: newEndsAt.toISOString(),
+      reason: trimmedReason,
+    },
+    importance: "high",
+  })
+
+  const io = getIO()
+  if (io) io.to(shiftUpdateRoom(shift.userId)).emit("shift-update", {})
   return { success: true }
 }
 
