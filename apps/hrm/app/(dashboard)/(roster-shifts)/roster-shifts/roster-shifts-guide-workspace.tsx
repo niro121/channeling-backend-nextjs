@@ -57,7 +57,7 @@ const PROCESS_STEPS: ProcessStep[] = [
   {
     n: 1,
     title: 'Shift Types',
-    body: 'Define hospital shift templates (times, night / overnight / holiday-eligible flags). Codes are SHF-n. These feed Assignment, Duty, and calendar allocate.',
+    body: 'Define hospital shift templates (SHF-n): times, break, night / overnight, and holiday handling (Observes or Works through). Grace, late threshold and early exit set the attendance cut-offs. Once a type is used by an assignment, duty or amendment, the schedule and holiday rules are locked; name, status and the three thresholds stay editable. Duplicate the type to change a locked field.',
     href: '/shift-types',
     linkLabel: 'Open Shift Types'
   },
@@ -155,7 +155,7 @@ const MODULES: ModuleCard[] = [
     href: '/shift-types',
     title: 'Shift Types',
     description:
-      'Operational shift template master (SHF-n): times, duration, night / overnight / holiday-eligible flags.',
+      'Shift templates (SHF-n): times, holiday handling, and attendance thresholds. Schedule and holiday rules lock once the type is in use.',
     step: 'Setup',
     icon: <Tags className="h-5 w-5" />,
     writeHint: 'add / edit / delete'

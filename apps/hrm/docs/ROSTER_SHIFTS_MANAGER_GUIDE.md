@@ -23,7 +23,9 @@ Pages must not call Prisma. No business rules in components. Remaining work is m
 - Shift Types Add / Edit / Duplicate / History: **right-side Sheets** on `/shift-types` (no separate add/edit routes)
 - Shift Types: Total Working Hours **auto** from start / end / break; History sheet **Cancel only**
 - Shift Types Duplicate: toolbar requires **exactly one** selected row (else toast)
-- Shift Types rules: Night / Overnight are explicit boolean switches (not derived from a category label). **Holiday Handling** is required: *Observes holidays* (Public Holiday Eligible applies only then) or *Works through holidays* (eligible is forced off)
+- Shift Types rules: Night / Overnight are explicit boolean switches (not derived from a category label). **Holiday Handling** is required: *Observes holidays* (Public Holiday Eligible applies only then) or *Works through holidays* (eligible is forced off). The register shows Observes (rose) and Works through (sky) as badges
+- Shift Types **Bulk Activate** stays disabled until the selection includes at least one inactive row
+- Shift Types **in-use lock** (any assignment, allocation or amendment points at the type — same set as the delete guard): start time, end time, break duration, overnight, night shift, holiday handling and holiday eligibility are disabled on edit and rejected by the service. Name, chip label, status and the three attendance thresholds stay editable. To change a locked field, duplicate the type and deactivate the old one. Grace, late threshold and early exit stay editable with a warning: the next attendance recompute uses the new cut-offs, so existing days may be re-classified. Late threshold must be 0 or at least the grace period (0 = no Late (Major) tier)
 - Shift Assignment: **`CommonDataTable`** register; Assign / Bulk / Edit / History sheets; no header Save / Remove Assignment
 - Shift Assignment Bulk Assign: requires **≥1** selected row; History timeline + **Cancel only** (same as Shift Types)
 - Shift Assignment / Duty Roster / Roster Amendments / Night Shifts / Overnight Shifts / Public Holiday Shifts sidebar: **leave expanded** (register pages, not focus calendar)
@@ -60,7 +62,7 @@ Pages must not call Prisma. No business rules in components. Remaining work is m
 - Duty attendance: store Present / Late / Absent. RFID / finger-scan engine is in `STAFF_ATTENDANCE_ARCHITECTURE.md`. HR confirms sync from **Daily Attendance → Confirm to Duty Roster** (never auto from punches).
 - Overnight: **store** Day 1 / Day 2 / Total hours + attendance allocation date; service still computes from start/end.
 - **Uniqueness (allocations):** Prisma `@@unique([staffId, date, shiftTypeId])` — multiple different shift types on the same day are allowed up to Manage Rosters `shiftsPerPersonPerDay` (**INT-R4**); same shift type on the same day is blocked; overlapping duty time windows are also rejected. Standing Shift Assignment uniqueness is separate (same staff + same shift type + overlapping effective dates among active/pending).
-- **Time policy (27 Nov 2026, Phase 2 built):** see `RUHUNU_HOSPITAL_TIMEFRAME.md`. The roster day starts at 07:00 (code default). A duty belongs to the day it starts on and must fit inside that 07:00 → 07:00 window. Overlap is checked across dates (start inclusive, end exclusive). INT-R4 counts that roster day. Leave and weekly-off warnings use the roster day. Minimum rest is off. Leave balances still deduct one per calendar leave day, counted on Asia/Colombo dates. A shift type's start and end times are locked once assignments, allocations or amendments use it (same rule family as delete); create a new shift type to use different times.
+- **Time policy (27 Nov 2026, Phase 2 built):** see `RUHUNU_HOSPITAL_TIMEFRAME.md`. The roster day starts at 07:00 (code default). A duty belongs to the day it starts on and must fit inside that 07:00 → 07:00 window. Overlap is checked across dates (start inclusive, end exclusive). INT-R4 counts that roster day. Leave and weekly-off warnings use the roster day. Minimum rest is off. Leave balances still deduct one per calendar leave day, counted on Asia/Colombo dates. Once a shift type is used by an assignment, allocation or amendment, start time, end time, break, overnight, night shift and holiday handling are locked (same rule family as delete); create a new shift type and deactivate the old one to change them. Grace, late threshold and early exit stay editable and apply on the next attendance recompute.
 - Permissions: keep **one** `shift-roster` resource. `edit` = allocate / swap. `add` = Fill from Assignments and Copy from previous period. `delete` = Clear drafts for this range. `add` or `edit` = publish and amendment approve. View-only cannot publish.
 - **Defer / upcoming:** OT Process Staff Shift roster **read** (after Overtime); Auto Assign E2/E3 (when product asks); **Manage Shifts** HR Admin screen (not required — keep Shift Types; §34). Create Fixed Roster (the separate header wizard) was removed; **Fill from Assignments** covers that fill.
 
@@ -352,7 +354,7 @@ Historical Phase 0 note: ~6 sample staff rows for pagination demos. **Live grid*
 
 ---
 
-## 2B. UI map — Shift Types (Phase 0)
+## 2B. UI map — Shift Types
 
 **Role:** Shift Types is the **operational shift template master** for Roster & Shifts. It is **not** the same as the deferred HR Admin **Manage Shifts** mock (`HR_ADMINISTRATION_GUIDE.md` §34). Keep CRUD here unless product replaces this with a single HR-owned master.
 
@@ -388,17 +390,16 @@ Key files under `app/(dashboard)/(roster-shifts)/shift-types/`:
 
 | File | Role |
 |------|------|
-| `page.tsx` | Access check + sample data into workspace |
+| `page.tsx` | Access check; loads summary and register from the shift type service |
 | `shift-types-workspace.tsx` | Provider, header, filters, register, sheets |
 | `shift-types-ui-context.tsx` | Open Add / Edit / Duplicate / History |
 | `header-actions.tsx` | **+ Add Shift** → form sheet |
 | `section-shift-type-summary.tsx` | Four count cards |
-| `section-shift-type-filters.tsx` | Search & Filters (local Phase 0) |
+| `section-shift-type-filters.tsx` | Search & Filters (query string) |
 | `section-shift-type-register.tsx` | `CommonDataTable` + toolbar |
 | `columns.tsx` / `record-actions.tsx` | Columns + Edit / Delete / History |
-| `sheet-shift-type-form.tsx` | Formik + Yup sheet (toast save Phase 0) |
-| `sheet-shift-type-history.tsx` | Sample audit list; **Cancel only** |
-| `sample-data.ts` | Mock shift types, summary, history helper |
+| `sheet-shift-type-form.tsx` | Formik + Yup sheet; persists through the shift type service. Locks schedule and holiday fields when the type is in use, and shows the attendance cut-offs |
+| `sheet-shift-type-history.tsx` | Activity history; **Cancel only** |
 
 ### 2B.1 Header (list)
 
@@ -423,17 +424,17 @@ Shift Code, Shift Name (search inputs), Night Shift / Overnight / Status (Combob
 
 ### 2B.4 Register table
 
-Use **`CommonDataTable`**. Columns: Shift Code, Shift Name, Start, End, Duration, Night Shift, Overnight, Holiday Eligible, Status, **Updated**, **Created**, Actions (Edit / Delete / History).
+Use **`CommonDataTable`**. Columns: Shift Code, Shift Name, Start, End, Duration, Night Shift, Overnight, Holiday Eligible, **Holiday Handling** (Observes in rose, Works through in sky), Status, **Updated**, **Created**, Actions (Edit / Delete / History).
 
 Updated / Created: same stacked format as Leave Types (`name` + `formatDateTime`).
 
-Toolbar: **Duplicate Shift** (exactly one selected row → Duplicate sheet; else toast *Select one shift type*) + Bulk Activate (toast) + **Bulk Delete**; Columns + Print / PDF / Excel.
+Toolbar: **Duplicate Shift** (exactly one selected row → Duplicate sheet; else toast *Select one shift type*) + **Bulk Activate** (disabled until the selection includes an inactive row) + **Bulk Delete**; Columns + Print / PDF / Excel.
 
 Yes/No + Active/Inactive as pills (same language as leave boolean badges).
 
 ### 2B.5 Codes & auto hours (locked)
 
-- Human codes: **`SHF-1`, `SHF-2`, …** via `generateRecordCode('SHF')` in Phase 2+
+- Human codes: **`SHF-1`, `SHF-2`, …** via `generateRecordCode('SHF')`
 - Add / Duplicate: code field **disabled**, shows `Auto (SHF-n)` until persist
 - Edit: show existing code (disabled)
 - Do **not** reserve fixed `D`/`E`/`N`/`O`/`L` as system primary keys
@@ -453,9 +454,9 @@ Form fields: Code (auto), Name, Start / End, Break (minutes), Total Working Hour
 - **Observes holidays** (default): gazetted holidays are off for this shift. Auto Assign skips them. A holiday duty goes through Public Holiday Shifts, but only when **Public Holiday Eligible** is on. Manual Allocate of this shift on a holiday is blocked with a message.
 - **Works through holidays** (e.g. nursing): treated like any normal day, including holidays. Auto Assign and manual Allocate both roster it. **Public Holiday Eligible** is forced off and the shift is not used in Public Holiday Shifts. No holiday pay or lieu is generated from the roster.
 
-Shift Types register shows a **Holiday Handling** column (Observes / Works through). Footer audit Created / Last updated. Sheet header (title + close) stays fixed; only the form body scrolls.
+Shift Types register shows a **Holiday Handling** column (Observes / Works through badges). Footer audit Created / Last updated. Sheet header (title + close) stays fixed; only the form body scrolls.
 
-Phase 0: Save / Update / Duplicate toast only (no Prisma).
+Save / Update / Duplicate persist to `ShiftType`. While the type is in use, the form disables start time, end time, break, overnight, night shift and holiday handling, with one note to create a new type and deactivate this one. Under grace, late threshold and early exit, the form shows the cut-off times and, when the type is in use, a note that a change applies to attendance recomputed from now on. The service rejects a locked change and a late threshold below the grace period.
 
 ---
 
@@ -1190,6 +1191,8 @@ Phase 0: Static UI (done)
 
 ### Shift Types — Phase 0 — UI interfaces
 
+> Historical layout checklist. Current behaviour is the locked decisions at the top and §2B / §11.2 (persisted CRUD, in-use field lock, Bulk Activate rule, holiday badges).
+
 | Work |
 |------|
 | Route `(roster-shifts)/shift-types` — sheets only (no add/edit routes) |
@@ -1841,7 +1844,7 @@ Operational Load / allocate draft / publish / fill / copy / View / Auto Assign (
 
 | Status | Notes |
 |--------|--------|
-| **Complete** | CRUD, duplicate, export, Bulk Activate, in-use delete guard. Schema `onDelete: Restrict` on assignment / allocation / amendment → ShiftType FKs (paired with `assertShiftTypeDeletable`) |
+| **Complete** | CRUD, duplicate, export, Bulk Activate (enabled only when the selection includes an inactive row), Holiday Handling badges, in-use delete guard. While in use, start/end, break, overnight, night shift and holiday handling are locked; name, status and the attendance thresholds stay editable (thresholds warn that a recompute may re-classify days; late threshold must be 0 or ≥ grace). Schema `onDelete: Restrict` on assignment / allocation / amendment → ShiftType FKs (paired with `assertShiftTypeDeletable`) |
 
 **Related features to add**
 
