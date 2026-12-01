@@ -3,15 +3,11 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Button, Sheet, SheetContent, SheetTrigger, NavLink } from '@archmage/ui';
-import { PanelLeft, LayoutGrid, Landmark, FileText, Receipt, ScrollText, Wallet, BarChart3, Users, Shield } from 'lucide-react';
+import { PanelLeft, LayoutGrid, Landmark, BarChart3, Users, Shield, Plus } from 'lucide-react';
 import type { Permissions } from '@archmage/shared';
-import { ADMIN_LINKS, FINANCE_LINKS, canSeeLink, type DpayNavLink } from '@/lib/dpay-nav';
+import { ADMIN_LINKS, FINANCE_LINKS, QUICK_ACTIONS, canSeeAction, canSeeLink, type DpayNavLink } from '@/lib/dpay-nav';
 
 const ICONS: Record<string, ReactNode> = {
-  '/patient-bills': <FileText className="h-5 w-5" />,
-  '/receipts': <Receipt className="h-5 w-5" />,
-  '/receipt-manager': <ScrollText className="h-5 w-5" />,
-  '/doctor-payments': <Wallet className="h-5 w-5" />,
   '/reports': <BarChart3 className="h-5 w-5" />,
   '/users': <Users className="h-5 w-5" />,
   '/user-groups': <Shield className="h-5 w-5" />,
@@ -30,6 +26,7 @@ export default function MobileNavClient({
 }) {
   const finance = visible(FINANCE_LINKS, permissions, userType);
   const admin = visible(ADMIN_LINKS, permissions, userType);
+  const actions = QUICK_ACTIONS.filter((a) => canSeeAction(a, permissions, userType));
 
   return (
     <Sheet>
@@ -55,6 +52,18 @@ export default function MobileNavClient({
         <nav className="scrollbar-thin flex-1 overflow-y-auto flex flex-col gap-6 py-4 px-3 min-h-0">
           <div className="space-y-3">
             <NavLink href="/welcome" label="Dashboard" icon={<LayoutGrid className="h-5 w-5" />} />
+            {actions.length > 0 ? (
+              <div className="space-y-2">
+                {actions.map((action) => (
+                  <Button key={action.href} asChild size="sm" className="w-full min-w-0 justify-start gap-1.5 overflow-hidden px-2.5 text-xs">
+                    <Link href={action.href}>
+                      <Plus className="h-3.5 w-3.5 shrink-0" />
+                      <span className="min-w-0 truncate">{action.label}</span>
+                    </Link>
+                  </Button>
+                ))}
+              </div>
+            ) : null}
             {finance.length > 0 ? (
               <div>
                 <p className="px-2 mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
