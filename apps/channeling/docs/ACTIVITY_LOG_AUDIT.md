@@ -304,6 +304,7 @@ This document lists all user activities recorded in the application’s activity
 | `shift.paused` | High | User pauses a shift |
 | `shift.resumed` | High | User resumes a shift |
 | `shift.ended` | High | User ends a shift |
+| `shift.ends_at_changed` | High | Manager changes a shift's end date and time (with reason) |
 | `shift.leftover.ended_on_handover` | High | Leftover open shifts are ended when a later full-till handover is approved |
 
 ---

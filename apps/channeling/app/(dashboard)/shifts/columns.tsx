@@ -6,7 +6,6 @@ import { Badge } from '@/components/ui/badge';
 import { SHIFT_STATUS } from '@/types/shift';
 import moment from 'moment';
 import { AlertTriangle } from 'lucide-react';
-
 export type ShiftListRow = {
   id: string;
   userId: string;
