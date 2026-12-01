@@ -7,16 +7,27 @@ import type { PatientBillPaymentMethod } from '@/types/patient-bill';
 export const APPROVE_BILL_CANCEL = 'approve-bill-cancel';
 export const APPROVE_RECEIPT_CANCEL = 'approve-receipt-cancel';
 export const APPROVE_OVERPAYMENT_REFUND = 'approve-overpayment-refund';
+export const APPROVE_ORIGINAL_COPY = 'approve-original-copy';
 
 export const BILL_APPROVAL_TYPE = {
   BILL_CANCEL: 'bill_cancel',
   RECEIPT_CANCEL: 'receipt_cancel',
-  OVERPAYMENT_REFUND: 'overpayment_refund'
+  OVERPAYMENT_REFUND: 'overpayment_refund',
+  /** Allows one more original copy of the professional bill to be printed. Changes no money. */
+  ORIGINAL_COPY: 'original_copy'
 } as const;
 
 export type BillApprovalType = (typeof BILL_APPROVAL_TYPE)[keyof typeof BILL_APPROVAL_TYPE];
 
 export const BILL_APPROVAL_TYPES: BillApprovalType[] = Object.values(BILL_APPROVAL_TYPE);
+
+/**
+ * Cancel and refund requests freeze the bill while open (no pay, edit, close).
+ * An original copy request only changes what the next print is labelled, so it never freezes.
+ */
+export function billApprovalFreezesBill(type: string): boolean {
+  return type !== BILL_APPROVAL_TYPE.ORIGINAL_COPY;
+}
 
 /**
  * status: 0=PENDING, 1=APPROVED, 2=REJECTED, 3=WITHDRAWN, 4=COMPLETED
@@ -63,6 +74,8 @@ export function billApprovalTypeLabel(type: string): string {
       return 'Payment cancellation';
     case BILL_APPROVAL_TYPE.OVERPAYMENT_REFUND:
       return 'Excess refund';
+    case BILL_APPROVAL_TYPE.ORIGINAL_COPY:
+      return 'Original copy';
     default:
       return type;
   }
@@ -77,6 +90,8 @@ export function billApprovalTypeNoun(type: string): string {
       return 'payment cancellation';
     case BILL_APPROVAL_TYPE.OVERPAYMENT_REFUND:
       return 'excess refund';
+    case BILL_APPROVAL_TYPE.ORIGINAL_COPY:
+      return 'original copy';
     default:
       return 'request';
   }
@@ -85,6 +100,7 @@ export function billApprovalTypeNoun(type: string): string {
 export function approvePermissionForBillApprovalType(type: string): string {
   if (type === BILL_APPROVAL_TYPE.BILL_CANCEL) return APPROVE_BILL_CANCEL;
   if (type === BILL_APPROVAL_TYPE.RECEIPT_CANCEL) return APPROVE_RECEIPT_CANCEL;
+  if (type === BILL_APPROVAL_TYPE.ORIGINAL_COPY) return APPROVE_ORIGINAL_COPY;
   return APPROVE_OVERPAYMENT_REFUND;
 }
 
@@ -158,10 +174,15 @@ export type BillApprovalRequestItem = {
 };
 
 export type BillApprovalSummary = {
-  /** Pending or approved request on this bill. */
+  /** Pending or approved cancel / refund request on this bill. Freezes the bill. */
   open: BillApprovalRequestItem | null;
-  /** Most recent rejected or withdrawn request, shown until a new one is made. */
+  /** Most recent rejected or withdrawn cancel / refund request, shown until a new one is made. */
   latestClosed: BillApprovalRequestItem | null;
+  /**
+   * Latest original copy request while it is pending or approved, or while it was rejected.
+   * Null once it is completed or withdrawn.
+   */
+  originalCopy: BillApprovalRequestItem | null;
 };
 
 export type BillApprovalAccess = {
@@ -173,6 +194,7 @@ export type BillApprovalAccess = {
   canApproveBillCancel: boolean;
   canApproveReceiptCancel: boolean;
   canApproveOverpaymentRefund: boolean;
+  canApproveOriginalCopy: boolean;
 };
 
 export type BillApprovalResult<T = { id: string }> =

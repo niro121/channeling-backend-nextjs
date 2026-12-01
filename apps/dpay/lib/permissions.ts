@@ -3,6 +3,7 @@ import { canAccessReportPath } from '@/lib/report-privileges';
 import { APPROVE_PATIENT_BILL_EDIT } from '@/types/patient-bill-edit-request';
 import {
   APPROVE_BILL_CANCEL,
+  APPROVE_ORIGINAL_COPY,
   APPROVE_OVERPAYMENT_REFUND,
   APPROVE_RECEIPT_CANCEL,
   BILL_APPROVAL_TYPE,
@@ -44,7 +45,8 @@ export function canOpenApprovals(permissions: Permissions | null | undefined): b
     hasPermission(permissions, 'approvals', APPROVE_PATIENT_BILL_EDIT) ||
     hasPermission(permissions, 'approvals', APPROVE_BILL_CANCEL) ||
     hasPermission(permissions, 'approvals', APPROVE_RECEIPT_CANCEL) ||
-    hasPermission(permissions, 'approvals', APPROVE_OVERPAYMENT_REFUND)
+    hasPermission(permissions, 'approvals', APPROVE_OVERPAYMENT_REFUND) ||
+    hasPermission(permissions, 'approvals', APPROVE_ORIGINAL_COPY)
   );
 }
 
@@ -63,17 +65,24 @@ export function getBillApprovalAccess(
     isAdmin || hasPermission(permissions, 'approvals', APPROVE_RECEIPT_CANCEL);
   const canApproveOverpaymentRefund =
     isAdmin || hasPermission(permissions, 'approvals', APPROVE_OVERPAYMENT_REFUND);
+  const canApproveOriginalCopy =
+    isAdmin || hasPermission(permissions, 'approvals', APPROVE_ORIGINAL_COPY);
   const canView = isAdmin || hasPermission(permissions, 'approvals', 'view');
   const canEditBills = isAdmin || hasPermission(permissions, 'patient-bills', 'edit');
   const canAttend =
-    canView || canApproveBillCancel || canApproveReceiptCancel || canApproveOverpaymentRefund;
+    canView ||
+    canApproveBillCancel ||
+    canApproveReceiptCancel ||
+    canApproveOverpaymentRefund ||
+    canApproveOriginalCopy;
   return {
     canOpen: canAttend || canEditBills,
     canAttend,
     canViewAll: canView,
     canApproveBillCancel,
     canApproveReceiptCancel,
-    canApproveOverpaymentRefund
+    canApproveOverpaymentRefund,
+    canApproveOriginalCopy
   };
 }
 
@@ -84,6 +93,7 @@ export function canApproveBillApprovalType(
   if (type === BILL_APPROVAL_TYPE.BILL_CANCEL) return access.canApproveBillCancel;
   if (type === BILL_APPROVAL_TYPE.RECEIPT_CANCEL) return access.canApproveReceiptCancel;
   if (type === BILL_APPROVAL_TYPE.OVERPAYMENT_REFUND) return access.canApproveOverpaymentRefund;
+  if (type === BILL_APPROVAL_TYPE.ORIGINAL_COPY) return access.canApproveOriginalCopy;
   return false;
 }
 

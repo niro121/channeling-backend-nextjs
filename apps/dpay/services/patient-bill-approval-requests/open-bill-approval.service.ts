@@ -1,5 +1,6 @@
 import prisma from '@/lib/prisma';
 import {
+  BILL_APPROVAL_TYPE,
   billApprovalTypeNoun,
   OPEN_BILL_APPROVAL_STATUSES,
   type BillApprovalType
@@ -7,10 +8,29 @@ import {
 
 const OPEN_STATUS = [...OPEN_BILL_APPROVAL_STATUSES];
 
-/** Pending or approved cancel / refund request on this bill, if any. */
+/**
+ * Pending or approved cancel / refund request on this bill, if any.
+ * Original copy requests are left out: they do not freeze the bill.
+ */
 export async function findOpenBillApproval(billId: string) {
   return prisma.patientBillApprovalRequest.findFirst({
-    where: { billId, status: { in: OPEN_STATUS } },
+    where: {
+      billId,
+      status: { in: OPEN_STATUS },
+      type: { not: BILL_APPROVAL_TYPE.ORIGINAL_COPY }
+    },
+    orderBy: { createdAt: 'desc' }
+  });
+}
+
+/** Pending or approved original copy request on this bill, if any. */
+export async function findOpenOriginalCopyApproval(billId: string) {
+  return prisma.patientBillApprovalRequest.findFirst({
+    where: {
+      billId,
+      status: { in: OPEN_STATUS },
+      type: BILL_APPROVAL_TYPE.ORIGINAL_COPY
+    },
     orderBy: { createdAt: 'desc' }
   });
 }
@@ -32,10 +52,17 @@ export async function openBillApprovalBlockMessage(billId: string): Promise<stri
   }
 }
 
-/** Open requests the user made. Used to stop a shift from ending with work left to complete. */
+/**
+ * Open cancel / refund requests the user made. Used to stop a shift from ending with work left to complete.
+ * Original copy requests are left out: they change no money and need no shift to complete.
+ */
 export async function countOpenBillApprovalsForUser(userId: string): Promise<number> {
   if (!userId?.trim()) return 0;
   return prisma.patientBillApprovalRequest.count({
-    where: { requestedBy: userId, status: { in: OPEN_STATUS } }
+    where: {
+      requestedBy: userId,
+      status: { in: OPEN_STATUS },
+      type: { not: BILL_APPROVAL_TYPE.ORIGINAL_COPY }
+    }
   });
 }

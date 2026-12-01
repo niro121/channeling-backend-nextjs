@@ -99,6 +99,15 @@ export async function requestOverpaymentRefundApprovalAction(
   });
 }
 
+/** Asks for one more original copy once the bill has no original left to print. */
+export async function requestOriginalCopyApprovalAction(
+  billId: string,
+  remarks: string,
+  confirmations: RequestBillApprovalInput['confirmations']
+) {
+  return request({ type: BILL_APPROVAL_TYPE.ORIGINAL_COPY, billId, remarks, confirmations });
+}
+
 export async function withdrawBillApprovalAction(requestId: string, billId?: string) {
   const current = await getActor();
   if (!current) return { success: false as const, message: 'You must be signed in.' };
