@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, Loader2, Pencil, Printer, Undo2 } from 'lucide-react';
@@ -13,6 +13,7 @@ import { printFinalBill } from '@/lib/patient-bills/print-final-bill';
 import { copyBannerLabel } from '@/lib/patient-bills/print-copies';
 import { markPatientBillPrintedAction } from '@/app/actions/patient-bills/patient-bills.actions';
 import { formatLkr } from '@/lib/patient-bills/calculations';
+import { isVoidablePaymentReceipt } from '@/lib/receipts/helpers';
 import { countActiveLineItems } from '@/lib/patient-bills/line-item-status';
 import { CancelActionButton } from '@/components/ui/cancel-action-button';
 import { StatusBadge } from './status-badge';
@@ -20,6 +21,7 @@ import { BillDetailSummaryCards } from './bill-detail-summary-cards';
 import { BillLineItemsTable } from './bill-line-items-table';
 import { BillActivityTimeline } from './bill-activity-timeline';
 import { BillPaymentHistory } from './bill-payment-history';
+import { PaymentDetailsDialog, printPatientReceipt } from './payment-details-dialog';
 import { RecordPaymentDialog } from './record-payment-dialog';
 import { CancelPatientBillDialog } from './cancel-patient-bill-dialog';
 import { ClosePatientBillDialog } from './close-patient-bill-dialog';
@@ -48,7 +50,29 @@ export function PatientBillDetailView({
   const { toast } = useToast();
   const [printing, setPrinting] = useState(false);
   const [originalCopyOpen, setOriginalCopyOpen] = useState(false);
+  /** Refund receipt created by the last approved cancel / refund, so it can be printed. */
+  const [refundSlipNumber, setRefundSlipNumber] = useState<string | null>(null);
+  const [refundSlipOpen, setRefundSlipOpen] = useState(false);
+  const refundSlipReceipt =
+    refundSlipNumber === null
+      ? null
+      : (bill.receipts.find((r) => r.receiptNumber === refundSlipNumber) ?? null);
+  /** Receipt id already auto-printed, so a refresh does not print the same slip twice. */
+  const autoPrintedRefundSlipId = useRef<string | null>(null);
   const router = useRouter();
+
+  useEffect(() => {
+    if (!refundSlipReceipt) return;
+    if (autoPrintedRefundSlipId.current === refundSlipReceipt.id) return;
+    autoPrintedRefundSlipId.current = refundSlipReceipt.id;
+    printPatientReceipt(refundSlipReceipt, bill.bxtNumber).catch((error: unknown) => {
+      toast({
+        variant: 'destructive',
+        title: 'Could not print refund slip',
+        description: error instanceof Error ? error.message : 'Use Print refund slip to try again.',
+      });
+    });
+  }, [refundSlipReceipt, bill.bxtNumber, toast]);
 
   const handlePrintFinalBill = async () => {
     setPrinting(true);
@@ -97,8 +121,11 @@ export function PatientBillDetailView({
   /** Excess refund stays available after close; blocked only for cancelled/draft. */
   const canRefundOverpayment =
     !isCancelled && !isDraft && !hasOpenApproval && overpaidAmount > 0;
+  /** A bill with an active payment cannot be cancelled. Cancel the payment receipt first. */
+  const hasActivePayments = bill.receipts.some(isVoidablePaymentReceipt);
   /** Closed bills cannot be cancelled (including after excess refund). */
-  const canCancelBill = !isCancelled && !isClosed && !hasOpenApproval;
+  const canCancelBill =
+    !isCancelled && !isClosed && !hasOpenApproval && !hasActivePayments;
   /** Next print is a duplicate, so another original needs approval. */
   const nextPrintIsDuplicate = isClosed && bill.printState.nextCopy === 'duplicate';
   const originalCopyRequest = approvals?.originalCopy ?? null;
@@ -142,6 +169,11 @@ export function PatientBillDetailView({
                 {overpaidAmount > 0
                   ? ' Excess payment can still be refunded separately below.'
                   : ''}
+              </p>
+            ) : null}
+            {hasActivePayments && !isCancelled && !isClosed ? (
+              <p className="text-sm text-muted-foreground">
+                This bill has patient payments. Cancel the payment receipt before cancelling the bill.
               </p>
             ) : null}
             {overpaidAmount > 0 && !isCancelled ? (
@@ -273,8 +305,35 @@ export function PatientBillDetailView({
         />
       ) : null}
 
+      {refundSlipReceipt ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-300 bg-emerald-50 p-4">
+          <p className="text-sm text-emerald-900">
+            Refund receipt <strong>{refundSlipReceipt.receiptNumber}</strong> was created.
+          </p>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="gap-1.5 bg-emerald-800 hover:bg-emerald-900"
+              onClick={() => setRefundSlipOpen(true)}
+            >
+              <Printer className="h-3.5 w-3.5" />
+              Print refund slip
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => setRefundSlipNumber(null)}>
+              Dismiss
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       {approvals ? (
-        <BillApprovalBanner billId={bill.id} summary={approvals} currentUserId={currentUserId} />
+        <BillApprovalBanner
+          billId={bill.id}
+          summary={approvals}
+          currentUserId={currentUserId}
+          onCompleted={setRefundSlipNumber}
+        />
       ) : null}
 
       <BillDetailSummaryCards
@@ -318,6 +377,14 @@ export function PatientBillDetailView({
         billNumber={bill.billNumber}
         billCancelled={isLocked}
         approvalOpen={hasOpenApproval}
+      />
+
+      <PaymentDetailsDialog
+        receipt={refundSlipReceipt}
+        bxtNumber={bill.bxtNumber}
+        open={refundSlipOpen}
+        onOpenChange={setRefundSlipOpen}
+        title="Refund Receipt"
       />
 
       <RecordPaymentDialog bill={bill} open={paymentOpen} onOpenChange={setPaymentOpen} />
