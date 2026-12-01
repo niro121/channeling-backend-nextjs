@@ -96,8 +96,8 @@ export type EligibleDoctorBill = {
   bxtNumber: string;
   patientName: string;
   admissionDate: string;
-  /** Patient bill payment status (pending / partial / paid / over_paid). */
-  billStatus: 'pending' | 'partial' | 'paid' | 'over_paid';
+  /** Patient bill status (pending / partial / paid / over_paid / closed). */
+  billStatus: 'pending' | 'partial' | 'paid' | 'over_paid' | 'closed';
   doctorName: string;
   description: string;
   doctorFee: number;

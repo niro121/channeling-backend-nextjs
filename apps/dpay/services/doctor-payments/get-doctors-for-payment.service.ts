@@ -7,7 +7,7 @@ import {
 
 /**
  * Distinct doctor names that have at least one unpaid line item on an open patient bill
- * (pending / partial / paid). Patient payment is not required.
+ * (pending / partial / paid / over_paid / closed). Patient payment is not required.
  */
 export async function getDoctorsForPayment(): Promise<DoctorOption[]> {
   const bills = await prisma.patientBill.findMany({

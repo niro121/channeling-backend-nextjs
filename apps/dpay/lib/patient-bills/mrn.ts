@@ -1,29 +1,22 @@
-/** Patient Medical Record Number, e.g. MRN-0012345678 (prefix + 10 digits). */
-export const MRN_REGEX = /^MRN-\d{10}$/;
+/** Patient Medical Record Number. Free-form text; the only rule is that it is not empty. */
 
-export const MRN_DIGIT_COUNT = 10;
-
-export const MRN_PLACEHOLDER = 'MRN-0012345678';
+export const MRN_PLACEHOLDER = 'e.g. 0012345678';
 
 export const MRN_REQUIRED_MESSAGE = 'MRN is required';
-export const MRN_FORMAT_MESSAGE = `Use format ${MRN_PLACEHOLDER} (MRN- followed by 10 digits)`;
 
 export function normalizeMrn(value: string | null | undefined): string {
   return (value ?? '').trim().toUpperCase();
 }
 
 /**
- * Normalizes MRN while typing: uppercases, and turns bare digits into MRN-##########.
+ * Normalizes MRN while typing: uppercases and strips whitespace.
  */
 export function formatMrnInput(raw: string): string {
-  const upper = raw.toUpperCase().replace(/\s+/g, '');
-  if (upper === '') return '';
-  if (/^\d+$/.test(upper)) return `MRN-${upper.slice(0, MRN_DIGIT_COUNT)}`;
-  return upper;
+  return raw.toUpperCase().replace(/\s+/g, '');
 }
 
 export function isValidMrn(value: string | null | undefined): boolean {
-  return MRN_REGEX.test(normalizeMrn(value));
+  return normalizeMrn(value) !== '';
 }
 
 /** Returns an error message, or undefined when valid. */
@@ -33,6 +26,5 @@ export function validateMrn(
 ): string | undefined {
   const mrn = normalizeMrn(value);
   if (!mrn) return options.required === false ? undefined : MRN_REQUIRED_MESSAGE;
-  if (!MRN_REGEX.test(mrn)) return MRN_FORMAT_MESSAGE;
   return undefined;
 }

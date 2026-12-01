@@ -17,6 +17,11 @@ export const KNOWN_ACTIVITY_ACTIONS: Array<{
     when: 'User exports the user activity report',
   },
   {
+    action: 'reports.approval-requests.exported',
+    importance: 'medium',
+    when: 'User exports the approval requests report',
+  },
+  {
     action: 'patient-bills.patient-bills.visited',
     importance: 'low',
     when: 'User views the patient bills list',
