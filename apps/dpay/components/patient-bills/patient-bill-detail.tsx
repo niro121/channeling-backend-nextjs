@@ -2,13 +2,16 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { CheckCircle2, Loader2, Pencil, Printer, Undo2 } from 'lucide-react';
 import { BackButton, Button, useToast } from '@archmage/ui';
 import type { PatientBillDetail } from '@/types/patient-bill';
 import type { BillEditRequestSummary } from '@/types/patient-bill-edit-request';
-import type { BillApprovalSummary } from '@/types/patient-bill-approval-request';
+import { BILL_APPROVAL_STATUS, type BillApprovalSummary } from '@/types/patient-bill-approval-request';
 import { getReceiptLetterheadAction } from '@/app/actions/receipts/receipts.actions';
 import { printFinalBill } from '@/lib/patient-bills/print-final-bill';
+import { copyBannerLabel } from '@/lib/patient-bills/print-copies';
+import { markPatientBillPrintedAction } from '@/app/actions/patient-bills/patient-bills.actions';
 import { formatLkr } from '@/lib/patient-bills/calculations';
 import { countActiveLineItems } from '@/lib/patient-bills/line-item-status';
 import { CancelActionButton } from '@/components/ui/cancel-action-button';
@@ -20,6 +23,7 @@ import { BillPaymentHistory } from './bill-payment-history';
 import { RecordPaymentDialog } from './record-payment-dialog';
 import { CancelPatientBillDialog } from './cancel-patient-bill-dialog';
 import { ClosePatientBillDialog } from './close-patient-bill-dialog';
+import { RequestOriginalCopyDialog } from './request-original-copy-dialog';
 import { RefundOverpaymentDialog } from './refund-overpayment-dialog';
 import { BillEditRequestBanner } from './bill-edit-request-banner';
 import { BillApprovalBanner } from './bill-approval-banner';
@@ -43,6 +47,8 @@ export function PatientBillDetailView({
   const [refundOpen, setRefundOpen] = useState(false);
   const { toast } = useToast();
   const [printing, setPrinting] = useState(false);
+  const [originalCopyOpen, setOriginalCopyOpen] = useState(false);
+  const router = useRouter();
 
   const handlePrintFinalBill = async () => {
     setPrinting(true);
@@ -52,10 +58,20 @@ export function PatientBillDetailView({
         bill.receipts[0]?.locationId ??
         null;
       const letterhead = await getReceiptLetterheadAction(receiptLocationId);
-      printFinalBill(bill, {
-        locationName: letterhead.locationName,
-        addressLine: letterhead.addressLine,
-      });
+      const printed = await markPatientBillPrintedAction(bill.id);
+      if (!printed.success) {
+        toast({ variant: 'destructive', title: 'Print not recorded', description: printed.message });
+        return;
+      }
+      printFinalBill(
+        bill,
+        {
+          locationName: letterhead.locationName,
+          addressLine: letterhead.addressLine,
+        },
+        printed.copy
+      );
+      router.refresh();
     } catch (error) {
       toast({
         variant: 'destructive',
@@ -83,6 +99,11 @@ export function PatientBillDetailView({
     !isCancelled && !isDraft && !hasOpenApproval && overpaidAmount > 0;
   /** Closed bills cannot be cancelled (including after excess refund). */
   const canCancelBill = !isCancelled && !isClosed && !hasOpenApproval;
+  /** Next print is a duplicate, so another original needs approval. */
+  const nextPrintIsDuplicate = isClosed && bill.printState.nextCopy === 'duplicate';
+  const originalCopyRequest = approvals?.originalCopy ?? null;
+  const originalCopyRequested =
+    Boolean(originalCopyRequest) && originalCopyRequest?.status !== BILL_APPROVAL_STATUS.REJECTED;
 
   return (
     <div className="space-y-6">
@@ -173,9 +194,32 @@ export function PatientBillDetailView({
                 ) : (
                   <Printer className="h-4 w-4" />
                 )}
-                Print Professional Bill
+                Print {copyBannerLabel(bill.printState.nextCopy)} Bill
               </Button>
             )}
+            {nextPrintIsDuplicate &&
+              (originalCopyRequested ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  type="button"
+                  disabled
+                  title="An original copy request is already open on this bill"
+                >
+                  Original Copy Requested
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  type="button"
+                  onClick={() => setOriginalCopyOpen(true)}
+                >
+                  Request Original Copy
+                </Button>
+              ))}
             {canClose && (
               <Button
                 variant="outline"
@@ -298,6 +342,12 @@ export function PatientBillDetailView({
               !r.refundOfReceiptId
           )
           .map((r) => r.paymentMethod)}
+      />
+      <RequestOriginalCopyDialog
+        open={originalCopyOpen}
+        onOpenChange={setOriginalCopyOpen}
+        billId={bill.id}
+        billNumber={bill.billNumber}
       />
       <ClosePatientBillDialog
         open={closeOpen}

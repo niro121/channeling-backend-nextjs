@@ -50,6 +50,10 @@ export async function closePatientBill(
       where: { id: bill.id },
       data: {
         status: 'closed',
+        // Print counters start at zero for every closed bill. The first print is the original.
+        originalPrintCount: 0,
+        duplicatePrintCount: 0,
+        approvedOriginalCopies: 0,
         updatedBy: updatedBy ?? undefined,
         updatedByName: updatedByName ?? undefined,
       },

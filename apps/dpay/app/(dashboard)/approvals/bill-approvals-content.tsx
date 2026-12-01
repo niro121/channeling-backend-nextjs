@@ -28,6 +28,7 @@ import { formatLkr } from '@/lib/patient-bills/calculations';
 import { paymentMethodLabel } from '@/lib/receipts/helpers';
 import {
   BILL_APPROVAL_STATUS,
+  BILL_APPROVAL_TYPE,
   billApprovalStatusLabel,
   billApprovalTypeLabel,
   billApprovalTypeNoun,
@@ -136,7 +137,7 @@ export function BillApprovalsContent({
   return (
     <div className="space-y-6">
       <p className="text-sm text-muted-foreground">
-        Requests to cancel a bill, cancel a payment, or refund an excess payment. Nothing is posted
+        Requests to cancel a bill, cancel a payment, refund an excess payment, or allow one more original copy of a bill. Nothing is posted
         when a request is approved: the requester completes it on their own shift. You cannot
         approve your own request.
       </p>
@@ -300,6 +301,11 @@ export function BillApprovalsContent({
                       {request.refundPaymentMethod !== null
                         ? ` · refund by ${paymentMethodLabel(request.refundPaymentMethod)}`
                         : ''}
+                    </p>
+                  ) : request.type === BILL_APPROVAL_TYPE.ORIGINAL_COPY ? (
+                    <p className="text-muted-foreground">
+                      Allows one more original copy to be printed. No payment changes and the bill
+                      itself is not changed.
                     </p>
                   ) : (
                     <p className="text-muted-foreground">

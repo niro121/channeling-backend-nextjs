@@ -63,6 +63,12 @@ function actionLabel(action: string): string {
     'patient-bills.patient-bill.overpayment-refund-request.rejected': 'Excess refund rejected',
     'patient-bills.patient-bill.overpayment-refund-request.withdrawn': 'Excess refund request withdrawn',
     'patient-bills.patient-bill.overpayment-refund-request.completed': 'Excess refund completed',
+    'patient-bills.patient-bill.original-copy-request.requested': 'Original copy requested',
+    'patient-bills.patient-bill.original-copy-request.approved': 'Original copy approved',
+    'patient-bills.patient-bill.original-copy-request.rejected': 'Original copy rejected',
+    'patient-bills.patient-bill.original-copy-request.withdrawn': 'Original copy request withdrawn',
+    'patient-bills.patient-bill.original-copy-request.completed': 'Original copy allowed',
+    'patient-bills.patient-bill.printed': 'Bill printed',
     'patient-bills.patient-bill.receipt.cancelled': 'Payment cancelled',
   };
   return map[action] ?? action;

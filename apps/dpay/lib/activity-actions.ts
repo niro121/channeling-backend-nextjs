@@ -142,6 +142,36 @@ export const KNOWN_ACTIVITY_ACTIONS: Array<{
     when: 'Requester completes an approved excess payment refund on their own shift',
   },
   {
+    action: 'patient-bills.patient-bill.original-copy-request.requested',
+    importance: 'high',
+    when: 'User asks for approval to print one more original copy of a closed bill',
+  },
+  {
+    action: 'patient-bills.patient-bill.original-copy-request.approved',
+    importance: 'high',
+    when: 'Approver approves an original copy request; the requester can now complete it',
+  },
+  {
+    action: 'patient-bills.patient-bill.original-copy-request.rejected',
+    importance: 'high',
+    when: 'Approver rejects an original copy request',
+  },
+  {
+    action: 'patient-bills.patient-bill.original-copy-request.withdrawn',
+    importance: 'high',
+    when: 'Requester withdraws an original copy request',
+  },
+  {
+    action: 'patient-bills.patient-bill.original-copy-request.completed',
+    importance: 'high',
+    when: 'Requester completes an approved original copy request, allowing the next print as an original',
+  },
+  {
+    action: 'patient-bills.patient-bill.printed',
+    importance: 'medium',
+    when: 'The professional bill is printed; metadata shows whether it was the original or a duplicate',
+  },
+  {
     action: 'patient-bills.patient-bill.receipt.cancelled',
     importance: 'high',
     when: 'Approved payment cancellation completed; the receipt is voided with a refund receipt',

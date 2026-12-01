@@ -9,6 +9,7 @@ import { calculateSubtotal, isLineItemFilled } from '@/lib/patient-bills/calcula
 import { computeBillPaymentStatus } from '@/lib/patient-bills/payment-status';
 import { normalizeLineItemStatus } from '@/lib/patient-bills/line-item-status';
 import { normalizeMrn } from '@/lib/patient-bills/mrn';
+import { billPrintState } from '@/lib/patient-bills/print-copies';
 
 type BillWithItems = {
   id: string;
@@ -29,6 +30,9 @@ type BillWithItems = {
 };
 
 type BillDetailRecord = {
+  originalPrintCount?: number | null;
+  duplicatePrintCount?: number | null;
+  approvedOriginalCopies?: number | null;
   id: string;
   bxtNumber: string;
   billNumber: string;
@@ -191,6 +195,7 @@ export function mapPatientBillDetail(record: BillDetailRecord): PatientBillDetai
     updatedByName: record.updatedByName ?? record.createdByName ?? null,
     lineItems: mapLineItems(record.lineItems),
     receipts: mapReceipts(record.receipts),
+    printState: billPrintState(record),
   };
 }
 

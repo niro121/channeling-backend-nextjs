@@ -1,6 +1,7 @@
 import { format } from 'date-fns';
-import type { PatientBillDetail } from '@/types/patient-bill';
+import type { BillCopyKind, PatientBillDetail } from '@/types/patient-bill';
 import { formatLkr } from '@/lib/patient-bills/calculations';
+import { copyBannerLabel } from '@/lib/patient-bills/print-copies';
 import { isActiveLineItem } from '@/lib/patient-bills/line-item-status';
 import { printReceiptHtml } from '@/lib/receipts/print-receipt';
 
@@ -29,7 +30,8 @@ function invoiceRow(label: string, value: string, strong = false): string {
 
 export function buildFinalBillPrintHtml(
   bill: PatientBillDetail,
-  letterhead?: FinalBillPrintLetterhead
+  letterhead?: FinalBillPrintLetterhead,
+  copy?: BillCopyKind
 ) {
   const activeItems = bill.lineItems.filter(isActiveLineItem);
   const lineRows = activeItems
@@ -66,6 +68,7 @@ export function buildFinalBillPrintHtml(
       .hospital-name { font-size: 16pt; font-weight: 700; margin: 0; line-height: 1.25; }
       .contact { font-size: 10pt; font-weight: 600; margin: 2px 0 0; line-height: 1.4; }
       .bill-title { font-size: 15pt; font-weight: 700; margin: 14px 0 10px; }
+      .copy-banner { font-size: 12pt; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin: 10px 0 0; }
       .invoice-fields {
         margin: 0 auto 14px;
         border-collapse: collapse;
@@ -127,6 +130,7 @@ export function buildFinalBillPrintHtml(
   </head>
   <body>
     <div class="invoice-wrap">
+      ${copy ? `<div class="copy-banner">${escapeHtml(copyBannerLabel(copy))}</div>` : ''}
       <div class="bill-title">Professional Bill</div>
       <table class="invoice-fields">
         <colgroup>
@@ -176,12 +180,16 @@ export function buildFinalBillPrintHtml(
 </html>`;
 }
 
-/** A4 final bill print after closing a patient bill. */
+/**
+ * A4 professional bill print. Pass the copy returned by `markPatientBillPrintedAction`
+ * so the page is labelled Original or Duplicate.
+ */
 export function printFinalBill(
   bill: PatientBillDetail,
-  letterhead?: FinalBillPrintLetterhead
+  letterhead?: FinalBillPrintLetterhead,
+  copy?: BillCopyKind
 ) {
-  printReceiptHtml(buildFinalBillPrintHtml(bill, letterhead), {
+  printReceiptHtml(buildFinalBillPrintHtml(bill, letterhead, copy), {
     width: '210mm',
     height: '297mm',
   });
