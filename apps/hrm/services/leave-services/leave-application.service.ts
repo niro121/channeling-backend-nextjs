@@ -15,12 +15,8 @@ import {
   parseHhMmToMinutes,
   toColomboDateIso
 } from '@/lib/helpers/attendance-timezone.helper';
-import {
-  computeLeaveApplicationDays,
-  isHalfDaySession,
-  isSameLocalDay
-} from '@/lib/helpers/leave-application-days.helper';
-import { dutyOverlapsLeaveWindow } from '@/lib/helpers/roster/shift-time-overlap.helper';
+import { computeLeaveApplicationDays } from '@/lib/helpers/leave-application-days.helper';
+import { syncRosterLeaveFlagsSafely } from '@/services/roster-services/roster-leave-sync.service';
 import { resolveAuthUsers } from '@/lib/helpers/resolve-auth-users.helper';
 import { hasPermission } from '@/lib/permissions';
 import { userTypes } from '@/lib/roles';
@@ -28,7 +24,6 @@ import { formatDate } from '@/lib/utils/date';
 import {
   computeEntitlementRemaining,
   LEAVE_APPLICATION_DELETABLE_STATUSES,
-  LEAVE_HALF_DAY_SESSIONS,
   LIEU_SOURCE_LOOKBACK_DAYS,
   type GetLeaveApplicationsParams,
   type GetLeaveApplicationsReturn,
@@ -53,11 +48,6 @@ const leaveApplicationPayloadSchema = z
     approverId: z.string().nullable().optional(),
     comment: z.string().nullable().optional(),
     outWithCancel: z.boolean().optional().default(false),
-    isHalfDay: z.boolean().optional().default(false),
-    halfDaySession: z.preprocess(
-      (value) => (value === '' || value === undefined ? null : value),
-      z.enum(LEAVE_HALF_DAY_SESSIONS).nullable().optional()
-    ),
     lieuShiftId: z.string().nullable().optional(),
     lieuShiftLabel: z.string().nullable().optional(),
     entitleSnapshot: z.coerce.number().finite().nullable().optional(),
@@ -78,24 +68,6 @@ const leaveApplicationPayloadSchema = z
       .optional()
   })
   .superRefine((data, ctx) => {
-    if (data.isHalfDay) {
-      if (!isHalfDaySession(data.halfDaySession)) {
-        ctx.addIssue({
-          code: 'custom',
-          message: 'Select Morning or Afternoon for half-day leave',
-          path: ['halfDaySession']
-        });
-      }
-      if (!isSameLocalDay(data.fromDate, data.toDate)) {
-        ctx.addIssue({
-          code: 'custom',
-          message: 'Half-day leave must be a single date',
-          path: ['toDate']
-        });
-      }
-      return;
-    }
-
     if (data.toDate < data.fromDate) {
       ctx.addIssue({
         code: 'custom',
@@ -139,15 +111,10 @@ function deriveShiftDate(record: {
 
 function mapApplicationRecord(record: any) {
   const days = Number(record.days ?? 0);
-  const halfDaySession =
-    record.halfDaySession === 'AM' || record.halfDaySession === 'PM'
-      ? record.halfDaySession
-      : null;
   return {
     ...record,
     leaveType: record.leaveType?.name ?? record.leaveTypeName ?? '',
     leaveTypeId: record.leaveTypeId,
-    allowHalfDay: Boolean(record.leaveType?.allowHalfDay),
     staffName: record.staff?.name ?? record.staffName ?? '',
     staffCode: record.staff?.code ?? record.staffCode ?? '',
     fromDate: formatDate(record.fromDate),
@@ -160,8 +127,6 @@ function mapApplicationRecord(record: any) {
     approverId: record.approverId ?? null,
     approverName: record.approverName ?? '',
     comment: record.comment ?? null,
-    halfDaySession,
-    isHalfDay: days === 0.5 || Boolean(halfDaySession),
     days
   };
 }
@@ -321,8 +286,6 @@ async function assertPublishedDutySoftWarn(input: {
   staffId: string;
   fromDate: Date;
   toDate: Date;
-  isHalfDay?: boolean;
-  halfDaySession?: string | null;
   acknowledgedWarnings?: boolean;
 }): Promise<
   | { ok: true }
@@ -340,9 +303,7 @@ async function assertPublishedDutySoftWarn(input: {
   const duties = await listPublishedDutiesForLeavePeriod({
     staffId: input.staffId,
     fromDate: input.fromDate,
-    toDate: input.toDate,
-    isHalfDay: input.isHalfDay,
-    halfDaySession: input.halfDaySession
+    toDate: input.toDate
   });
 
   if (!duties.success) {
@@ -408,7 +369,7 @@ export async function getLeaveApplications(
         orderBy: [{ createdAt: 'desc' }],
         include: {
           leaveType: {
-            select: { id: true, name: true, code: true, allowHalfDay: true }
+            select: { id: true, name: true, code: true }
           },
           staff: { select: { id: true, name: true, code: true } }
         }
@@ -467,7 +428,7 @@ export async function getLeaveApplicationsForExport({
       orderBy: [{ createdAt: 'desc' }],
       include: {
         leaveType: {
-          select: { id: true, name: true, code: true, allowHalfDay: true }
+          select: { id: true, name: true, code: true }
         },
         staff: { select: { id: true, name: true, code: true } }
       }
@@ -503,7 +464,7 @@ export async function getLeaveApplicationById(id: string): Promise<{
       where: { id },
       include: {
         leaveType: {
-          select: { id: true, name: true, code: true, allowHalfDay: true }
+          select: { id: true, name: true, code: true }
         },
         staff: { select: { id: true, name: true, code: true } }
       }
@@ -574,7 +535,6 @@ export async function createLeaveApplication(
         select: {
           id: true,
           status: true,
-          allowHalfDay: true,
           isLieuLeave: true,
           requiresApproval: true,
           name: true
@@ -622,16 +582,6 @@ export async function createLeaveApplication(
       };
     }
 
-    if (data.isHalfDay && !leaveType.allowHalfDay) {
-      return {
-        success: false,
-        error: {
-          message: 'Half-day leave is not allowed for this leave type',
-          issues: { isHalfDay: ['Half-day leave is not allowed for this type'] }
-        }
-      };
-    }
-
     const lieuTypeCheck = assertLieuLeaveTypeRules({
       isLieuLeave: Boolean(leaveType.isLieuLeave),
       lieuShiftId: data.lieuShiftId
@@ -647,17 +597,11 @@ export async function createLeaveApplication(
     }
 
     const leaveFromDate = data.fromDate;
-    const leaveToDate = data.isHalfDay ? data.fromDate : data.toDate;
-    const halfDaySession = data.isHalfDay
-      ? (data.halfDaySession ?? null)
-      : null;
+    const leaveToDate = data.toDate;
 
     const days = computeLeaveApplicationDays({
       fromDate: leaveFromDate,
-      toDate: leaveToDate,
-      isHalfDay: data.isHalfDay,
-      allowHalfDay: leaveType.allowHalfDay,
-      halfDaySession
+      toDate: leaveToDate
     });
 
     if (days <= 0) {
@@ -751,8 +695,6 @@ export async function createLeaveApplication(
         staffId: data.staffId,
         fromDate: leaveFromDate,
         toDate: leaveToDate,
-        isHalfDay: data.isHalfDay,
-        halfDaySession,
         acknowledgedWarnings: Boolean(data.acknowledgedWarnings)
       });
       if (!dutyWarn.ok) {
@@ -774,7 +716,6 @@ export async function createLeaveApplication(
       fromDate: leaveFromDate,
       toDate: leaveToDate,
       days,
-      halfDaySession,
       requestedDate: data.requestedDate ?? new Date(),
       outWithCancel: data.outWithCancel ?? false,
       comment: data.comment ?? null,
@@ -800,7 +741,7 @@ export async function createLeaveApplication(
         },
         include: {
           leaveType: {
-            select: { id: true, name: true, code: true, allowHalfDay: true }
+            select: { id: true, name: true, code: true }
           },
           staff: { select: { id: true, name: true, code: true } }
         }
@@ -861,7 +802,7 @@ export async function createLeaveApplication(
         },
         include: {
           leaveType: {
-            select: { id: true, name: true, code: true, allowHalfDay: true }
+            select: { id: true, name: true, code: true }
           },
           staff: { select: { id: true, name: true, code: true } }
         }
@@ -958,7 +899,6 @@ export async function updateLeaveApplication(
         select: {
           id: true,
           status: true,
-          allowHalfDay: true,
           isLieuLeave: true
         }
       })
@@ -984,16 +924,6 @@ export async function updateLeaveApplication(
       };
     }
 
-    if (data.isHalfDay && !leaveType.allowHalfDay) {
-      return {
-        success: false,
-        error: {
-          message: 'Half-day leave is not allowed for this leave type',
-          issues: { isHalfDay: ['Half-day leave is not allowed for this type'] }
-        }
-      };
-    }
-
     const lieuTypeCheck = assertLieuLeaveTypeRules({
       isLieuLeave: Boolean(leaveType.isLieuLeave),
       lieuShiftId: data.lieuShiftId
@@ -1009,17 +939,11 @@ export async function updateLeaveApplication(
     }
 
     const leaveFromDate = data.fromDate;
-    const leaveToDate = data.isHalfDay ? data.fromDate : data.toDate;
-    const halfDaySession = data.isHalfDay
-      ? (data.halfDaySession ?? null)
-      : null;
+    const leaveToDate = data.toDate;
 
     const days = computeLeaveApplicationDays({
       fromDate: leaveFromDate,
-      toDate: leaveToDate,
-      isHalfDay: data.isHalfDay,
-      allowHalfDay: leaveType.allowHalfDay,
-      halfDaySession
+      toDate: leaveToDate
     });
 
     if (days <= 0) {
@@ -1095,7 +1019,6 @@ export async function updateLeaveApplication(
         fromDate: leaveFromDate,
         toDate: leaveToDate,
         days,
-        halfDaySession,
         requestedDate: data.requestedDate ?? existing.requestedDate,
         // Do not overwrite leave-management approver from the application form.
         outWithCancel: data.outWithCancel ?? false,
@@ -1116,7 +1039,7 @@ export async function updateLeaveApplication(
       },
       include: {
         leaveType: {
-          select: { id: true, name: true, code: true, allowHalfDay: true }
+          select: { id: true, name: true, code: true }
         },
         staff: { select: { id: true, name: true, code: true } }
       }
@@ -1230,9 +1153,7 @@ export async function approveLeaveApplication(
         status: true,
         staffId: true,
         fromDate: true,
-        toDate: true,
-        halfDaySession: true,
-        days: true
+        toDate: true
       }
     });
     if (!existingForWarn) {
@@ -1250,15 +1171,10 @@ export async function approveLeaveApplication(
       };
     }
 
-    const isHalfDay =
-      Number(existingForWarn.days ?? 0) === 0.5 &&
-      Boolean(existingForWarn.halfDaySession);
     const dutyWarn = await assertPublishedDutySoftWarn({
       staffId: existingForWarn.staffId,
       fromDate: existingForWarn.fromDate,
       toDate: existingForWarn.toDate,
-      isHalfDay,
-      halfDaySession: existingForWarn.halfDaySession,
       acknowledgedWarnings: Boolean(options?.acknowledgedWarnings)
     });
     if (!dutyWarn.ok) {
@@ -1346,7 +1262,7 @@ export async function approveLeaveApplication(
         },
         include: {
           leaveType: {
-            select: { id: true, name: true, code: true, allowHalfDay: true }
+            select: { id: true, name: true, code: true }
           },
           staff: { select: { id: true, name: true, code: true } }
         }
@@ -1358,6 +1274,12 @@ export async function approveLeaveApplication(
     if (!result.ok) {
       return { success: false, error: { message: result.message } };
     }
+
+    await syncRosterLeaveFlagsSafely({
+      staffId: result.record.staffId,
+      fromDate: result.record.fromDate,
+      toDate: result.record.toDate
+    });
 
     return {
       success: true,
@@ -1427,7 +1349,7 @@ export async function rejectLeaveApplication(
       },
       include: {
         leaveType: {
-          select: { id: true, name: true, code: true, allowHalfDay: true }
+          select: { id: true, name: true, code: true }
         },
         staff: { select: { id: true, name: true, code: true } }
       }
@@ -1527,7 +1449,7 @@ export async function cancelLeaveApplication(
         },
         include: {
           leaveType: {
-            select: { id: true, name: true, code: true, allowHalfDay: true }
+            select: { id: true, name: true, code: true }
           },
           staff: { select: { id: true, name: true, code: true } }
         }
@@ -1539,6 +1461,12 @@ export async function cancelLeaveApplication(
     if (!result.ok) {
       return { success: false, error: { message: result.message } };
     }
+
+    await syncRosterLeaveFlagsSafely({
+      staffId: result.record.staffId,
+      fromDate: result.record.fromDate,
+      toDate: result.record.toDate
+    });
 
     return {
       success: true,
@@ -1809,8 +1737,6 @@ export async function listPublishedDutiesForLeavePeriod(params: {
   staffId: string;
   fromDate: Date | string;
   toDate: Date | string;
-  halfDaySession?: string | null;
-  isHalfDay?: boolean;
 }): Promise<{
   success: boolean;
   data?: LeaveProcessedDutyRow[];
@@ -1880,27 +1806,10 @@ export async function listPublishedDutiesForLeavePeriod(params: {
         : []
     );
 
-    const halfDay =
-      Boolean(params.isHalfDay) && isHalfDaySession(params.halfDaySession);
-
     const duties: LeaveProcessedDutyRow[] = [];
     for (const row of rows) {
       const startTime = row.shiftType?.startTime?.trim() ?? '';
       const endTime = row.shiftType?.endTime?.trim() ?? '';
-
-      if (
-        halfDay &&
-        startTime &&
-        endTime &&
-        !dutyOverlapsLeaveWindow({
-          startTime,
-          endTime,
-          halfDaySession: params.halfDaySession,
-          days: 0.5
-        })
-      ) {
-        continue;
-      }
 
       const { from, to } = dutyWindowFromAllocation({
         date: row.date,

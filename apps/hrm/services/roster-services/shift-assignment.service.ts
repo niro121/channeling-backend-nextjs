@@ -5,6 +5,7 @@ import prisma, { Prisma } from '@/lib/prisma';
 import type { AuditUser } from '@/lib/audit-user';
 import { toAuditUser } from '@/lib/audit-user';
 import { resolveAuthUsers } from '@/lib/helpers/resolve-auth-users.helper';
+import { colomboCivilDayUtc } from '@/lib/helpers/attendance-timezone.helper';
 import { generateRecordCode } from '@/lib/conventions/record-code-generator';
 import {
   SHIFT_ASSIGNMENT_CODE_PREFIX,
@@ -20,7 +21,7 @@ import {
   type ShiftAssignmentSummary
 } from '@/types/roster';
 import { getInstitutionName, INSTITUTION_OPTIONS } from '@/types/institution';
-import { STAFF_CATEGORY_OPTIONS } from '@/types/staff-category';
+import { getStaffCategoryOptions } from '@/services/hr-admin-services/staff-category.service';
 import { EMPLOYEE_STATUS_OPTIONS } from '@/types/staff-employment-options';
 import { getDepartmentOptions } from '@/services/organization-services/department.service';
 import { getRoomOptions } from '@/services/organization-services/room.service';
@@ -57,6 +58,16 @@ const bulkAssignmentPayloadSchema = assignmentPayloadSchema
       .min(1, 'Select at least one staff member')
   });
 
+/**
+ * Only the Fixed rotation is supported today (Fill / Auto Assign only generate Fixed).
+ * Older rows may still hold another value; an update may keep it unchanged.
+ */
+const ROTATION_FIXED_ONLY_MESSAGE =
+  'Only the Fixed rotation is supported at the moment.';
+
+const DELETE_ASSIGNMENT_HINT =
+  'Set Effective To or mark the assignment Inactive instead.';
+
 function toIsoString(value: Date | string | null | undefined): string {
   if (!value) return '';
   if (value instanceof Date) return value.toISOString();
@@ -79,9 +90,19 @@ function rangesOverlap(
   fromB: Date,
   toB: Date | null | undefined
 ): boolean {
-  const endA = toA ?? new Date('9999-12-31T23:59:59.999Z');
-  const endB = toB ?? new Date('9999-12-31T23:59:59.999Z');
-  return fromA.getTime() <= endB.getTime() && fromB.getTime() <= endA.getTime();
+  const startA = colomboCivilDayUtc(fromA);
+  const startB = colomboCivilDayUtc(fromB);
+  const endA = toA
+    ? colomboCivilDayUtc(toA)
+    : new Date('9999-12-31T00:00:00.000Z');
+  const endB = toB
+    ? colomboCivilDayUtc(toB)
+    : new Date('9999-12-31T00:00:00.000Z');
+  return startA.getTime() <= endB.getTime() && startB.getTime() <= endA.getTime();
+}
+
+function sameCivilDay(a: Date, b: Date): boolean {
+  return colomboCivilDayUtc(a).getTime() === colomboCivilDayUtc(b).getTime();
 }
 
 async function getStaffSnapshot(staffId: string): Promise<{
@@ -240,6 +261,7 @@ function mapAssignmentRecord(
     shiftTypeName: record.shiftType?.name ?? '',
     manageRosterCode: record.manageRoster?.code ?? '',
     manageRosterName: record.manageRoster?.name ?? '',
+    dutyCount: record._count?.rosterAllocations ?? 0,
     createdAt: toIsoString(record.createdAt),
     updatedAt: toIsoString(record.updatedAt),
     createdBy: record.createdBy ?? null,
@@ -251,7 +273,8 @@ function mapAssignmentRecord(
 
 const assignmentInclude = {
   shiftType: { select: { name: true } },
-  manageRoster: { select: { id: true, code: true, name: true } }
+  manageRoster: { select: { id: true, code: true, name: true } },
+  _count: { select: { rosterAllocations: true } }
 } as const;
 
 async function resolveManageRoster(manageRosterId: string): Promise<
@@ -607,13 +630,19 @@ export async function getShiftAssignmentFilterOptions(): Promise<{
   error?: { message?: string };
 }> {
   try {
-    const [departmentRes, roomRes, designationRes, staffGradeRes] =
-      await Promise.all([
-        getDepartmentOptions(),
-        getRoomOptions(),
-        getDesignationOptions(),
-        getStaffGradeOptions()
-      ]);
+    const [
+      departmentRes,
+      roomRes,
+      designationRes,
+      staffGradeRes,
+      staffCategoryRes
+    ] = await Promise.all([
+      getDepartmentOptions(),
+      getRoomOptions(),
+      getDesignationOptions(),
+      getStaffGradeOptions(),
+      getStaffCategoryOptions()
+    ]);
 
     return {
       success: true,
@@ -625,10 +654,7 @@ export async function getShiftAssignmentFilterOptions(): Promise<{
         departments: departmentRes.data ?? [],
         units: roomRes.data ?? [],
         designations: designationRes.data ?? [],
-        staffCategories: STAFF_CATEGORY_OPTIONS.map((item) => ({
-          id: item.id,
-          name: item.name
-        })),
+        staffCategories: staffCategoryRes.data ?? [],
         staffGrades: staffGradeRes.data ?? [],
         employeeStatuses: EMPLOYEE_STATUS_OPTIONS.map((item) => ({
           id: item.id,
@@ -731,12 +757,27 @@ async function createAssignmentRecord(
   }
 
   const data = parsed.data;
+  // Store the Colombo civil day as UTC midnight, so later window checks and the
+  // grid agree on the first and last day the manager picked.
+  data.effectiveFrom = colomboCivilDayUtc(data.effectiveFrom);
+  data.effectiveTo = data.effectiveTo
+    ? colomboCivilDayUtc(data.effectiveTo)
+    : null;
   if (data.effectiveTo && data.effectiveTo < data.effectiveFrom) {
     return {
       success: false,
       error: {
         message: 'Effective To must be on or after Effective From',
         issues: { effectiveTo: ['Must be on or after Effective From'] }
+      }
+    };
+  }
+  if (data.rotationPattern !== 'fixed') {
+    return {
+      success: false,
+      error: {
+        message: ROTATION_FIXED_ONLY_MESSAGE,
+        issues: { rotationPattern: [ROTATION_FIXED_ONLY_MESSAGE] }
       }
     };
   }
@@ -963,6 +1004,8 @@ export async function updateShiftAssignment(
   success: boolean;
   data?: ShiftAssignmentRecord;
   message?: string;
+  /** Shown after a successful save, e.g. draft duties kept after a shortened Effective To. */
+  warning?: string;
   error?: { message?: string; issues?: Record<string, string[]> };
 }> {
   try {
@@ -979,17 +1022,82 @@ export async function updateShiftAssignment(
 
     const data = parsed.data;
     const existing = await prisma.staffShiftAssignment.findUnique({
-      where: { id }
+      where: { id },
+      include: { _count: { select: { rosterAllocations: true } } }
     });
     if (!existing) {
       return { success: false, error: { message: 'Shift assignment not found' } };
     }
 
+    if (
+      data.rotationPattern !== undefined &&
+      data.rotationPattern !== existing.rotationPattern &&
+      data.rotationPattern !== 'fixed'
+    ) {
+      return {
+        success: false,
+        error: {
+          message: ROTATION_FIXED_ONLY_MESSAGE,
+          issues: { rotationPattern: [ROTATION_FIXED_ONLY_MESSAGE] }
+        }
+      };
+    }
+
+    const inUse = existing._count.rosterAllocations > 0;
+    if (inUse) {
+      const identityIssues: Record<string, string[]> = {};
+      if (data.staffId !== undefined && data.staffId !== existing.staffId) {
+        identityIssues.staffId = [
+          'Staff cannot change while roster duties reference this assignment.'
+        ];
+      }
+      if (
+        data.shiftTypeId !== undefined &&
+        data.shiftTypeId !== existing.shiftTypeId
+      ) {
+        identityIssues.shiftTypeId = [
+          'Shift type cannot change while roster duties reference this assignment.'
+        ];
+      }
+      if (
+        data.manageRosterId !== undefined &&
+        data.manageRosterId !== (existing.manageRosterId ?? '')
+      ) {
+        identityIssues.manageRosterId = [
+          'Roster group cannot change while roster duties reference this assignment.'
+        ];
+      }
+      if (
+        data.effectiveFrom !== undefined &&
+        !sameCivilDay(data.effectiveFrom, existing.effectiveFrom)
+      ) {
+        identityIssues.effectiveFrom = [
+          'Effective From cannot change while roster duties reference this assignment.'
+        ];
+      }
+      if (Object.keys(identityIssues).length > 0) {
+        return {
+          success: false,
+          error: {
+            message:
+              'Identity fields are locked while roster duties reference this assignment. You can still update Effective To, weekly off, auto-assign, or status.',
+            issues: identityIssues
+          }
+        };
+      }
+    }
+
     const staffId = data.staffId ?? existing.staffId;
     const shiftTypeId = data.shiftTypeId ?? existing.shiftTypeId;
-    const effectiveFrom = data.effectiveFrom ?? existing.effectiveFrom;
+    const effectiveFrom = colomboCivilDayUtc(
+      data.effectiveFrom ?? existing.effectiveFrom
+    );
     const effectiveTo =
-      data.effectiveTo !== undefined ? data.effectiveTo : existing.effectiveTo;
+      data.effectiveTo !== undefined
+        ? data.effectiveTo
+          ? colomboCivilDayUtc(data.effectiveTo)
+          : null
+        : existing.effectiveTo;
 
     if (effectiveTo && effectiveTo < effectiveFrom) {
       return {
@@ -999,6 +1107,34 @@ export async function updateShiftAssignment(
           issues: { effectiveTo: ['Must be on or after Effective From'] }
         }
       };
+    }
+
+    // Shortening Effective To must not strand duties already created from this rule.
+    // Published / amended duties after the new end can only change through Roster
+    // Amendments, so they block the change. Drafts are kept and reported.
+    let keptDraftDuties = 0;
+    const shortened =
+      data.effectiveTo !== undefined &&
+      effectiveTo !== null &&
+      (!existing.effectiveTo || effectiveTo < existing.effectiveTo);
+    if (inUse && shortened && effectiveTo) {
+      const lateDuties = await prisma.rosterAllocation.findMany({
+        where: { staffShiftAssignmentId: id, date: { gt: effectiveTo } },
+        select: { date: true, status: true }
+      });
+      const locked = lateDuties.filter((row) => row.status !== 'draft');
+      if (locked.length > 0) {
+        const lastLocked = locked
+          .map((row) => row.date.toISOString().slice(0, 10))
+          .sort()
+          .pop();
+        const message = `Effective To cannot be earlier than ${lastLocked}: ${locked.length} published duty(ies) from this assignment fall after the new end date. Change them through Roster Amendments first.`;
+        return {
+          success: false,
+          error: { message, issues: { effectiveTo: [message] } }
+        };
+      }
+      keptDraftDuties = lateDuties.length;
     }
 
     let snapshot = {
@@ -1139,9 +1275,9 @@ export async function updateShiftAssignment(
           rotationPattern: data.rotationPattern
         }),
         ...(data.effectiveFrom !== undefined && {
-          effectiveFrom: data.effectiveFrom
+          effectiveFrom
         }),
-        ...(data.effectiveTo !== undefined && { effectiveTo: data.effectiveTo }),
+        ...(data.effectiveTo !== undefined && { effectiveTo }),
         ...(data.weeklyOffDay !== undefined && {
           weeklyOffDay: data.weeklyOffDay
         }),
@@ -1156,7 +1292,10 @@ export async function updateShiftAssignment(
     return {
       success: true,
       data: mapped,
-      message: 'Shift assignment updated successfully'
+      message: 'Shift assignment updated successfully',
+      ...(keptDraftDuties > 0 && {
+        warning: `${keptDraftDuties} draft duty(ies) after the new end date were kept. Clear them on Shift Roster if they are no longer needed.`
+      })
     };
   } catch (error: any) {
     console.error('updateShiftAssignment error:', error);
@@ -1170,6 +1309,22 @@ export async function updateShiftAssignment(
   }
 }
 
+/**
+ * Product-facing delete guard. Paired with schema `onDelete: Restrict` on
+ * RosterAllocation → StaffShiftAssignment (Prisma Client emulation on Mongo).
+ */
+async function assertShiftAssignmentDeletable(
+  id: string
+): Promise<string | null> {
+  const allocationCount = await prisma.rosterAllocation.count({
+    where: { staffShiftAssignmentId: id }
+  });
+  if (allocationCount > 0) {
+    return `Cannot delete — ${allocationCount} roster duty(ies) were created from this assignment. Remove or reassign those duties first. ${DELETE_ASSIGNMENT_HINT}`;
+  }
+  return null;
+}
+
 export async function deleteShiftAssignment(id: string): Promise<{
   success: boolean;
   data?: { id: string };
@@ -1177,6 +1332,19 @@ export async function deleteShiftAssignment(id: string): Promise<{
   error?: { message?: string };
 }> {
   try {
+    const existing = await prisma.staffShiftAssignment.findUnique({
+      where: { id },
+      select: { id: true }
+    });
+    if (!existing) {
+      return { success: false, error: { message: 'Shift assignment not found' } };
+    }
+
+    const blocked = await assertShiftAssignmentDeletable(id);
+    if (blocked) {
+      return { success: false, error: { message: blocked } };
+    }
+
     await prisma.staffShiftAssignment.delete({ where: { id } });
     return {
       success: true,
@@ -1206,6 +1374,18 @@ export async function deleteShiftAssignments(ids: string[]): Promise<{
       return {
         success: false,
         error: { message: 'No shift assignment IDs provided' }
+      };
+    }
+
+    const allocationCount = await prisma.rosterAllocation.count({
+      where: { staffShiftAssignmentId: { in: ids } }
+    });
+    if (allocationCount > 0) {
+      return {
+        success: false,
+        error: {
+          message: `Cannot delete — ${allocationCount} roster duty(ies) were created from the selected assignment(s). Remove or reassign those duties first. ${DELETE_ASSIGNMENT_HINT}`
+        }
       };
     }
 

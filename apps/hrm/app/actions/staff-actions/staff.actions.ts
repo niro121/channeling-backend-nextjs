@@ -32,6 +32,7 @@ import type {
 import { getDepartmentOptions } from '@/services/organization-services/department.service';
 import { getDesignationOptions } from '@/services/hr-admin-services/designation.service';
 import { getStaffGradeOptions } from '@/services/hr-admin-services/staff-grade.service';
+import { getStaffCategoryOptions } from '@/services/hr-admin-services/staff-category.service';
 import { getManageRosterOptions } from '@/services/hr-admin-services/manage-roster.service';
 import { staffRecordToChannelingPayload } from '@/lib/helpers/staff-channeling-fields.helper';
 import {
@@ -402,19 +403,28 @@ export async function getStaffEmploymentFormOptionsAction(): Promise<{
 }> {
   try {
     await requirePermission('staff', 'view');
-    const [deptRes, desigRes, gradeRes, rosterRes] = await Promise.all([
-      getDepartmentOptions(),
-      getDesignationOptions(),
-      getStaffGradeOptions(),
-      getManageRosterOptions()
-    ]);
+    const [deptRes, desigRes, gradeRes, categoryRes, rosterRes] =
+      await Promise.all([
+        getDepartmentOptions(),
+        getDesignationOptions(),
+        getStaffGradeOptions(),
+        getStaffCategoryOptions(),
+        getManageRosterOptions()
+      ]);
 
     return {
       isError: false,
       data: {
-        departments: deptRes.success ? (deptRes.data ?? []) : [],
+        departments: deptRes.success
+          ? (deptRes.data ?? []).map((row) => ({
+              id: row.id,
+              name: row.departmentName || row.name,
+              institutionId: row.institutionId
+            }))
+          : [],
         designations: desigRes.success ? (desigRes.data ?? []) : [],
         grades: gradeRes.success ? (gradeRes.data ?? []) : [],
+        categories: categoryRes.success ? (categoryRes.data ?? []) : [],
         rosters: rosterRes.success
           ? (rosterRes.data ?? []).map((row) => ({
               id: row.id,

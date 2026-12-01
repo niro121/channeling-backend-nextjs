@@ -371,7 +371,7 @@ export async function getResumeBankSummary(): Promise<{
           }
         }),
         prisma.designation.findMany({
-          where: { categoryId: 'clinical' },
+          where: { clinicalType: 'clinical' },
           select: { name: true }
         })
       ]);

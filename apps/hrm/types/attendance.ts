@@ -22,6 +22,8 @@ export type AttendancePunchMatchStatus = (typeof ATTENDANCE_PUNCH_MATCH_STATUSES
 export const ATTENDANCE_DAY_STATUSES = [
   'present',
   'late',
+  /** Arrived after the shift's late threshold (beyond the grace period). Shown as an exception for HR. */
+  'late_major',
   'absent',
   'missing_punch',
   'on_leave',
@@ -129,6 +131,7 @@ export type AttendanceDayRecord = {
 export const RFID_LIVE_STATUS_LABELS = [
   'In',
   'Late',
+  'Late (Major)',
   'Missing Out',
   'Missing In',
   'Absent',
@@ -218,6 +221,7 @@ export const DAILY_ATTENDANCE_STATUS_OPTIONS: RfidFilterOption[] = [
   { id: 'present', name: 'Present' },
   { id: 'absent', name: 'Absent' },
   { id: 'late', name: 'Late' },
+  { id: 'late_major', name: 'Late (Major)' },
   { id: 'early_out', name: 'Early Out' },
   { id: 'half_day', name: 'Half Day' },
   { id: 'leave', name: 'Leave' },
@@ -428,6 +432,7 @@ export const FINGERPRINT_ROW_STATUSES = [
   'ok',
   'missing',
   'late',
+  'late_major',
   'early_out'
 ] as const;
 export type FingerprintRowStatus = (typeof FINGERPRINT_ROW_STATUSES)[number];
@@ -472,6 +477,7 @@ export type FingerprintVerificationRow = {
   shiftStartTime: string;
   shiftEndTime: string;
   graceMinutes: number;
+  lateThresholdMinutes: number;
   earlyExitThresholdMinutes: number;
 };
 
@@ -532,6 +538,7 @@ export const ATTENDANCE_CORRECTION_DAY_STATUS_OPTIONS: RfidFilterOption[] = [
   { id: 'present', name: 'Present' },
   { id: 'absent', name: 'Absent' },
   { id: 'late', name: 'Late' },
+  { id: 'late_major', name: 'Late (Major)' },
   { id: 'early_out', name: 'Early Out' },
   { id: 'half_day', name: 'Half Day' },
   { id: 'leave', name: 'Leave' },
@@ -544,6 +551,7 @@ export const ATTENDANCE_CORRECTION_ATTENDANCE_STATUS_OPTIONS: RfidFilterOption[]
   [
     { id: 'present', name: 'Present' },
     { id: 'late', name: 'Late' },
+    { id: 'late_major', name: 'Late (Major)' },
     { id: 'absent', name: 'Absent' },
     { id: 'missing_punch', name: 'Missing Punch' },
     { id: 'on_leave', name: 'On Leave' }
@@ -700,6 +708,7 @@ export const ATTENDANCE_LOG_DAY_STATUS_OPTIONS: RfidFilterOption[] = [
   { id: 'present', name: 'Present' },
   { id: 'absent', name: 'Absent' },
   { id: 'late', name: 'Late' },
+  { id: 'late_major', name: 'Late (Major)' },
   { id: 'early_out', name: 'Early Out' },
   { id: 'missing_punch', name: 'Missing Punch' },
   { id: 'incomplete', name: 'Incomplete' }

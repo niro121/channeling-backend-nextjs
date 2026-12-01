@@ -40,7 +40,6 @@ export function leaveTypeFormValuesToPayload(
       description: String(values.description ?? '').trim() || null,
       isPaid: true,
       requiresApproval: yesNoToBoolean(values.requiresApproval),
-      allowHalfDay: false,
       isLieuLeave: true,
       carryForwardAllowed: false,
       maxDaysPerYear: null,
@@ -56,7 +55,6 @@ export function leaveTypeFormValuesToPayload(
     description: String(values.description ?? '').trim() || null,
     isPaid: yesNoToBoolean(values.isPaid),
     requiresApproval: yesNoToBoolean(values.requiresApproval),
-    allowHalfDay: yesNoToBoolean(values.allowHalfDay),
     isLieuLeave: false,
     carryForwardAllowed,
     maxDaysPerYear: parseOptionalFloat(values.maxDaysPerYear),
@@ -76,7 +74,6 @@ export function leaveTypeRecordToFormValues(
     description: record.description ?? '',
     isPaid: booleanToYesNo(Boolean(record.isPaid)),
     requiresApproval: booleanToYesNo(Boolean(record.requiresApproval)),
-    allowHalfDay: booleanToYesNo(Boolean(record.allowHalfDay)),
     isLieuLeave: Boolean(record.isLieuLeave),
     carryForwardAllowed: booleanToYesNo(Boolean(record.carryForwardAllowed)),
     maxDaysPerYear:

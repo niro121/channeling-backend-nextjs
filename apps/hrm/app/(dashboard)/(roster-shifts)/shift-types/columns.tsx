@@ -61,13 +61,6 @@ export const shiftTypeColumns: ColumnDef<ShiftTypeRecord>[] = [
     cell: ({ row }) => <span>{row.original.name}</span>
   },
   {
-    accessorKey: 'category',
-    header: 'Category',
-    cell: ({ row }) => (
-      <span className="text-muted-foreground">{row.original.category}</span>
-    )
-  },
-  {
     accessorKey: 'startTime',
     header: () => <span className="whitespace-nowrap">Start Time</span>,
     cell: ({ row }) => (
@@ -104,6 +97,26 @@ export const shiftTypeColumns: ColumnDef<ShiftTypeRecord>[] = [
     accessorKey: 'holidayEligible',
     header: () => <span className="whitespace-nowrap">Holiday Eligible</span>,
     cell: ({ row }) => <YesNoBadge value={row.original.holidayEligible} />
+  },
+  {
+    accessorKey: 'holidayMode',
+    header: () => <span className="whitespace-nowrap">Holiday Handling</span>,
+    cell: ({ row }) => {
+      const worksThrough = row.original.holidayMode === 'works_through';
+      return (
+        <Badge
+          variant="secondary"
+          className={cn(
+            'whitespace-nowrap rounded-full border-0 font-medium',
+            worksThrough
+              ? 'bg-sky-100 text-sky-800 hover:bg-sky-100'
+              : 'bg-rose-100 text-rose-700 hover:bg-rose-100'
+          )}
+        >
+          {worksThrough ? 'Works through' : 'Observes'}
+        </Badge>
+      );
+    }
   },
   {
     accessorKey: 'status',

@@ -84,6 +84,17 @@ export function colomboCivilDayUtc(instant: Date): Date {
   );
 }
 
+/**
+ * Lower bound for `effectiveTo >= …` queries.
+ * A date picker stores local midnight. In Asia/Colombo that instant is 18:30 the
+ * previous UTC day, so a plain `>=` UTC-midnight start drops the assignment's last
+ * civil day. 14 hours covers any zone ahead of UTC and still excludes the previous
+ * civil day stored as UTC midnight.
+ */
+export function assignmentEffectiveToLowerBound(civilDayUtc: Date): Date {
+  return new Date(civilDayUtc.getTime() - 14 * 60 * 60 * 1000);
+}
+
 /** Parse `yyyy-MM-dd` (Colombo civil) → UTC midnight Date. */
 export function colomboDateIsoToUtc(dateIso: string): Date {
   const [y, m, d] = dateIso.slice(0, 10).split('-').map(Number);

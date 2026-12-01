@@ -308,15 +308,21 @@ export type StaffEmploymentSelectOption = {
   name: string;
 };
 
+/** Department option scoped by institution (0–3). */
+export type StaffEmploymentDepartmentOption = StaffEmploymentSelectOption & {
+  institutionId: number;
+};
+
 /** Roster option includes Manage Roster department for Employment filtering. */
 export type StaffEmploymentRosterOption = StaffEmploymentSelectOption & {
   departmentId: string;
 };
 
 export type StaffEmploymentFormOptions = {
-  departments: StaffEmploymentSelectOption[];
+  departments: StaffEmploymentDepartmentOption[];
   designations: StaffEmploymentSelectOption[];
   grades: StaffEmploymentSelectOption[];
+  categories: StaffEmploymentSelectOption[];
   /** id = ManageRoster.code */
   rosters: StaffEmploymentRosterOption[];
 };

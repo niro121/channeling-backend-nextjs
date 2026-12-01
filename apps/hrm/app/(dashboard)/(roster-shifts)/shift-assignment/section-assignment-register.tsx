@@ -95,10 +95,7 @@ function RegisterToolbarLeft({ totalCount }: { totalCount: number }) {
   const [confirmLoading, setConfirmLoading] = useState(false);
   const pendingAckRef = useRef(false);
 
-  const runAutoAssign = async (
-    acknowledgedWarnings = false,
-    markLeaveOnApprovedLeave = false
-  ) => {
+  const runAutoAssign = async (acknowledgedWarnings = false) => {
     if (!selectedAssignmentIds.length) {
       toast({
         variant: 'destructive',
@@ -123,10 +120,7 @@ function RegisterToolbarLeft({ totalCount }: { totalCount: number }) {
         fromDate,
         toDate,
         assignmentIds: selectedAssignmentIds,
-        ...(acknowledgedWarnings ? { acknowledgedWarnings: true } : {}),
-        ...(markLeaveOnApprovedLeave
-          ? { markLeaveOnApprovedLeave: true }
-          : {})
+        ...(acknowledgedWarnings ? { acknowledgedWarnings: true } : {})
       });
 
       if (result.isError) {
@@ -288,7 +282,6 @@ function RegisterToolbarLeft({ totalCount }: { totalCount: number }) {
         title="Leave / weekly off overlaps Auto Assign"
         warnings={confirmWarnings}
         loading={confirmLoading}
-        allowMarkLeaveOnApproved
         onOpenChange={(next) => {
           if (!next) {
             pendingAckRef.current = false;
@@ -296,7 +289,7 @@ function RegisterToolbarLeft({ totalCount }: { totalCount: number }) {
           }
           setConfirmOpen(next);
         }}
-        onContinue={async ({ markLeaveOnApprovedLeave }) => {
+        onContinue={async () => {
           if (!pendingAckRef.current) {
             setConfirmOpen(false);
             return;
@@ -304,7 +297,7 @@ function RegisterToolbarLeft({ totalCount }: { totalCount: number }) {
           setConfirmLoading(true);
           setConfirmOpen(false);
           try {
-            await runAutoAssign(true, markLeaveOnApprovedLeave);
+            await runAutoAssign(true);
           } finally {
             setConfirmLoading(false);
           }

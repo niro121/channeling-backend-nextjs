@@ -720,9 +720,16 @@ export async function getNightShiftConflictPreview(input: {
 
     const snapshot = await getStaffSnapshot(staffId);
     const { limit } = await getShiftsPerPersonPerDayLimit(snapshot?.roster);
+    const candidate = shiftTypeId
+      ? await prisma.shiftType.findUnique({
+          where: { id: shiftTypeId },
+          select: { startTime: true }
+        })
+      : null;
     const dayLimit = await assertStaffDayShiftLimit({
       staffId,
       date: dutyDate,
+      startTime: candidate?.startTime,
       rosterCode: snapshot?.roster,
       excludeAllocationId: excludeId,
       issueField: 'shiftDate'

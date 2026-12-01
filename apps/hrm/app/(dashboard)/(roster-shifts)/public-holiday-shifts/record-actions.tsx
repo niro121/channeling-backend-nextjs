@@ -26,6 +26,8 @@ export default function HolidayRecordActions({
 
   const canEdit = has('shift-roster', 'edit');
   const canDelete = has('shift-roster', 'delete');
+  const isLocked =
+    record.status === 'published' || record.status === 'amended';
 
   return (
     <>
@@ -71,7 +73,11 @@ export default function HolidayRecordActions({
         handleVisibilityChange={setOpen}
         loading={loading}
         title="Delete holiday shift?"
-        description={`This will remove the holiday duty for ${record.staffName} (${record.staffCode}) on ${record.holidayName}.`}
+        description={
+          isLocked
+            ? `This date is published. Use a roster amendment before removing ${record.staffName} (${record.staffCode}).`
+            : `This will remove the holiday duty for ${record.staffName} (${record.staffCode}) on ${record.holidayName}.`
+        }
         handleContinue={async () => {
           setLoading(true);
           try {

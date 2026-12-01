@@ -39,7 +39,6 @@ function listParams(params: GetShiftTypesParams): GetShiftTypesParams {
     search: params.search,
     code: params.code,
     name: params.name,
-    category: params.category,
     status: params.status,
     nightShift: params.nightShift,
     overnight: params.overnight,
@@ -113,7 +112,6 @@ export async function getShiftTypeSummaryAction() {
       isError: false,
       data: result.data ?? {
         total: 0,
-        categories: 0,
         active: 0,
         nightOrOvernight: 0,
         holidayEligible: 0
@@ -390,7 +388,6 @@ export async function getShiftTypesExport(params: GetShiftTypesParams) {
       search: params.search,
       code: params.code,
       name: params.name,
-      category: params.category,
       status: params.status,
       nightShift: params.nightShift,
       overnight: params.overnight,

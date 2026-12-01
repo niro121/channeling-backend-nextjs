@@ -94,6 +94,16 @@ export default function SectionStaffGradeDetail() {
     values: StaffGradeFormValues,
     helpers: FormikHelpers<StaffGradeFormValues>
   ) => {
+    if (!isNew && selectedRecord?.inUse) {
+      toast({
+        variant: 'destructive',
+        title: 'Cannot update',
+        description:
+          'This area is in use and cannot be modified.'
+      });
+      return;
+    }
+
     setSaving(true);
     try {
       const payload = {
@@ -145,6 +155,16 @@ export default function SectionStaffGradeDetail() {
 
   const handleDelete = async () => {
     if (!selectedRecord) return;
+    if (selectedRecord.inUse) {
+      toast({
+        variant: 'destructive',
+        title: 'Cannot delete',
+        description:
+          'This area is in use and cannot be deleted.'
+      });
+      setDeleteOpen(false);
+      return;
+    }
 
     setSaving(true);
     try {
@@ -195,118 +215,140 @@ export default function SectionStaffGradeDetail() {
           enableReinitialize
           onSubmit={handleSave}
         >
-          {(formik) => (
-            <Form id="staff-grade-form" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-4">
-                <CustomFormField
-                  id="name"
-                  type="text"
-                  placeholder="Area Name"
-                  value={formik.values.name}
-                  onChange={formik.handleChange}
-                  onBlur={formik.handleBlur}
-                  required
-                  styleClasses={fieldStyleClasses}
-                />
+          {(formik) => {
+            const gradeInUse = !isNew && Boolean(selectedRecord?.inUse);
+            const fieldsLocked = gradeInUse;
+            const inUseBanner =
+              gradeInUse && selectedRecord
+                ? `${selectedRecord.staffCount} staff member(s)`
+                : '';
 
-                <div className="grid gap-4 md:grid-cols-2">
+            return (
+              <Form id="staff-grade-form" className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-4">
+                  {gradeInUse ? (
+                    <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-950 dark:text-amber-100">
+                      This area is in use ({inUseBanner}) and cannot be modified
+                      or deleted. Reassign staff to another grade first.
+                    </div>
+                  ) : null}
+
                   <CustomFormField
-                    id="code"
+                    id="name"
                     type="text"
-                    placeholder="Auto-generated"
-                    value={formik.values.code}
-                    onChange={() => undefined}
-                    onBlur={() => undefined}
-                    disabled
-                    required={false}
-                    styleClasses={fieldStyleClasses}
-                  />
-
-                  <CustomSelectField
-                    id="gradeLevelId"
-                    placeholder="Select Grade Level"
-                    value={formik.values.gradeLevelId}
-                    onChange={(value) => formik.setFieldValue('gradeLevelId', value)}
+                    placeholder="Area Name"
+                    value={formik.values.name}
+                    onChange={formik.handleChange}
+                    onBlur={formik.handleBlur}
                     required
-                    options={gradeLevelOptions}
+                    disabled={fieldsLocked}
                     styleClasses={fieldStyleClasses}
                   />
+
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <CustomFormField
+                      id="code"
+                      type="text"
+                      placeholder="Auto-generated"
+                      value={formik.values.code}
+                      onChange={() => undefined}
+                      onBlur={() => undefined}
+                      disabled
+                      required={false}
+                      styleClasses={fieldStyleClasses}
+                    />
+
+                    <CustomSelectField
+                      id="gradeLevelId"
+                      placeholder="Select Grade Level"
+                      value={formik.values.gradeLevelId}
+                      onChange={(value) => formik.setFieldValue('gradeLevelId', value)}
+                      required
+                      disabled={fieldsLocked}
+                      options={gradeLevelOptions}
+                      styleClasses={fieldStyleClasses}
+                    />
+                  </div>
+
+                  <div className="grid gap-3 rounded-lg border border-border bg-muted/40 px-3 py-3 text-xs md:grid-cols-2">
+                    <div className="flex flex-col gap-1">
+                      <span className="font-semibold text-foreground">Created by:</span>
+                      <span className="text-muted-foreground">
+                        {selectedRecord && !isNew
+                          ? formatAuditLine(
+                              selectedRecord.createdByUser.name,
+                              selectedRecord.createdByUser.role,
+                              selectedRecord.createdAt
+                            )
+                          : '—'}
+                      </span>
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <span className="font-semibold text-foreground">Last updated:</span>
+                      <span className="text-muted-foreground">
+                        {selectedRecord && !isNew
+                          ? formatAuditLine(
+                              selectedRecord.updatedByUser.name,
+                              selectedRecord.updatedByUser.role,
+                              selectedRecord.updatedAt
+                            )
+                          : '—'}
+                      </span>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="grid gap-3 rounded-lg border border-border bg-muted/40 px-3 py-3 text-xs md:grid-cols-2">
-                  <div className="flex flex-col gap-1">
-                    <span className="font-semibold text-foreground">Created by:</span>
-                    <span className="text-muted-foreground">
-                      {selectedRecord && !isNew
-                        ? formatAuditLine(
-                            selectedRecord.createdByUser.name,
-                            selectedRecord.createdByUser.role,
-                            selectedRecord.createdAt
-                          )
-                        : '—'}
-                    </span>
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <span className="font-semibold text-foreground">Last updated:</span>
-                    <span className="text-muted-foreground">
-                      {selectedRecord && !isNew
-                        ? formatAuditLine(
-                            selectedRecord.updatedByUser.name,
-                            selectedRecord.updatedByUser.role,
-                            selectedRecord.updatedAt
-                          )
-                        : '—'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 border-t border-primary/10 px-4 py-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className={cn(
-                    'w-full sm:w-24 gap-1.5',
-                    buttonStyles.cancel.normal
-                  )}
-                  disabled={saving}
-                  onClick={() => {
-                    if (isNew) {
-                      setIsNew(false);
-                      setSelectedId(records[0]?.id ?? null);
-                      return;
+                <div className="flex items-center justify-end gap-2 border-t border-primary/10 px-4 py-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className={cn(
+                      'w-full sm:w-24 gap-1.5',
+                      buttonStyles.cancel.normal
+                    )}
+                    disabled={saving}
+                    onClick={() => {
+                      if (isNew) {
+                        setIsNew(false);
+                        setSelectedId(records[0]?.id ?? null);
+                        return;
+                      }
+                      formik.resetForm();
+                    }}
+                  >
+                    <X className="h-4 w-4" />
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setDeleteOpen(true)}
+                    disabled={!selectedRecord || isNew || saving || gradeInUse}
+                    className={cn('gap-1.5', buttonStyles.delete.warning)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    Delete
+                  </Button>
+                  <Button
+                    type="submit"
+                    form="staff-grade-form"
+                    size="sm"
+                    className={cn('gap-1.5', buttonStyles.save)}
+                    disabled={
+                      saving ||
+                      gradeInUse ||
+                      (!isNew && !formik.dirty)
                     }
-                    formik.resetForm();
-                  }}
-                >
-                  <X className="h-4 w-4" />
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setDeleteOpen(true)}
-                  disabled={!selectedRecord || isNew || saving}
-                  className={cn('gap-1.5', buttonStyles.delete.warning)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                  Delete
-                </Button>
-                <Button
-                  type="submit"
-                  form="staff-grade-form"
-                  size="sm"
-                  className={cn('gap-1.5', buttonStyles.save)}
-                  disabled={saving || (!isNew && !formik.dirty)}
-                >
-                  <SaveIcon className="h-4 w-4" />
-                  {isNew ? 'Save' : 'Update'}
-                </Button>
-              </div>
-            </Form>
-          )}
+                  >
+                    <SaveIcon className="h-4 w-4" />
+                    {isNew ? 'Save' : 'Update'}
+                  </Button>
+                </div>
+              </Form>
+            );
+          }}
         </Formik>
       )}
 
@@ -322,6 +364,7 @@ export default function SectionStaffGradeDetail() {
         handleContinue={handleDelete}
         loading={saving}
         className={{
+          cancelButton: 'h-9',
           actionButton: buttonStyles.delete.danger
         }}
       />

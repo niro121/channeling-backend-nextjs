@@ -40,6 +40,7 @@ const emptyEmploymentFormOptions: StaffEmploymentFormOptions = {
   departments: [],
   designations: [],
   grades: [],
+  categories: [],
   rosters: []
 };
 
