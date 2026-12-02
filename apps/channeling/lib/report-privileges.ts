@@ -400,6 +400,16 @@ export const REPORT_PRIVILEGES: ReportPrivilege[] = [
     rank: 35,
   },
   {
+    id: "41b",
+    action: "shift-end-date-manual-edit",
+    name: "Shift End Date Manual Edit",
+    description:
+      "Audit trail of manual shift end date/time changes, including old and new end times, reason, editor, and cashier.",
+    route: "/reports/shift-end-date-manual-edit",
+    category: "Cashier",
+    rank: 35.5,
+  },
+  {
     id: "29",
     action: "sms-reports",
     name: "SMS Reports",
@@ -447,6 +457,7 @@ export const REPORTS_WITH_USER_OPTIONS = [
   "unreconciled-handovers",
   "approval-requests",
   "agent-history-credit-limit-update",
+  "shift-end-date-manual-edit",
 ] as const
 
 const PRIVILEGE_BY_ACTION = new Map(REPORT_PRIVILEGES.map((report) => [report.action, report]))

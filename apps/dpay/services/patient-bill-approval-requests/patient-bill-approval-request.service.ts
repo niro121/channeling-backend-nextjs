@@ -6,7 +6,6 @@ import {
   validatePaymentMethodMetaMessage
 } from '@/lib/patient-bills/payment-validations';
 import {
-  validateRefundPaymentMethodForReceiptsMessage,
   validateRefundPaymentMethodMessage
 } from '@/lib/patient-bills/refund-method-rules';
 import { allocateRefundShares, parsePayableShares } from '@/lib/patient-bills/payable-shares';
@@ -23,6 +22,8 @@ import {
   BILL_APPROVAL_STATUS,
   BILL_APPROVAL_TYPE,
   BILL_APPROVAL_TYPES,
+  approvePermissionForBillApprovalType,
+  billApprovalTypeLabel,
   billApprovalTypeNoun,
   OPEN_BILL_APPROVAL_STATUSES,
   parseBillApprovalConfirmations,
@@ -34,10 +35,19 @@ import {
   type BillApprovalType,
   type RequestBillApprovalInput
 } from '@/types/patient-bill-approval-request';
-import { cancelPatientBill } from '@/services/patient-bills/cancel-patient-bill.service';
+import { NOTIFICATION_TYPES, REFERENCE_TYPES } from '@/types/notification';
+import {
+  BILL_CANCEL_BLOCKED_BY_PAYMENTS_MESSAGE,
+  cancelPatientBill
+} from '@/services/patient-bills/cancel-patient-bill.service';
 import { refundOverpaidPatientBill } from '@/services/patient-bills/refund-overpaid-patient-bill.service';
 import { cancelPatientBillReceipt } from '@/services/receipts/cancel-patient-bill-receipt.service';
 import { expirePendingBillEditRequests } from '@/services/patient-bill-edit-requests/patient-bill-edit-request.service';
+import { createNotification } from '@/services/notification.service';
+import {
+  getUsersWithApprovePermission,
+  notifyUsers
+} from '@/services/notifications/approver-recipients.service';
 import {
   findOpenBillApproval,
   findOpenOriginalCopyApproval
@@ -69,6 +79,18 @@ function fail(message: string): { success: false; message: string } {
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+function formatAmount(amount: number): string {
+  return `LKR ${amount.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+async function billLabel(billId: string): Promise<string> {
+  const bill = await prisma.patientBill.findUnique({
+    where: { id: billId },
+    select: { billNumber: true }
+  });
+  return bill?.billNumber ? `bill ${bill.billNumber}` : 'a bill';
 }
 
 type RequestRow = Prisma.PatientBillApprovalRequestGetPayload<{
@@ -194,24 +216,18 @@ async function checkBillCancel(
     );
   }
 
+  // A bill with an active payment cannot be cancelled. The payment receipt must be cancelled first.
   const activeReceipts = bill.receipts.filter(isVoidablePaymentReceipt);
   if (activeReceipts.length > 0) {
-    if (!input.refund) return fail('Refund method is required when cancelling a bill with payments.');
-    const methodError = validateRefundPaymentMethodForReceiptsMessage(
-      activeReceipts.map((receipt) => receipt.paymentMethod),
-      input.refund.refundPaymentMethod
-    );
-    if (methodError) return fail(methodError);
-    const metaError = refundMetaError(input.refund);
-    if (metaError) return fail(metaError);
+    return fail(BILL_CANCEL_BLOCKED_BY_PAYMENTS_MESSAGE);
   }
 
   return {
     success: true,
     checked: {
       billId: bill.id,
-      amount: round2(activeReceipts.reduce((sum, receipt) => sum + receipt.amountPaid, 0)),
-      needsRefund: activeReceipts.length > 0
+      amount: 0,
+      needsRefund: false
     }
   };
 }
@@ -435,6 +451,21 @@ export async function requestBillApproval(
       }
     });
 
+    const kind = billApprovalTypeLabel(input.type).toLowerCase();
+    const label = await billLabel(checked.billId);
+    const requesterName = actor.name?.trim() || 'A cashier';
+    const managerIds = await getUsersWithApprovePermission(
+      approvePermissionForBillApprovalType(input.type),
+      actor.id
+    );
+    await notifyUsers(managerIds, {
+      type: NOTIFICATION_TYPES.ApprovalRequested,
+      title: `New ${kind} request`,
+      message: `${requesterName} requested a ${kind} on ${label} (${formatAmount(checked.amount)}). Review it in Approval Center.`,
+      referenceType: REFERENCE_TYPES.PatientBillApprovalRequest,
+      referenceId: created.id
+    });
+
     return { success: true, id: created.id };
   } catch (error: unknown) {
     console.error('requestBillApproval error', error);
@@ -467,6 +498,21 @@ export async function withdrawBillApproval(
       entityId: row.billId,
       importance: 'high',
       metadata: { requestId, amount: row.amount, remarks: row.remarks }
+    });
+
+    const kind = billApprovalTypeLabel(row.type).toLowerCase();
+    const label = await billLabel(row.billId);
+    const requesterName = actor.name?.trim() || 'The requester';
+    const managerIds = await getUsersWithApprovePermission(
+      approvePermissionForBillApprovalType(row.type),
+      actor.id
+    );
+    await notifyUsers(managerIds, {
+      type: NOTIFICATION_TYPES.ApprovalWithdrawn,
+      title: `${kind} request withdrawn`,
+      message: `${requesterName} withdrew the ${kind} request on ${label}.`,
+      referenceType: REFERENCE_TYPES.PatientBillApprovalRequest,
+      referenceId: requestId
     });
 
     return { success: true, id: requestId };
@@ -517,6 +563,18 @@ export async function approveBillApproval(
         amount: row.amount,
         remarks: row.remarks
       }
+    });
+
+    const kind = billApprovalTypeLabel(row.type).toLowerCase();
+    const label = await billLabel(row.billId);
+    const approverName = actor.name?.trim() || 'A manager';
+    await createNotification({
+      userId: row.requestedBy,
+      type: NOTIFICATION_TYPES.ApprovalApproved,
+      title: `${kind} approved`,
+      message: `${approverName} approved your ${kind} on ${label}. Complete it from Approval Center.`,
+      referenceType: REFERENCE_TYPES.PatientBillApprovalRequest,
+      referenceId: requestId
     });
 
     return { success: true, id: requestId };
@@ -570,6 +628,18 @@ export async function rejectBillApproval(
         amount: row.amount,
         reason: rejectReason
       }
+    });
+
+    const kind = billApprovalTypeLabel(row.type).toLowerCase();
+    const label = await billLabel(row.billId);
+    const rejectorName = actor.name?.trim() || 'A manager';
+    await createNotification({
+      userId: row.requestedBy,
+      type: NOTIFICATION_TYPES.ApprovalRejected,
+      title: `${kind} rejected`,
+      message: `${rejectorName} rejected your ${kind} on ${label}. Reason: ${rejectReason}`,
+      referenceType: REFERENCE_TYPES.PatientBillApprovalRequest,
+      referenceId: requestId
     });
 
     return { success: true, id: requestId };
@@ -734,6 +804,22 @@ export async function completeBillApproval(
     importance: 'high',
     metadata: { requestId, amount: row.amount, remarks: row.remarks, reference }
   });
+
+  if (row.approvedBy && row.approvedBy !== actor.id) {
+    const kind = billApprovalTypeLabel(type).toLowerCase();
+    const billNumber = row.bill?.billNumber;
+    const label = billNumber ? `bill ${billNumber}` : 'a bill';
+    const requesterName = actor.name?.trim() || 'The requester';
+    await createNotification({
+      userId: row.approvedBy,
+      type: NOTIFICATION_TYPES.ApprovalCompleted,
+      title: `${kind} completed`,
+      message: `${requesterName} completed the approved ${kind} on ${label}.`,
+      referenceType: REFERENCE_TYPES.PatientBillApprovalRequest,
+      referenceId: requestId
+    });
+  }
+
   // Keep the long-standing events so the bill timeline and reports still show the outcome.
   if (type === BILL_APPROVAL_TYPE.BILL_CANCEL) {
     logActivityNonBlocking({

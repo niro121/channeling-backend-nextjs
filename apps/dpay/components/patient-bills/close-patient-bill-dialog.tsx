@@ -19,6 +19,7 @@ import {
 } from '@/app/actions/patient-bills/patient-bills.actions';
 import { getReceiptLetterheadAction } from '@/app/actions/receipts/receipts.actions';
 import { printFinalBill } from '@/lib/patient-bills/print-final-bill';
+import { formatLkr } from '@/lib/patient-bills/calculations';
 
 type ClosePatientBillDialogProps = {
   open: boolean;
@@ -101,9 +102,14 @@ export function ClosePatientBillDialog({
         <p className="text-sm text-muted-foreground">
           Are you sure you want to close this bill? Once closed, it cannot be edited,
           cancelled, or have payments/receipts changed individually. Closing does not
-          refund excess payment — you can refund excess later from this closed bill. Paid
-          and over-paid bills can be closed.
+          refund excess payment — you can refund excess later from this closed bill.
         </p>
+        {bill.outstandingAmount > 0 ? (
+          <p className="text-sm text-indigo-800">
+            Closing with a patient due of <strong>{formatLkr(bill.outstandingAmount)}</strong>.
+            The balance stays open and can be collected from the closed bill later.
+          </p>
+        ) : null}
         <DialogFooter>
           <Button
             type="button"
