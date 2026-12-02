@@ -180,7 +180,10 @@ export function BillActivityTimeline({
       key: 'closed',
       icon: <CheckCircle2 className="h-4 w-4" />,
       title: 'Bill Closed',
-      subtitle: 'Bill is locked and cannot be modified',
+      subtitle:
+        outstandingAmount > 0
+          ? `Locked • patient due ${formatLkr(outstandingAmount)}`
+          : 'Bill is locked and cannot be modified',
       iconClassName: 'bg-indigo-700 text-white',
     });
   } else if (isFullySettled) {
