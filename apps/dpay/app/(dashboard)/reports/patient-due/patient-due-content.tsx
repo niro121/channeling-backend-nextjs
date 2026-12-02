@@ -128,7 +128,7 @@ export default function PatientDueReportContent({ capLabel }: { capLabel: string
             <div>
               <CardTitle className="text-2xl font-bold">Patient Due Report</CardTitle>
               <CardDescription className="mt-1">
-                Patients with outstanding balances (pending / partially paid). Display is
+                Patients with outstanding balances (pending / partially paid / closed with a due). Display is
                 capped at {capLabel} records; use Export for PDF/Excel/Print.
               </CardDescription>
             </div>
