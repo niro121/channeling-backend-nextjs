@@ -27,6 +27,8 @@ type SearchParams = {
     department?: string;
     unit?: string;
     roster?: string;
+    designation?: string;
+    staffGrade?: string;
     shiftTypeId?: string;
     view?: string;
     dutyDate?: string;
@@ -48,6 +50,8 @@ const EMPTY_FILTERS: DutyRosterFilterOptions = {
   departments: [],
   units: [],
   rosters: [],
+  designations: [],
+  staffGrades: [],
   shifts: [],
   staff: []
 };
@@ -96,6 +100,8 @@ export default async function DutyRosterPage({ searchParams }: SearchParams) {
     dutyDate,
     shiftId: params?.shiftTypeId ?? '',
     rosterId: params?.roster ?? '',
+    designationId: params?.designation ?? '',
+    staffGradeId: params?.staffGrade ?? '',
     staffId: params?.staffId ?? ''
   };
 
@@ -105,6 +111,8 @@ export default async function DutyRosterPage({ searchParams }: SearchParams) {
     department: params?.department,
     unit: params?.unit,
     roster: params?.roster,
+    designation: params?.designation,
+    staffGrade: params?.staffGrade,
     shiftTypeId: params?.shiftTypeId,
     staffId: params?.staffId,
     dutyDate: format(dutyDate, 'yyyy-MM-dd'),
@@ -127,6 +135,10 @@ export default async function DutyRosterPage({ searchParams }: SearchParams) {
   const summary = listRes.isError
     ? EMPTY_SUMMARY
     : (listRes.data?.summary ?? EMPTY_SUMMARY);
+  const holidayByDay = listRes.isError
+    ? {}
+    : ((listRes.data?.holidayByDay as Record<string, string> | undefined) ??
+      {});
   const filterOptions = filterOptionsRes.isError
     ? EMPTY_FILTERS
     : (filterOptionsRes.data ?? EMPTY_FILTERS);
@@ -177,6 +189,7 @@ export default async function DutyRosterPage({ searchParams }: SearchParams) {
       filters={filters}
       viewMode={viewMode}
       summary={summary}
+      holidayByDay={holidayByDay}
       filterOptions={filterOptions}
       formOptions={formOptions}
       openAllocationId={params?.allocationId?.trim() || undefined}

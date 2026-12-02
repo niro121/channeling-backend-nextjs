@@ -1,8 +1,14 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CustomAlertDialog, useToast } from '@archmage/ui';
+import {
+  Button,
+  CustomAlertDialog,
+  CustomDialog,
+  Label,
+  useToast
+} from '@archmage/ui';
 import { CommonManagerHeader } from '@/components/common/common-manager-header';
 import {
   approveRosterAmendmentsAction,
@@ -18,6 +24,7 @@ import { RosterAmendmentsHeaderActions } from './header-actions';
 import SectionAmendmentFilters, {
   type AmendmentFilterValues
 } from './section-amendment-filters';
+import SectionAmendmentInstructions from './section-amendment-instructions';
 import SectionAmendmentRegister from './section-amendment-register';
 import SectionAmendmentSummary from './section-amendment-summary';
 import SheetAmendmentForm from './sheet-amendment-form';
@@ -66,7 +73,14 @@ function RosterAmendmentsWorkspaceInner({
   const [confirmLoading, setConfirmLoading] = useState(false);
   const [softWarnOpen, setSoftWarnOpen] = useState(false);
   const [softWarnDescription, setSoftWarnDescription] = useState('');
+  const [rejectRemarks, setRejectRemarks] = useState('');
   const pendingApproveAckRef = useRef(false);
+
+  useEffect(() => {
+    if (confirmKind !== 'reject') {
+      setRejectRemarks('');
+    }
+  }, [confirmKind]);
 
   const handleApprove = async (acknowledgedWarnings = false) => {
     setConfirmLoading(true);
@@ -122,9 +136,20 @@ function RosterAmendmentsWorkspaceInner({
   };
 
   const handleReject = async () => {
+    const remarks = rejectRemarks.trim();
+    if (!remarks) {
+      toast({
+        variant: 'destructive',
+        title: 'Remarks required',
+        description: 'Enter remarks before rejecting.'
+      });
+      return;
+    }
+
     setConfirmLoading(true);
     const result = await rejectRosterAmendmentsAction(
-      selectedRecords.map((row) => row.id)
+      selectedRecords.map((row) => row.id),
+      remarks
     );
     setConfirmLoading(false);
     if (result.isError) {
@@ -142,6 +167,7 @@ function RosterAmendmentsWorkspaceInner({
       title: 'Success',
       description: `${result.data?.count ?? selectedRecords.length} amendment(s) rejected. Original roster unchanged.`
     });
+    setRejectRemarks('');
     closeConfirm();
     router.refresh();
   };
@@ -156,9 +182,14 @@ function RosterAmendmentsWorkspaceInner({
 
       <SectionAmendmentSummary summary={summary} />
 
+      <SectionAmendmentInstructions />
+
       <SectionAmendmentFilters
         initial={initialFilters}
         departmentOptions={filterOptions.departments}
+        unitOptions={filterOptions.units}
+        designationOptions={filterOptions.designations}
+        staffGradeOptions={filterOptions.staffGrades}
         typeOptions={filterOptions.amendmentTypes}
         statusOptions={filterOptions.statuses}
         requesterOptions={filterOptions.requesters}
@@ -201,24 +232,68 @@ function RosterAmendmentsWorkspaceInner({
         }}
         loading={confirmLoading}
         title="Approve selected amendments?"
-        description="Approved amendments immediately update the published duty roster and notify affected staff and supervisors."
+        description="Approved amendments immediately update the published duty roster (Shift Roster and Duty Roster). Staff and supervisor notifications are not sent in v1."
         handleContinue={() => {
           void handleApprove(pendingApproveAckRef.current);
         }}
       />
 
-      <CustomAlertDialog
+      <CustomDialog
         open={confirmKind === 'reject'}
-        handleVisibilityChange={(open) => {
-          if (!open) closeConfirm();
+        setOpen={(open) => {
+          if (!open) {
+            setRejectRemarks('');
+            closeConfirm();
+          }
         }}
-        loading={confirmLoading}
         title="Reject selected amendments?"
-        description="Rejected amendments leave the original roster unchanged. Remarks are mandatory for audit."
-        handleContinue={() => {
-          void handleReject();
-        }}
-      />
+      >
+        <div className="space-y-4 py-2">
+          <p className="text-sm text-muted-foreground">
+            Rejected amendments leave the original roster unchanged. Remarks are
+            required for audit.
+          </p>
+          <div className="space-y-2">
+            <Label htmlFor="reject-remarks">Remarks</Label>
+            <textarea
+              id="reject-remarks"
+              className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              placeholder="Why are these amendments being rejected?"
+              value={rejectRemarks}
+              maxLength={500}
+              disabled={confirmLoading}
+              onChange={(event) => setRejectRemarks(event.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">
+              {rejectRemarks.trim().length}/500
+            </p>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={confirmLoading}
+              onClick={() => {
+                setRejectRemarks('');
+                closeConfirm();
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={confirmLoading || !rejectRemarks.trim()}
+              onClick={() => {
+                void handleReject();
+              }}
+            >
+              Reject
+            </Button>
+          </div>
+        </div>
+      </CustomDialog>
 
       <CustomAlertDialog
         open={softWarnOpen}
@@ -235,6 +310,10 @@ function RosterAmendmentsWorkspaceInner({
           pendingApproveAckRef.current = true;
           setSoftWarnOpen(false);
           await handleApprove(true);
+        }}
+        className={{
+          actionButton: "h-9",
+          cancelButton: "h-9",
         }}
       />
     </div>

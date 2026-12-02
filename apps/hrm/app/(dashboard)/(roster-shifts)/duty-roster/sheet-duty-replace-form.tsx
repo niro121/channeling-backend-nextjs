@@ -22,6 +22,7 @@ import {
   getDutySwapCandidatesAction,
   getStaffStandingAssignmentsForDutyAction
 } from '@/app/actions/roster-actions/duty-roster.actions';
+import { isDutyRowWriteLocked } from '@/lib/helpers/roster/duty-write-lock.helper';
 import type {
   DutyRosterStaffOption,
   DutyRosterStandingAssignmentOption,
@@ -270,6 +271,7 @@ export default function SheetDutyReplaceForm({
 }: SheetDutyReplaceFormProps) {
   const { toast } = useToast();
   const lockedFromRow = !!record;
+  const writeLocked = isDutyRowWriteLocked(record);
   const [onDuty, setOnDuty] = useState<DutyRosterSwapCandidate[]>([]);
   const [loadingOnDuty, setLoadingOnDuty] = useState(false);
   const [standing, setStanding] = useState<
@@ -399,6 +401,12 @@ export default function SheetDutyReplaceForm({
                 />
 
                 <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
+                  {writeLocked ? (
+                    <p className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2.5 text-sm text-orange-800">
+                      This duty or its roster period is published. Direct
+                      replace is rejected — use Roster Amendments instead.
+                    </p>
+                  ) : null}
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className={fieldStyleClasses.parentDiv}>
                       <Label className={fieldStyleClasses.labelClassName}>
@@ -522,7 +530,7 @@ export default function SheetDutyReplaceForm({
                     type="submit"
                     size="sm"
                     className={buttonStyles.save}
-                    disabled={loadingOnDuty}
+                    disabled={loadingOnDuty || writeLocked}
                   >
                     Replace Staff
                   </Button>

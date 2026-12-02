@@ -92,10 +92,20 @@ export default function DialogDutyRange({
                 <ul className="divide-y divide-border">
                   {group.rows.map((row) => {
                     const status = String(row.status || 'draft');
+                    const leaveHint = row.isLeave || row.hasApprovedLeave;
+                    const holidayName = row.holidayName?.trim() || null;
+                    const holidayHint = Boolean(holidayName) && !leaveHint;
                     return (
                       <li
                         key={row.id}
-                        className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                        className={cn(
+                          'flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between',
+                          leaveHint
+                            ? 'bg-amber-50/80'
+                            : holidayHint
+                              ? 'bg-rose-50/70'
+                              : undefined
+                        )}
                       >
                         <div className="min-w-0 space-y-0.5 text-sm">
                           <p className="flex flex-wrap items-center gap-2 font-medium text-foreground">
@@ -112,6 +122,31 @@ export default function DialogDutyRange({
                             >
                               {STATUS_LABELS[status] ?? status}
                             </Badge>
+                            {row.isLeave ? (
+                              <Badge
+                                variant="secondary"
+                                className="rounded-full border-0 bg-amber-100 px-2 py-0 text-[10px] font-medium text-amber-900 hover:bg-amber-100"
+                              >
+                                Leave
+                              </Badge>
+                            ) : null}
+                            {!row.isLeave && row.hasApprovedLeave ? (
+                              <Badge
+                                variant="secondary"
+                                className="rounded-full border-0 bg-amber-100 px-2 py-0 text-[10px] font-medium text-amber-900 hover:bg-amber-100"
+                              >
+                                Approved leave
+                              </Badge>
+                            ) : null}
+                            {holidayName ? (
+                              <Badge
+                                variant="outline"
+                                className="rounded-full border-rose-300 bg-rose-50 px-2 py-0 text-[10px] font-medium text-rose-800"
+                                title={`Gazetted holiday: ${holidayName}`}
+                              >
+                                Holiday · {holidayName}
+                              </Badge>
+                            ) : null}
                           </p>
                           <p className="text-xs text-muted-foreground">
                             {formatDutyDateLabel(row.date)}

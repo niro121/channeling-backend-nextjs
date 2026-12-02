@@ -17,6 +17,9 @@ export type AmendmentFilterValues = {
   amendmentNo: string;
   staffSearch: string;
   departmentId: string;
+  unitId: string;
+  designationId: string;
+  staffGradeId: string;
   amendmentTypeId: string;
   fromDate: Date | null;
   toDate: Date | null;
@@ -27,6 +30,9 @@ export type AmendmentFilterValues = {
 type SectionAmendmentFiltersProps = {
   initial?: Partial<AmendmentFilterValues>;
   departmentOptions: RosterFilterOption[];
+  unitOptions: RosterFilterOption[];
+  designationOptions: RosterFilterOption[];
+  staffGradeOptions: RosterFilterOption[];
   typeOptions: RosterFilterOption[];
   statusOptions: RosterFilterOption[];
   requesterOptions: RosterFilterOption[];
@@ -51,6 +57,9 @@ function toIso(value?: Date | null): string {
 function SectionAmendmentFiltersInner({
   initial = {},
   departmentOptions,
+  unitOptions,
+  designationOptions,
+  staffGradeOptions,
   typeOptions,
   statusOptions,
   requesterOptions
@@ -59,6 +68,9 @@ function SectionAmendmentFiltersInner({
     amendmentNo: initial.amendmentNo ?? '',
     staffSearch: initial.staffSearch ?? '',
     department: initial.departmentId ?? '',
+    unit: initial.unitId ?? '',
+    designation: initial.designationId ?? '',
+    staffGrade: initial.staffGradeId ?? '',
     amendmentType: initial.amendmentTypeId ?? '',
     fromDate: toIso(initial.fromDate ?? null),
     toDate: toIso(initial.toDate ?? null),
@@ -130,6 +142,45 @@ function SectionAmendmentFiltersInner({
                 value={values.department ?? ''}
                 defaultValue=""
                 onChange={(value) => setValue('department', value)}
+                clearable
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Select Unit
+              </Label>
+              <Combobox
+                label="Unit"
+                options={unitOptions}
+                value={values.unit ?? ''}
+                defaultValue=""
+                onChange={(value) => setValue('unit', value)}
+                clearable
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Select Designation
+              </Label>
+              <Combobox
+                label="Designation"
+                options={designationOptions}
+                value={values.designation ?? ''}
+                defaultValue=""
+                onChange={(value) => setValue('designation', value)}
+                clearable
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Select Staff Grade
+              </Label>
+              <Combobox
+                label="Staff Grade"
+                options={staffGradeOptions}
+                value={values.staffGrade ?? ''}
+                defaultValue=""
+                onChange={(value) => setValue('staffGrade', value)}
                 clearable
               />
             </div>

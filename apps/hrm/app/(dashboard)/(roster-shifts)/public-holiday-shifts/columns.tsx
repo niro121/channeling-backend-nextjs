@@ -143,9 +143,21 @@ export const holidayShiftColumns: ColumnDef<PublicHolidayShiftRecord>[] = [
     accessorKey: 'dutyDate',
     header: () => <span className="whitespace-nowrap">Duty Date</span>,
     cell: ({ row }) => (
-      <span className="whitespace-nowrap tabular-nums">
-        {formatDisplayDate(row.original.dutyDate)}
-      </span>
+      <div>
+        <span className="whitespace-nowrap tabular-nums">
+          {formatDisplayDate(row.original.dutyDate)}
+        </span>
+        {row.original.hasApprovedLeave ? (
+          <div className="mt-1 flex flex-wrap gap-1">
+            <Badge
+              variant="secondary"
+              className="rounded-full border-0 bg-amber-100 px-2 py-0 text-[10px] font-medium text-amber-900 hover:bg-amber-100"
+            >
+              Approved leave
+            </Badge>
+          </div>
+        ) : null}
+      </div>
     )
   },
   {

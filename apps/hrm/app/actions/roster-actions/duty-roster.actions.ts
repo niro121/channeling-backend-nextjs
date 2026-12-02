@@ -6,6 +6,7 @@ import { getAuditUser } from '@/lib/audit-user';
 import { requirePermission } from '@/lib/server-permissions';
 import {
   deleteDutyAllocation,
+  getDutyConflictPreview,
   getDutyRoster,
   getDutyRosterFilterOptions,
   getDutyRosterForExport,
@@ -33,6 +34,8 @@ function listParams(params: GetDutyRosterParams): GetDutyRosterParams {
     department: params.department,
     unit: params.unit,
     roster: params.roster,
+    designation: params.designation,
+    staffGrade: params.staffGrade,
     shiftTypeId: params.shiftTypeId,
     staffId: params.staffId,
     dutyDate: params.dutyDate,
@@ -60,7 +63,8 @@ export async function getDutyRosterAction(params: GetDutyRosterParams) {
       data: {
         data: result.data?.records ?? [],
         totalRecords: result.data?.totalRecords ?? 0,
-        summary: result.data?.summary
+        summary: result.data?.summary,
+        holidayByDay: result.data?.holidayByDay ?? {}
       },
       errors: {}
     };
@@ -97,6 +101,35 @@ export async function getDutyRosterFilterOptionsAction() {
       data: null,
       errors: {
         message: error.message ?? 'Failed to load duty roster filters'
+      }
+    };
+  }
+}
+
+export async function getDutyConflictPreviewAction(input: {
+  staffId: string;
+  dutyDate: Date | string;
+  shiftTypeId?: string | null;
+  excludeAllocationId?: string | null;
+}) {
+  try {
+    await requirePermission('shift-roster', 'view');
+    const result = await getDutyConflictPreview(input);
+    if (!result.success || !result.data) {
+      throw new Error(result.error?.message ?? 'Failed to check duty conflicts');
+    }
+    return {
+      isError: false,
+      data: result.data,
+      errors: {}
+    };
+  } catch (error: any) {
+    console.error('getDutyConflictPreviewAction error:', error);
+    return {
+      isError: true,
+      data: null,
+      errors: {
+        message: error.message ?? 'Failed to check duty conflicts'
       }
     };
   }

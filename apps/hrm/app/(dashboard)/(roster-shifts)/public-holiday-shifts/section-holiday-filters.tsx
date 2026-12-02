@@ -18,6 +18,8 @@ export type HolidayFilterValues = {
   toDate: Date | null;
   departmentId: string;
   unitId: string;
+  designationId: string;
+  staffGradeId: string;
   payRateId: string;
   statusId: string;
 };
@@ -28,6 +30,8 @@ type SectionHolidayFiltersProps = {
   holidayTypeOptions: RosterFilterOption[];
   departmentOptions: RosterFilterOption[];
   unitOptions: RosterFilterOption[];
+  designationOptions: RosterFilterOption[];
+  staffGradeOptions: RosterFilterOption[];
   payRateOptions: RosterFilterOption[];
   statusOptions: RosterFilterOption[];
 };
@@ -54,6 +58,8 @@ function SectionHolidayFiltersInner({
   holidayTypeOptions,
   departmentOptions,
   unitOptions,
+  designationOptions,
+  staffGradeOptions,
   payRateOptions,
   statusOptions
 }: SectionHolidayFiltersProps) {
@@ -64,6 +70,8 @@ function SectionHolidayFiltersInner({
     toDate: toIso(initial.toDate ?? null),
     department: initial.departmentId ?? '',
     unit: initial.unitId ?? '',
+    designation: initial.designationId ?? '',
+    staffGrade: initial.staffGradeId ?? '',
     payRate: initial.payRateId ?? '',
     status: initial.statusId ?? ''
   };
@@ -163,6 +171,32 @@ function SectionHolidayFiltersInner({
                 value={values.unit ?? ''}
                 defaultValue=""
                 onChange={(value) => setValue('unit', value)}
+                clearable
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Select Designation
+              </Label>
+              <Combobox
+                label="Designation"
+                options={designationOptions}
+                value={values.designation ?? ''}
+                defaultValue=""
+                onChange={(value) => setValue('designation', value)}
+                clearable
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Select Staff Grade
+              </Label>
+              <Combobox
+                label="Staff Grade"
+                options={staffGradeOptions}
+                value={values.staffGrade ?? ''}
+                defaultValue=""
+                onChange={(value) => setValue('staffGrade', value)}
                 clearable
               />
             </div>

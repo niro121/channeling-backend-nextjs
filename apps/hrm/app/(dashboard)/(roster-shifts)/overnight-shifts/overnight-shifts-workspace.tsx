@@ -11,6 +11,7 @@ import { OvernightShiftsHeaderActions } from './header-actions';
 import SectionOvernightFilters, {
   type OvernightFilterValues
 } from './section-overnight-filters';
+import SectionOvernightInstructions from './section-overnight-instructions';
 import SectionOvernightRegister from './section-overnight-register';
 import SectionOvernightSummary from './section-overnight-summary';
 import SheetOvernightForm from './sheet-overnight-form';
@@ -62,10 +63,14 @@ function OvernightShiftsWorkspaceInner({
 
       <SectionOvernightSummary summary={summary} />
 
+      <SectionOvernightInstructions />
+
       <SectionOvernightFilters
         initial={initialFilters}
         departmentOptions={filterOptions.departments}
         unitOptions={filterOptions.units}
+        designationOptions={filterOptions.designations}
+        staffGradeOptions={filterOptions.staffGrades}
         shiftTypeOptions={filterOptions.shiftTypes}
         allocationOptions={filterOptions.allocationOptions}
         statusOptions={filterOptions.statuses}

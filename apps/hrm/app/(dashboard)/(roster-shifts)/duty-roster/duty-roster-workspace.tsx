@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { format } from 'date-fns';
 import { CustomAlertDialog, useToast } from '@archmage/ui';
 import { CommonManagerHeader } from '@/components/common/common-manager-header';
 import {
@@ -40,6 +41,7 @@ type DutyRosterWorkspaceProps = {
   filters: DutyFilterValues;
   viewMode: DutyRosterViewMode;
   summary: DutyRosterSummary;
+  holidayByDay?: Record<string, string>;
   filterOptions: DutyRosterFilterOptions;
   formOptions: DutyRosterFormOptions;
   /** Deep-link target from Night / Overnight (or other) edit notes. */
@@ -58,6 +60,7 @@ function DutyRosterWorkspaceInner({
   filters,
   viewMode,
   summary,
+  holidayByDay = {},
   filterOptions,
   formOptions,
   openAllocationId,
@@ -254,7 +257,13 @@ function DutyRosterWorkspaceInner({
         actions={<DutyRosterHeaderActions />}
       />
 
-      <SectionDutySummary summary={summary} viewMode={viewMode} />
+      <SectionDutySummary
+        summary={summary}
+        viewMode={viewMode}
+        listDutyDate={
+          viewMode === 'list' ? format(dutyDate, 'yyyy-MM-dd') : undefined
+        }
+      />
 
       <SectionDutyInstructions />
 
@@ -263,6 +272,8 @@ function DutyRosterWorkspaceInner({
         viewMode={viewMode}
         departmentOptions={filterOptions.departments}
         unitOptions={filterOptions.units}
+        designationOptions={filterOptions.designations}
+        staffGradeOptions={filterOptions.staffGrades}
         shiftOptions={filterOptions.shifts}
         rosterOptions={filterOptions.rosters}
         staffOptions={filterOptions.staff}
@@ -284,6 +295,7 @@ function DutyRosterWorkspaceInner({
           items={records}
           dutyDate={dutyDate}
           viewMode={viewMode}
+          holidayByDay={holidayByDay}
           onViewChange={pushViewMode}
         />
       ) : null}

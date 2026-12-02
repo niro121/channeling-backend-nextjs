@@ -14,11 +14,22 @@ type SummaryCard = {
 type SectionDutySummaryProps = {
   summary: DutyRosterSummary;
   viewMode?: DutyRosterViewMode;
+  /** List filter date as yyyy-MM-dd — used so “Today” only appears for today’s date. */
+  listDutyDate?: string;
 };
+
+function isTodayIso(dateIso: string | undefined): boolean {
+  if (!dateIso?.trim()) return true;
+  const day = dateIso.slice(0, 10);
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  return day === today;
+}
 
 export default function SectionDutySummary({
   summary,
-  viewMode = 'list'
+  viewMode = 'list',
+  listDutyDate
 }: SectionDutySummaryProps) {
   const periodLabel =
     viewMode === 'days'
@@ -28,9 +39,15 @@ export default function SectionDutySummary({
         : viewMode === 'months'
           ? 'this year'
           : 'this date';
+  const onDutyLabel =
+    viewMode === 'list'
+      ? isTodayIso(listDutyDate)
+        ? 'On Duty Today'
+        : 'On Duty'
+      : 'On Duty';
   const cards: SummaryCard[] = [
     {
-      label: viewMode === 'list' ? 'On Duty Today' : 'On Duty',
+      label: onDutyLabel,
       value: String(summary.onDutyToday),
       subText: `Allocations ${periodLabel}`,
       icon: <ClipboardList className="h-4 w-4 text-emerald-700" />,

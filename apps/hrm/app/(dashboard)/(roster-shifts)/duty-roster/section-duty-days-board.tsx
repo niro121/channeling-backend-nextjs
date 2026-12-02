@@ -17,6 +17,7 @@ type SectionDutyDaysBoardProps = {
   items: DutyRosterRow[];
   dutyDate: Date;
   viewMode: DutyRosterViewMode;
+  holidayByDay?: Record<string, string>;
   onViewChange: (mode: DutyRosterViewMode) => void;
 };
 
@@ -24,11 +25,12 @@ export default function SectionDutyDaysBoard({
   items,
   dutyDate,
   viewMode,
+  holidayByDay = {},
   onViewChange
 }: SectionDutyDaysBoardProps) {
   const cards = useMemo(
-    () => buildDutyDayCards(dutyDate, items),
-    [dutyDate, items]
+    () => buildDutyDayCards(dutyDate, items, holidayByDay),
+    [dutyDate, items, holidayByDay]
   );
   const [active, setActive] = useState<DutyBucketCard | null>(null);
   const todayIso = format(new Date(), 'yyyy-MM-dd');
@@ -51,7 +53,8 @@ export default function SectionDutyDaysBoard({
               Duty Days — {dutyRangeLabel(dutyDate, 'days')}
             </CardTitle>
             <CardDescription>
-              One card per day. Click a day to view duties for that date.
+              One card per day. Click a day to view duties for that date. Leave
+              and gazetted holidays match Shift Roster hints.
             </CardDescription>
           </div>
           <SectionDutyViewToolbar
@@ -64,6 +67,8 @@ export default function SectionDutyDaysBoard({
             {cards.map((card) => {
               const isToday = card.id === todayIso;
               const hasDuties = card.dutyCount > 0;
+              const hasLeave = card.leaveCount > 0;
+              const isHoliday = Boolean(card.holidayName);
               return (
                 <button
                   key={card.id}
@@ -74,6 +79,10 @@ export default function SectionDutyDaysBoard({
                     hasDuties
                       ? 'border-border bg-card hover:border-emerald-500/50 hover:bg-emerald-50/40'
                       : 'border-dashed border-border bg-muted/20 hover:bg-muted/40',
+                    hasLeave && 'border-amber-300 bg-amber-50/60 hover:bg-amber-50/80',
+                    isHoliday &&
+                      !hasLeave &&
+                      'border-rose-300 bg-rose-50/50 hover:bg-rose-50/70',
                     isToday && 'ring-1 ring-emerald-500/60'
                   )}
                 >
@@ -83,6 +92,19 @@ export default function SectionDutyDaysBoard({
                   <span className="mt-0.5 text-2xl font-semibold tabular-nums tracking-tight">
                     {card.label}
                   </span>
+                  {card.holidayName ? (
+                    <span
+                      className="mt-1 line-clamp-2 text-[10px] font-medium text-rose-800"
+                      title={`Gazetted holiday: ${card.holidayName}`}
+                    >
+                      Holiday · {card.holidayName}
+                    </span>
+                  ) : null}
+                  {hasLeave ? (
+                    <span className="mt-0.5 text-[10px] font-medium text-amber-900">
+                      Leave · {card.leaveCount}
+                    </span>
+                  ) : null}
                   <span
                     className={cn(
                       'mt-auto pt-2 text-xs',
