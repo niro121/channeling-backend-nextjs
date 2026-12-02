@@ -115,8 +115,13 @@ export function PatientBillDetailView({
   const hasPendingEditRequest = Boolean(editRequests?.open);
   /** A cancel / refund request is open: the bill is frozen until it is completed, withdrawn or rejected. */
   const hasOpenApproval = Boolean(approvals?.open);
-  const canClose = !hasOpenApproval && (bill.status === 'paid' || bill.status === 'over_paid');
-  const canPay = !isLocked && !isDraft && !hasOpenApproval && bill.outstandingAmount > 0;
+  /** Any bill with charges can be closed, including with a patient due. */
+  const canClose =
+    !hasOpenApproval &&
+    ['pending', 'partial', 'paid', 'over_paid'].includes(bill.status);
+  /** A closed bill can still take payments that settle its patient due. */
+  const canPay =
+    !isCancelled && !isDraft && !hasOpenApproval && bill.outstandingAmount > 0;
   const overpaidAmount = Math.max(0, bill.paidAmount - bill.totalAmount);
   /** Excess refund stays available after close; blocked only for cancelled/draft. */
   const canRefundOverpayment =
@@ -168,6 +173,9 @@ export function PatientBillDetailView({
                 This bill is closed and can no longer be edited or cancelled.
                 {overpaidAmount > 0
                   ? ' Excess payment can still be refunded separately below.'
+                  : ''}
+                {bill.outstandingAmount > 0
+                  ? ` Patient due ${formatLkr(bill.outstandingAmount)} can still be collected below.`
                   : ''}
               </p>
             ) : null}
@@ -282,7 +290,7 @@ export function PatientBillDetailView({
                 Request refund {formatLkr(overpaidAmount)}
               </Button>
             )}
-            {!isLocked && !isDraft && (
+            {!isCancelled && !isDraft && (
               <Button
                 size="sm"
                 className="gap-1.5"

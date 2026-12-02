@@ -30,6 +30,8 @@ model PatientBill {
   totalAmount       Float
   paidAmount        Float    @default(0)
   outstandingAmount Float
+  /// Patient balance (patient due) recorded when the bill was closed. Null for bills closed while fully paid or never closed.
+  dueAtClose        Float?
   status            String   @default("draft")
   cancelReason      String?
   canceledAt        DateTime?

@@ -6,8 +6,10 @@ export type ClosePatientBillResult =
   | { success: false; message: string };
 
 /**
- * Permanently close a settled patient bill.
- * Allowed for `paid` and `over_paid`. Closed bills cannot be edited or modified.
+ * Permanently close a patient bill.
+ * Allowed for `paid`, `over_paid`, `pending` and `partial`. A bill closed with a balance keeps that
+ * balance as the patient due (`outstandingAmount`), which can still be collected after closing.
+ * Closed bills cannot be edited, cancelled, or have their receipts changed.
  */
 export async function closePatientBill(
   billId: string,
@@ -24,7 +26,7 @@ export async function closePatientBill(
   try {
     const bill = await prisma.patientBill.findUnique({
       where: { id: billId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, outstandingAmount: true },
     });
 
     if (!bill) {
@@ -39,17 +41,21 @@ export async function closePatientBill(
       return { success: false, message: 'Cannot close a cancelled patient bill.' };
     }
 
-    if (bill.status !== 'paid' && bill.status !== 'over_paid') {
+    const closableStatuses = ['paid', 'over_paid', 'pending', 'partial'];
+    if (!closableStatuses.includes(bill.status)) {
       return {
         success: false,
-        message: 'Only paid or over-paid bills can be closed.',
+        message: 'Only pending, partially paid, paid or over-paid bills can be closed.',
       };
     }
+
+    const dueAtClose = Math.max(0, bill.outstandingAmount ?? 0);
 
     await prisma.patientBill.update({
       where: { id: bill.id },
       data: {
         status: 'closed',
+        dueAtClose: dueAtClose > 0 ? dueAtClose : null,
         // Print counters start at zero for every closed bill. The first print is the original.
         originalPrintCount: 0,
         duplicatePrintCount: 0,
