@@ -35,17 +35,21 @@ export default function SectionDutyInstructions() {
               <div className="space-y-3 text-sm text-muted-foreground">
                 <p>
                   <span className="font-medium text-foreground">1. Load:</span>{' '}
-                  Choose Department, Unit, Date, Shift, or Roster, then click
-                  Load Duty Roster. The list is the Shift Roster cells for that
-                  calendar date.
+                  Filter by Staff, Department, Unit, Designation, Staff Grade,
+                  Date, Shift, or Roster, then click Load Duty Roster. The list
+                  is the Shift Roster cells for that calendar date.
                 </p>
                 <p>
                   <span className="font-medium text-foreground">
                     2. Assign or edit:
                   </span>{' '}
                   Assign Staff creates a draft allocation for the selected
-                  date. Edit updates shift, location, supervisor, comments, and
-                  attendance (Present / Late / Absent).
+                  date. Edit updates shift, location, supervisor, and comments.
+                  The conflict strip shows other duties that day (hard-block on
+                  same shift type / day limit) and leave / weekly-off soft
+                  signals before you save. Save still soft-warns with Continue
+                  when needed. Attendance (Present / Late / Absent) can be set
+                  here, or from Daily Attendance → Confirm to Duty Roster.
                 </p>
                 <p>
                   <span className="font-medium text-foreground">3. Swap:</span>{' '}
@@ -64,8 +68,10 @@ export default function SectionDutyInstructions() {
                   <span className="font-medium text-foreground">
                     5. Published dates:
                   </span>{' '}
-                  After a roster is published, assign / swap / replace / edit
-                  are rejected. Use Roster Amendments instead.
+                  When a duty or its Shift Roster period is published (or
+                  amended), assign / swap / replace / edit / delete are locked.
+                  Use Roster Amendments instead. Swap and Delete stay disabled
+                  on locked rows; Edit opens read-only.
                 </p>
                 <p>
                   <span className="font-medium text-foreground">
@@ -76,8 +82,13 @@ export default function SectionDutyInstructions() {
                   <span className="font-medium text-foreground">Days</span> /
                   <span className="font-medium text-foreground"> Weeks</span> /
                   <span className="font-medium text-foreground"> Months</span>{' '}
-                  show cards; click a card to open duties in a dialog. Use Shift
-                  Roster for the staff × day planning grid.
+                  show cards; click a card to open duties in a dialog. Amber{' '}
+                  <span className="font-medium text-foreground">Leave</span> /
+                  Approved leave and rose{' '}
+                  <span className="font-medium text-foreground">Holiday</span>{' '}
+                  badges match Shift Roster (approved Leave Applications +
+                  gazetted Holiday Calendar). Use Shift Roster for the staff ×
+                  day planning grid.
                 </p>
               </div>
             </AccordionContent>

@@ -70,18 +70,70 @@ export function getDutyRosterColumns(options?: {
   return [...staffColumns, ...dutyRosterShiftColumns];
 }
 
+function DutyLeaveHolidayBadges({ record }: { record: DutyRosterRow }) {
+  const leaveHint = record.isLeave || record.hasApprovedLeave;
+  const holidayName = record.holidayName?.trim() || null;
+  if (!leaveHint && !holidayName) return null;
+  return (
+    <div className="mt-1 flex flex-wrap gap-1">
+      {record.isLeave ? (
+        <Badge
+          variant="secondary"
+          className="rounded-full border-0 bg-amber-100 px-2 py-0 text-[10px] font-medium text-amber-900 hover:bg-amber-100"
+        >
+          Leave
+        </Badge>
+      ) : null}
+      {!record.isLeave && record.hasApprovedLeave ? (
+        <Badge
+          variant="secondary"
+          className="rounded-full border-0 bg-amber-100 px-2 py-0 text-[10px] font-medium text-amber-900 hover:bg-amber-100"
+        >
+          Approved leave
+        </Badge>
+      ) : null}
+      {holidayName ? (
+        <Badge
+          variant="outline"
+          className="rounded-full border-rose-300 bg-rose-50 px-2 py-0 text-[10px] font-medium text-rose-800"
+          title={`Gazetted holiday: ${holidayName}`}
+        >
+          Holiday · {holidayName}
+        </Badge>
+      ) : null}
+    </div>
+  );
+}
+
 const dutyRosterShiftColumns: ColumnDef<DutyRosterRow>[] = [
   {
     accessorKey: 'shiftName',
     header: 'Shift',
-    cell: ({ row }) => <span className='whitespace-nowrap font-medium'>{row.original.shiftName}</span>
+    cell: ({ row }) => (
+      <div>
+        <span className="whitespace-nowrap font-medium">
+          {row.original.shiftName}
+        </span>
+        <DutyLeaveHolidayBadges record={row.original} />
+      </div>
+    )
   },
   {
     id: 'date',
     accessorFn: (row) => row.date?.slice(0, 10) ?? '',
     header: () => <span className="whitespace-nowrap">Duty Date</span>,
     cell: ({ row }) => (
-      <span className="whitespace-nowrap font-medium tabular-nums">
+      <span
+        className={cn(
+          'whitespace-nowrap font-medium tabular-nums',
+          row.original.holidayName ? 'text-rose-800' : undefined
+        )}
+        title={
+          row.original.holidayName
+            ? `Gazetted holiday: ${row.original.holidayName}`
+            : undefined
+        }
+      >
         {formatDutyDateLabel(row.original.date)}
       </span>
     )

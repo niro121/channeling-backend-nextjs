@@ -12,6 +12,8 @@ export type DutyFilterValues = {
   dutyDate: Date | null;
   shiftId: string;
   rosterId: string;
+  designationId: string;
+  staffGradeId: string;
   staffId: string;
 };
 
@@ -20,6 +22,8 @@ type SectionDutyFiltersProps = {
   viewMode: DutyRosterViewMode;
   departmentOptions: RosterFilterOption[];
   unitOptions: RosterFilterOption[];
+  designationOptions: RosterFilterOption[];
+  staffGradeOptions: RosterFilterOption[];
   shiftOptions: RosterFilterOption[];
   rosterOptions: RosterFilterOption[];
   staffOptions: RosterFilterOption[];
@@ -61,6 +65,8 @@ function SectionDutyFiltersInner({
   viewMode,
   departmentOptions,
   unitOptions,
+  designationOptions,
+  staffGradeOptions,
   shiftOptions,
   rosterOptions,
   staffOptions
@@ -84,6 +90,8 @@ function SectionDutyFiltersInner({
     dutyDate: toIso(initial.dutyDate ?? null),
     shiftTypeId: initial.shiftId ?? '',
     roster: initial.rosterId ?? '',
+    designation: initial.designationId ?? '',
+    staffGrade: initial.staffGradeId ?? '',
     staffId: initial.staffId ?? '',
     month: String((initial.dutyDate ?? new Date()).getMonth() + 1),
     year: String((initial.dutyDate ?? new Date()).getFullYear())
@@ -164,6 +172,32 @@ function SectionDutyFiltersInner({
                   value={values.unit ?? ''}
                   defaultValue=""
                   onChange={(value) => setValue('unit', value)}
+                  clearable
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs uppercase text-muted-foreground">
+                  Select Designation
+                </Label>
+                <Combobox
+                  label="Designation"
+                  options={designationOptions}
+                  value={values.designation ?? ''}
+                  defaultValue=""
+                  onChange={(value) => setValue('designation', value)}
+                  clearable
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs uppercase text-muted-foreground">
+                  Select Staff Grade
+                </Label>
+                <Combobox
+                  label="Staff Grade"
+                  options={staffGradeOptions}
+                  value={values.staffGrade ?? ''}
+                  defaultValue=""
+                  onChange={(value) => setValue('staffGrade', value)}
                   clearable
                 />
               </div>

@@ -809,9 +809,21 @@ export type DutyRosterRow = RosterAuditFields & {
   allocationSource: RosterAllocationSource | string;
   staffShiftAssignmentId: string | null;
   status: RosterAllocationStatus | string;
+  /**
+   * True when the cell or its Shift Roster period is published/amended.
+   * Matches the server write lock (assign / edit / swap / replace / delete).
+   */
+  writeLocked: boolean;
   attendance: DutyAttendance | string | null;
   comments: string;
   isLeave: boolean;
+  /**
+   * Approved Leave Application covers this duty's roster day.
+   * Independent of `isLeave` (allocation leave flag).
+   */
+  hasApprovedLeave?: boolean;
+  /** Gazetted holiday name for the duty calendar day, when any. */
+  holidayName?: string | null;
   date: string;
 };
 
@@ -842,6 +854,8 @@ export type DutyRosterFilterOptions = {
   departments: RosterFilterOption[];
   units: RosterFilterOption[];
   rosters: RosterFilterOption[];
+  designations: RosterFilterOption[];
+  staffGrades: RosterFilterOption[];
   shifts: RosterFilterOption[];
   staff: RosterFilterOption[];
 };
@@ -930,11 +944,33 @@ export type GetDutyRosterParams = {
   department?: string;
   unit?: string;
   roster?: string;
+  designation?: string;
+  staffGrade?: string;
   shiftTypeId?: string;
   staffId?: string;
   dutyDate?: string;
   view?: DutyRosterViewMode | string;
   search?: string;
+};
+
+/** Live assign/edit browse strip — hard blocks + soft leave / weekly-off signals. */
+export type DutyConflictPreview = {
+  allocations: Array<{
+    id: string;
+    shiftTypeId: string;
+    shiftLabel: string;
+    startTime: string;
+    endTime: string;
+    status: string;
+  }>;
+  sameShiftTypeExists: boolean;
+  dayLimit: number;
+  existingCount: number;
+  dayLimitReached: boolean;
+  blocksSave: boolean;
+  blockReason: string | null;
+  infoMessage: string | null;
+  softWarnMessages: string[];
 };
 
 export type DutyRosterHistoryEntry = {

@@ -78,7 +78,7 @@ const PROCESS_STEPS: ProcessStep[] = [
   {
     n: 4,
     title: 'Daily operations',
-    body: 'Duty Roster is the same RosterAllocation store as a daily list — assign, swap, replace, attendance enum. Published dates locked except via Amendments.',
+    body: 'Duty Roster is the same RosterAllocation store as a daily list — assign, swap, replace, attendance enum. Filters include Designation / Staff Grade. Assign/Edit shows a conflict strip (day limit / leave / weekly off). List / Days / Weeks / Months and the range dialog show Leave and gazetted Holiday browse hints like Shift Roster. A published duty or period locks mutate actions. Use Amendments. Attendance usually comes from Daily Attendance → Confirm to Duty Roster.',
     href: '/duty-roster',
     linkLabel: 'Open Duty Roster'
   },
@@ -144,8 +144,8 @@ const SETUP_NOTES = [
     title: 'D. Owned elsewhere (not this group)',
     items: [
       'OT Process Staff Shift → published roster read (Overtime Manager).',
-      'sendToPayroll / grantLieuLeave → Payroll / Leave (flags only in v1).',
-      'Daily Attendance → Confirm to Duty Roster (Attendance — never auto from punches).'
+      'sendToPayroll → Payroll (flags only in v1). grantLieuLeave → Leave (done).',
+      'Daily Attendance → Confirm to Duty Roster (Attendance — done; never auto from punches).'
     ]
   }
 ];
@@ -182,7 +182,7 @@ const MODULES: ModuleCard[] = [
     href: '/duty-roster',
     title: 'Duty Roster',
     description:
-      'Daily view of the same cells: standing/ad-hoc assign, place FKs, swap / replace, attendance enum.',
+      'Daily view of the same cells: standing/ad-hoc assign, place FKs, swap / replace, attendance enum, Designation/Grade filters, conflict strip, Leave + Holiday browse on List/Days/Weeks/Months. Published cell or period locks mutate actions.',
     step: 'Operate',
     icon: <ClipboardCheck className="h-5 w-5" />,
     writeHint: 'add / edit / delete'
@@ -555,9 +555,9 @@ export default function RosterShiftsGuideWorkspace() {
                 services.
               </li>
               <li>
-                Attendance Confirm to Duty and OT Process Staff Shift are owned
-                by Attendance / Overtime — not auto-wired from punches or fake
-                APIs.
+                Attendance Confirm to Duty is done under Attendance (never from
+                punches). OT Process Staff Shift remains Overtime-owned — not a
+                fake roster API.
               </li>
               <li>
                 <strong>Grant Lieu Leave</strong> credits the Leave Lieu bank
