@@ -884,14 +884,18 @@ Gazetted holiday duties with holiday pay, lieu leave, and payroll posting. Same 
 │       164        │ │          118            │ │  LKR 0.92 M   │ │      72     │
 └──────────────────┘ └─────────────────────────┘ └───────────────┘ └─────────────┘
 
+┌─ Procedure accordion ─────────────────────────────────────────────────────┐
+│ Add/Bulk conflict strip; browse filters; Lieu / Payroll flags             │
+└───────────────────────────────────────────────────────────────────────────┘
+
 ┌─ Search & Filters ────────────────────────────────────────────────────────┐
-│ Holiday │ Type │ From │ To │ Department │ Unit │ Pay Rate │ Status        │
+│ Holiday │ Type │ From │ To │ Dept │ Unit │ Designation │ Grade │ Pay │ …  │
 │ [ Search ] [ Clear ]                                                      │
 └───────────────────────────────────────────────────────────────────────────┘
 
 ┌─ Public Holiday Shift Register (CommonDataTable) ─────────────────────────┐
 │ Green banner: Holiday Date master          [ Columns ] [ Print/PDF/Excel ]│
-│ Staff │ Dept │ Unit │ Holiday │ Type │ Date │ Shift │ Hours │ Pay Rate │  │
+│ Staff │ Dept │ Unit │ Holiday │ Type │ Date (+ leave) │ Shift │ Hours │ … │
 │ Allowance │ Location │ Lieu │ Status │ Updated │ Created │ Actions        │
 └───────────────────────────────────────────────────────────────────────────┘
 ```
@@ -900,17 +904,17 @@ Key files under `app/(dashboard)/(roster-shifts)/public-holiday-shifts/`:
 
 | File | Role |
 |------|------|
-| `page.tsx` | Access check + sample data |
-| `public-holiday-shifts-workspace.tsx` | Provider, header, filters, register, sheets |
+| `page.tsx` | Access check + server actions (list, filters, form options, export) |
+| `public-holiday-shifts-workspace.tsx` | Provider, header, instructions, filters, register, sheets |
 | `public-holiday-shifts-ui-context.tsx` | Open Add / Edit / Bulk / History |
 | `header-actions.tsx` | **Add Holiday Shift**, **Bulk Assign Holiday Duty** |
 | `section-holiday-summary.tsx` | Four count cards |
-| `section-holiday-filters.tsx` | From / To default empty |
+| `section-holiday-instructions.tsx` | Procedure accordion |
+| `section-holiday-filters.tsx` | From / To default empty; Dept/Unit/Designation/Grade masters |
 | `section-holiday-register.tsx` | `CommonDataTable` + master banner + export |
-| `columns.tsx` / `record-actions.tsx` | Columns + Edit / Delete / History |
+| `columns.tsx` / `record-actions.tsx` | Columns + leave badge + Edit / Delete / History |
 | `sheet-holiday-form.tsx` | Add / Edit / Bulk form + auto-fill |
 | `sheet-holiday-history.tsx` | Timeline history; **Cancel only** |
-| `sample-data.ts` | Mock holiday duties + sample Holiday Date master |
 
 ### 2H.1 Header
 
@@ -918,7 +922,7 @@ Key files under `app/(dashboard)/(roster-shifts)/public-holiday-shifts/`:
 - **Bulk Assign Holiday Duty** requires **≥1** selected row (else toast), same as Shift Assignment.
 - **Bulk Delete** (toolbar, delete permission): dedicated `bulkDeletePublicHolidayShiftsAction`; draft/pending/approved removable; published/amended counted as locked with Amendments message (partial deletes still revalidate).
 - Green banner: holidays sourced from the Holiday Date master under HR Administration (`/holiday-calendar`).
-- Roster **group** filter: loads from Manage Rosters **codes** (INT-R3 / R7) with legacy orphan dual-read. Department / unit / designation / grade remain on the broader HR Admin integration backlog (`HR_ADMINISTRATION_GUIDE.md` §32).
+- Filters: Department / Unit / Designation / Staff Grade from masters (+ legacy orphan dual-read), alongside Holiday / Type / Pay Rate / Status.
 
 ### 2H.2 Form sheets
 
@@ -946,7 +950,7 @@ Sticky sheet header. Save calls create/update/bulk actions.
 
 ### 2H.3 Register
 
-Columns include **Updated** and **Created**. Default From / To empty. No Payroll Ready column.
+Columns include **Updated** and **Created**. Default From / To empty. No Payroll Ready column. Amber **Approved leave** badge under Duty Date when leave covers that holiday duty (holiday name already has its own column).
 
 ---
 
@@ -1063,13 +1067,13 @@ app/(dashboard)/(roster-shifts)/public-holiday-shifts/
   public-holiday-shifts-ui-context.tsx
   header-actions.tsx
   section-holiday-summary.tsx
+  section-holiday-instructions.tsx
   section-holiday-filters.tsx
   section-holiday-register.tsx
   columns.tsx
   record-actions.tsx
   sheet-holiday-form.tsx
   sheet-holiday-history.tsx
-  sample-data.ts
 
 # Dynamic layers (Phase 1+)
 types/roster.ts
@@ -1938,7 +1942,7 @@ Operational Load / allocate draft / publish / fill / copy / View / Auto Assign (
 
 | Status | Notes |
 |--------|--------|
-| **Complete** | Live register on holiday dates; Status Selector; Staff Combobox; Duty-parity place (working-dept switch + Location → Zone / Unit–Room cascade); conflict strip (same type / INT-R4); leave/weekly-off soft warn; Bulk Assign per selected staff (skip same type / day limit); published lock; export; shift options = **`holidayEligible`**; **Grant Lieu Leave** syncs Leave bank; **Send to Payroll** flag only |
+| **Complete** | Live register on holiday dates; Status Selector; Staff Combobox; Duty-parity place (working-dept switch + Location → Zone / Unit–Room cascade); conflict strip (same type / INT-R4); leave/weekly-off soft warn; Bulk Assign per selected staff (skip same type / day limit); published lock; export; shift options = **`holidayEligible`**; **Grant Lieu Leave** syncs Leave bank; **Send to Payroll** flag only. **Polish:** Dept / Unit / Designation / Staff Grade master filters (legacy dual-read); approved-leave browse badge; procedure accordion |
 
 **Nothing left inside Roster & Shifts for this screen.** Remaining items are owned elsewhere:
 
@@ -1953,7 +1957,7 @@ Operational Load / allocate draft / publish / fill / copy / View / Auto Assign (
 | Item | Touches |
 |------|---------|
 | **INT-H8 / INT-H9** | **Done** — see §10 |
-| Dept / Unit (Room) / Designation / Grade master filters | Shift Roster **done** (Unit = Room master, same as Assignment); Duty follow as needed |
+| Dept / Unit (Room) / Designation / Grade master filters | Shift Roster / Duty / Amendments / Night / Overnight / PH **done** |
 | Staff `employment.roster` = Manage Roster **code** (INT-S3) | Staff module; Roster already consumes codes |
 | Guide cleanup | **Done** (Nov 2026) — uniqueness = staff×date×shiftType + overlap; Shift Roster §2 live callouts; stale toast / one-shift-per-day lines fixed |
 

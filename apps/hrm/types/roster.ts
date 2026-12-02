@@ -1614,6 +1614,8 @@ export type PublicHolidayShiftRecord = RosterAuditFields & {
   sendToPayroll: boolean;
   status: PublicHolidayShiftStatus;
   remarks: string;
+  /** Approved Leave Application covers this holiday duty's roster day. */
+  hasApprovedLeave?: boolean;
 };
 
 export type PublicHolidayShiftSummary = {
@@ -1633,6 +1635,8 @@ export type GetPublicHolidayShiftsParams = {
   toDate?: string;
   department?: string;
   unit?: string;
+  designation?: string;
+  staffGrade?: string;
   payRate?: string;
   status?: string;
   search?: string;
@@ -1683,6 +1687,8 @@ export type PublicHolidayShiftFilterOptions = {
   holidayTypes: RosterFilterOption[];
   departments: RosterFilterOption[];
   units: RosterFilterOption[];
+  designations: RosterFilterOption[];
+  staffGrades: RosterFilterOption[];
   payRates: RosterFilterOption[];
   statuses: RosterFilterOption[];
 };

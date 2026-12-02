@@ -13,7 +13,11 @@ import {
   HOLIDAY_TYPE_LABELS,
   holidayTypeLabel
 } from '@/lib/helpers/holiday-type.helper';
-import { assertLeaveSoftWarnForAllocations } from '@/lib/helpers/roster/leave-roster-soft-warn.helper';
+import {
+  approvedLeaveHitsCoverDuty,
+  assertLeaveSoftWarnForAllocations,
+  loadApprovedLeaveHitsByStaffInRange
+} from '@/lib/helpers/roster/leave-roster-soft-warn.helper';
 import {
   assertStaffDayShiftLimit,
   getShiftsPerPersonPerDayLimit
@@ -22,6 +26,10 @@ import { assertWeeklyOffSoftWarnForAllocations } from '@/lib/helpers/roster/week
 import { formatHolidayMoney } from '@/lib/utils/public-holiday-shift';
 import { syncLieuLeaveGrantForAllocation } from '@/services/leave-services/lieu-leave-grant.service';
 import { saveRosterAllocationDraft } from '@/services/roster-services/shift-roster.service';
+import { getDepartmentOptions } from '@/services/organization-services/department.service';
+import { getRoomOptions } from '@/services/organization-services/room.service';
+import { getDesignationOptions } from '@/services/hr-admin-services/designation.service';
+import { getStaffGradeOptions } from '@/services/hr-admin-services/staff-grade.service';
 import { HOLIDAY_TYPES } from '@/types/holiday-calendar';
 import { getInstitutionName } from '@/types/institution';
 import {
@@ -259,14 +267,177 @@ async function resolveDutyLocationDepartment(
   return { ok: true, id: department.id, name: department.name };
 }
 
-function toOption(value: string): RosterFilterOption {
-  return { id: value, name: value };
-}
-
 function uniqueStrings(values: Array<string | null | undefined>): string[] {
   return [
     ...new Set(values.map((v) => v?.trim()).filter(Boolean) as string[])
   ].sort((a, b) => a.localeCompare(b));
+}
+
+function mergeMasterWithLegacy(
+  master: RosterFilterOption[],
+  legacyValues: Array<string | null | undefined>
+): RosterFilterOption[] {
+  const byId = new Map<string, RosterFilterOption>();
+  for (const row of master) {
+    const id = row.id.trim();
+    if (!id) continue;
+    byId.set(id, { id, name: row.name });
+  }
+  for (const raw of legacyValues) {
+    const id = (raw ?? '').trim();
+    if (!id || byId.has(id)) continue;
+    byId.set(id, { id, name: id });
+  }
+  return [...byId.values()].sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+  );
+}
+
+function matchesOrgFilter(
+  stored: string | null | undefined,
+  filterValue: string,
+  nameById: Map<string, string>
+): boolean {
+  const value = (stored ?? '').trim();
+  if (!value) return false;
+  if (value === filterValue) return true;
+  const filterName = nameById.get(filterValue)?.trim();
+  if (filterName && value === filterName) return true;
+  return false;
+}
+
+/** Staff ids matching Designation / Staff Grade (id or legacy name). */
+async function resolveStaffIdsForHolidayOrgFilters(params: {
+  designation?: string;
+  staffGrade?: string;
+}): Promise<string[] | null> {
+  const designation = params.designation?.trim() || '';
+  const staffGrade = params.staffGrade?.trim() || '';
+  if (!designation && !staffGrade) return null;
+
+  const [designationRes, staffGradeRes, staff] = await Promise.all([
+    getDesignationOptions(),
+    getStaffGradeOptions(),
+    prisma.staff.findMany({
+      where: { status: 1 },
+      select: {
+        id: true,
+        employmentDetails: true,
+        shiftAssignments: {
+          where: { status: 'active' },
+          take: 1,
+          orderBy: { effectiveFrom: 'desc' },
+          select: { designation: true }
+        }
+      }
+    })
+  ]);
+
+  const designationNameById = new Map(
+    (designationRes.data ?? []).map((row) => [row.id, row.name])
+  );
+  const staffGradeNameById = new Map(
+    (staffGradeRes.data ?? []).map((row) => [row.id, row.name])
+  );
+
+  return staff
+    .filter((row) => {
+      const employment = (
+        row.employmentDetails as {
+          employment?: {
+            staffDesignation?: string | null;
+            staffGrade?: string | null;
+          };
+        } | null
+      )?.employment;
+      if (designation) {
+        const stored =
+          row.shiftAssignments[0]?.designation?.trim() ||
+          employment?.staffDesignation?.trim() ||
+          '';
+        if (!matchesOrgFilter(stored, designation, designationNameById)) {
+          return false;
+        }
+      }
+      if (staffGrade) {
+        const stored = employment?.staffGrade?.trim() || '';
+        if (!matchesOrgFilter(stored, staffGrade, staffGradeNameById)) {
+          return false;
+        }
+      }
+      return true;
+    })
+    .map((row) => row.id);
+}
+
+/** Accept master id or legacy name on allocation department/unit snapshots. */
+async function resolveDeptUnitMatchValues(input: {
+  department?: string;
+  unit?: string;
+}): Promise<{ departments: string[] | null; units: string[] | null }> {
+  const department = input.department?.trim() || '';
+  const unit = input.unit?.trim() || '';
+  let departments: string[] | null = null;
+  let units: string[] | null = null;
+
+  if (department) {
+    const dept = await prisma.department.findUnique({
+      where: { id: department },
+      select: { name: true }
+    });
+    departments = uniqueStrings([department, dept?.name]);
+  }
+  if (unit) {
+    const room = await prisma.room.findUnique({
+      where: { id: unit },
+      select: { number: true, code: true }
+    });
+    const roomLabel = room
+      ? room.code
+        ? `${room.number} (${room.code})`
+        : room.number
+      : null;
+    units = uniqueStrings([unit, room?.number, roomLabel]);
+  }
+
+  return { departments, units };
+}
+
+/** Browse hint: approved leave covering the holiday duty day. */
+async function enrichPublicHolidayLeave(
+  records: PublicHolidayShiftRecord[],
+  startTimeById: Map<string, string>
+): Promise<PublicHolidayShiftRecord[]> {
+  if (!records.length) return records;
+
+  const dates = records
+    .map((row) => String(row.dutyDate ?? '').slice(0, 10))
+    .filter(Boolean)
+    .sort();
+  const fromUtc = startOfDayUtc(dates[0]!);
+  const toUtc = startOfDayUtc(dates[dates.length - 1]!);
+
+  const staffIds = [
+    ...new Set(records.map((row) => row.staffId).filter(Boolean))
+  ];
+  const approvedLeaveByStaff = await loadApprovedLeaveHitsByStaffInRange({
+    staffIds,
+    fromDate: fromUtc,
+    toDate: toUtc
+  });
+
+  return records.map((row) => {
+    const dateKey = String(row.dutyDate ?? '').slice(0, 10);
+    const dutyDate = startOfDayUtc(dateKey || dates[0]!);
+    return {
+      ...row,
+      hasApprovedLeave: approvedLeaveHitsCoverDuty({
+        hits: approvedLeaveByStaff.get(row.staffId) ?? [],
+        date: dutyDate,
+        startTime: startTimeById.get(row.id)
+      })
+    };
+  });
 }
 
 function formatShiftLabel(input: {
@@ -382,7 +553,12 @@ function cycleLabel(params: GetPublicHolidayShiftsParams): string {
 }
 
 function buildWhere(
-  params: GetPublicHolidayShiftsParams
+  params: GetPublicHolidayShiftsParams,
+  options?: {
+    orgStaffIds?: string[] | null;
+    departmentValues?: string[] | null;
+    unitValues?: string[] | null;
+  }
 ): Prisma.RosterAllocationWhereInput {
   const where: Prisma.RosterAllocationWhereInput = {
     holidayId: { not: null }
@@ -396,10 +572,27 @@ function buildWhere(
 
   if (params.holidayId) where.holidayId = params.holidayId;
   if (params.holidayTypeId) where.holiday = { typeId: params.holidayTypeId };
-  if (params.department) where.department = params.department;
-  if (params.unit) where.unit = params.unit;
+
+  const departmentValues = options?.departmentValues;
+  if (departmentValues?.length) {
+    where.department = { in: departmentValues };
+  } else if (params.department) {
+    where.department = params.department;
+  }
+
+  const unitValues = options?.unitValues;
+  if (unitValues?.length) {
+    where.unit = { in: unitValues };
+  } else if (params.unit) {
+    where.unit = params.unit;
+  }
+
   if (params.payRate) where.payRate = params.payRate;
   if (params.status) where.status = params.status;
+
+  if (options?.orgStaffIds) {
+    where.staffId = { in: options.orgStaffIds };
+  }
 
   const staffQ = params.search?.trim();
   if (staffQ) {
@@ -410,6 +603,37 @@ function buildWhere(
   }
 
   return where;
+}
+
+async function resolveHolidayListFilters(
+  params: GetPublicHolidayShiftsParams
+): Promise<{
+  where: Prisma.RosterAllocationWhereInput;
+  empty: boolean;
+}> {
+  const [orgStaffIds, deptUnit] = await Promise.all([
+    resolveStaffIdsForHolidayOrgFilters({
+      designation: params.designation,
+      staffGrade: params.staffGrade
+    }),
+    resolveDeptUnitMatchValues({
+      department: params.department,
+      unit: params.unit
+    })
+  ]);
+
+  if (orgStaffIds && orgStaffIds.length === 0) {
+    return { where: { id: { in: [] } }, empty: true };
+  }
+
+  return {
+    empty: false,
+    where: buildWhere(params, {
+      orgStaffIds,
+      departmentValues: deptUnit.departments,
+      unitValues: deptUnit.units
+    })
+  };
 }
 
 async function assertWritableAllocation(allocation: {
@@ -519,7 +743,21 @@ export async function getPublicHolidayShifts(params: GetPublicHolidayShiftsParam
       200
     );
     const skip = (pageNumber - 1) * pageSize;
-    const where = buildWhere(params);
+    const { where, empty } = await resolveHolidayListFilters(params);
+    const emptySummary: PublicHolidayShiftSummary = {
+      holidayDuties: 0,
+      cycleLabel: cycleLabel(params),
+      staffOnHolidayDuty: 0,
+      holidayPayPayableLabel: 'LKR 0.00',
+      lieuDaysGranted: 0
+    };
+
+    if (empty) {
+      return {
+        success: true,
+        data: { records: [], totalRecords: 0, summary: emptySummary }
+      };
+    }
 
     const [totalRecords, records] = await Promise.all([
       prisma.rosterAllocation.count({ where }),
@@ -539,17 +777,15 @@ export async function getPublicHolidayShifts(params: GetPublicHolidayShiftsParam
         updatedUser: record.updatedUser
       })
     );
+    const startTimeById = new Map(
+      withUsers.map((record) => [record.id, record.shiftType.startTime])
+    );
+    const enriched = await enrichPublicHolidayLeave(mapped, startTimeById);
 
     const summaryResult = await getPublicHolidayShiftSummary(params);
-    const summary = summaryResult.data ?? {
-      holidayDuties: 0,
-      cycleLabel: cycleLabel(params),
-      staffOnHolidayDuty: 0,
-      holidayPayPayableLabel: 'LKR 0.00',
-      lieuDaysGranted: 0
-    };
+    const summary = summaryResult.data ?? emptySummary;
 
-    return { success: true, data: { records: mapped, totalRecords, summary } };
+    return { success: true, data: { records: enriched, totalRecords, summary } };
   } catch (error: any) {
     console.error('getPublicHolidayShifts error:', error);
     return { success: false, error: { message: error.message || 'Failed to load public holiday shifts' } };
@@ -564,7 +800,19 @@ export async function getPublicHolidayShiftSummary(
   error?: { message?: string };
 }> {
   try {
-    const where = buildWhere(params);
+    const { where, empty } = await resolveHolidayListFilters(params);
+    if (empty) {
+      return {
+        success: true,
+        data: {
+          holidayDuties: 0,
+          cycleLabel: cycleLabel(params),
+          staffOnHolidayDuty: 0,
+          holidayPayPayableLabel: 'LKR 0.00',
+          lieuDaysGranted: 0
+        }
+      };
+    }
     const records = await prisma.rosterAllocation.findMany({
       where,
       select: {
@@ -611,7 +859,16 @@ export async function getPublicHolidayShiftFilterOptions(): Promise<{
   error?: { message?: string };
 }> {
   try {
-    const [allocations, holidays] = await Promise.all([
+    const [
+      allocations,
+      holidays,
+      departmentMaster,
+      roomMaster,
+      designationMaster,
+      staffGradeMaster,
+      assignmentRows,
+      staffRows
+    ] = await Promise.all([
       prisma.rosterAllocation.findMany({
         where: { holidayId: { not: null } },
         select: { department: true, unit: true, payRate: true },
@@ -620,8 +877,30 @@ export async function getPublicHolidayShiftFilterOptions(): Promise<{
       prisma.holidayCalendar.findMany({
         orderBy: { date: 'desc' },
         select: { id: true, name: true, typeId: true }
+      }),
+      getDepartmentOptions(),
+      getRoomOptions(),
+      getDesignationOptions(),
+      getStaffGradeOptions(),
+      prisma.staffShiftAssignment.findMany({
+        where: { status: 'active' },
+        select: { designation: true }
+      }),
+      prisma.staff.findMany({
+        where: { status: 1 },
+        select: { employmentDetails: true }
       })
     ]);
+
+    const legacyDesignations = assignmentRows.map((row) => row.designation);
+    const legacyGrades = staffRows.map((row) => {
+      const employment = (
+        row.employmentDetails as {
+          employment?: { staffGrade?: string | null };
+        } | null
+      )?.employment;
+      return employment?.staffGrade ?? '';
+    });
 
     return {
       success: true,
@@ -631,8 +910,22 @@ export async function getPublicHolidayShiftFilterOptions(): Promise<{
           id: t,
           name: HOLIDAY_TYPE_LABELS[t]
         })),
-        departments: uniqueStrings(allocations.map((r) => r.department)).map(toOption),
-        units: uniqueStrings(allocations.map((r) => r.unit)).map(toOption),
+        departments: mergeMasterWithLegacy(
+          departmentMaster.data ?? [],
+          allocations.map((r) => r.department)
+        ),
+        units: mergeMasterWithLegacy(
+          roomMaster.data ?? [],
+          allocations.map((r) => r.unit)
+        ),
+        designations: mergeMasterWithLegacy(
+          designationMaster.data ?? [],
+          legacyDesignations
+        ),
+        staffGrades: mergeMasterWithLegacy(
+          staffGradeMaster.data ?? [],
+          legacyGrades
+        ),
         payRates: uniqueStrings(allocations.map((r) => r.payRate)).map((id) => ({
           id,
           name: `${id}x`
@@ -1728,7 +2021,10 @@ export async function getPublicHolidayShiftsForExport(
   totalRecords: number;
 }> {
   try {
-    const where = buildWhere(params);
+    const { where, empty } = await resolveHolidayListFilters(params);
+    if (empty) {
+      return { data: [], totalRecords: 0 };
+    }
     const records = await prisma.rosterAllocation.findMany({
       where,
       select: allocationSelect,
@@ -1736,12 +2032,16 @@ export async function getPublicHolidayShiftsForExport(
     });
 
     const withUsers = await resolveAuthUsers(records);
-    const data = withUsers.map((record) =>
+    const mapped = withUsers.map((record) =>
       mapRecord(record, {
         createdUser: record.createdUser,
         updatedUser: record.updatedUser
       })
     );
+    const startTimeById = new Map(
+      withUsers.map((record) => [record.id, record.shiftType.startTime])
+    );
+    const data = await enrichPublicHolidayLeave(mapped, startTimeById);
 
     return {
       data,

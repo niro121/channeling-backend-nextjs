@@ -13,6 +13,7 @@ import { PublicHolidayShiftsHeaderActions } from './header-actions';
 import SectionHolidayFilters, {
   type HolidayFilterValues
 } from './section-holiday-filters';
+import SectionHolidayInstructions from './section-holiday-instructions';
 import SectionHolidayRegister from './section-holiday-register';
 import SectionHolidaySummary from './section-holiday-summary';
 import SheetHolidayForm from './sheet-holiday-form';
@@ -64,6 +65,8 @@ function PublicHolidayShiftsWorkspaceInner({
         : null,
       departmentId: searchParams.get('department') ?? '',
       unitId: searchParams.get('unit') ?? '',
+      designationId: searchParams.get('designation') ?? '',
+      staffGradeId: searchParams.get('staffGrade') ?? '',
       payRateId: searchParams.get('payRate') ?? '',
       statusId: searchParams.get('status') ?? ''
     }),
@@ -80,12 +83,16 @@ function PublicHolidayShiftsWorkspaceInner({
 
       <SectionHolidaySummary summary={summary} />
 
+      <SectionHolidayInstructions />
+
       <SectionHolidayFilters
         initial={appliedFromUrl}
         holidayOptions={initialFilters?.holidays ?? []}
         holidayTypeOptions={initialFilters?.holidayTypes ?? []}
         departmentOptions={initialFilters?.departments ?? []}
         unitOptions={initialFilters?.units ?? []}
+        designationOptions={initialFilters?.designations ?? []}
+        staffGradeOptions={initialFilters?.staffGrades ?? []}
         payRateOptions={initialFilters?.payRates ?? []}
         statusOptions={initialFilters?.statuses ?? []}
       />
