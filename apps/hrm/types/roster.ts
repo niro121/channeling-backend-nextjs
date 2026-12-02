@@ -809,9 +809,21 @@ export type DutyRosterRow = RosterAuditFields & {
   allocationSource: RosterAllocationSource | string;
   staffShiftAssignmentId: string | null;
   status: RosterAllocationStatus | string;
+  /**
+   * True when the cell or its Shift Roster period is published/amended.
+   * Matches the server write lock (assign / edit / swap / replace / delete).
+   */
+  writeLocked: boolean;
   attendance: DutyAttendance | string | null;
   comments: string;
   isLeave: boolean;
+  /**
+   * Approved Leave Application covers this duty's roster day.
+   * Independent of `isLeave` (allocation leave flag).
+   */
+  hasApprovedLeave?: boolean;
+  /** Gazetted holiday name for the duty calendar day, when any. */
+  holidayName?: string | null;
   date: string;
 };
 
@@ -842,6 +854,8 @@ export type DutyRosterFilterOptions = {
   departments: RosterFilterOption[];
   units: RosterFilterOption[];
   rosters: RosterFilterOption[];
+  designations: RosterFilterOption[];
+  staffGrades: RosterFilterOption[];
   shifts: RosterFilterOption[];
   staff: RosterFilterOption[];
 };
@@ -930,11 +944,33 @@ export type GetDutyRosterParams = {
   department?: string;
   unit?: string;
   roster?: string;
+  designation?: string;
+  staffGrade?: string;
   shiftTypeId?: string;
   staffId?: string;
   dutyDate?: string;
   view?: DutyRosterViewMode | string;
   search?: string;
+};
+
+/** Live assign/edit browse strip — hard blocks + soft leave / weekly-off signals. */
+export type DutyConflictPreview = {
+  allocations: Array<{
+    id: string;
+    shiftTypeId: string;
+    shiftLabel: string;
+    startTime: string;
+    endTime: string;
+    status: string;
+  }>;
+  sameShiftTypeExists: boolean;
+  dayLimit: number;
+  existingCount: number;
+  dayLimitReached: boolean;
+  blocksSave: boolean;
+  blockReason: string | null;
+  infoMessage: string | null;
+  softWarnMessages: string[];
 };
 
 export type DutyRosterHistoryEntry = {
@@ -1024,6 +1060,10 @@ export type RosterAmendmentRecord = RosterAuditFields & {
   decidedById: string | null;
   decidedAt: string | null;
   status: RosterAmendmentStatus | string;
+  /** Approved Leave Application covers the amendment duty date. */
+  hasApprovedLeave?: boolean;
+  /** Gazetted holiday name for the duty calendar day, when any. */
+  holidayName?: string | null;
 };
 
 export type RosterAmendmentPayload = {
@@ -1053,6 +1093,9 @@ export type GetRosterAmendmentsParams = {
   staffSearch?: string;
   staffId?: string;
   department?: string;
+  unit?: string;
+  designation?: string;
+  staffGrade?: string;
   amendmentType?: string;
   status?: string;
   fromDate?: string;
@@ -1070,6 +1113,9 @@ export type RosterAmendmentSummary = {
 
 export type RosterAmendmentFilterOptions = {
   departments: RosterFilterOption[];
+  units: RosterFilterOption[];
+  designations: RosterFilterOption[];
+  staffGrades: RosterFilterOption[];
   amendmentTypes: RosterFilterOption[];
   statuses: RosterFilterOption[];
   requesters: RosterFilterOption[];
@@ -1207,6 +1253,10 @@ export type NightShiftRecord = RosterAuditFields & {
   payrollReady: boolean;
   status: RosterAllocationStatus | string;
   remarks: string;
+  /** Approved Leave Application covers this night duty's roster day. */
+  hasApprovedLeave?: boolean;
+  /** Gazetted holiday name for the shift calendar day, when any. */
+  holidayName?: string | null;
 };
 
 export type NightShiftSummary = {
@@ -1225,6 +1275,8 @@ export type GetNightShiftsParams = {
   toDate?: string;
   department?: string;
   unit?: string;
+  designation?: string;
+  staffGrade?: string;
   shiftTypeId?: string;
   staffSearch?: string;
   status?: string;
@@ -1248,6 +1300,8 @@ export type NightShiftPayload = {
 export type NightShiftFilterOptions = {
   departments: RosterFilterOption[];
   units: RosterFilterOption[];
+  designations: RosterFilterOption[];
+  staffGrades: RosterFilterOption[];
   shiftTypes: RosterFilterOption[];
   statuses: RosterFilterOption[];
 };
@@ -1345,6 +1399,10 @@ export type OvernightShiftRecord = RosterAuditFields & {
   autoSplit: boolean;
   status: RosterAllocationStatus | string;
   remarks: string;
+  /** Approved Leave Application covers this overnight duty's start roster day. */
+  hasApprovedLeave?: boolean;
+  /** Gazetted holiday name for the start calendar day, when any. */
+  holidayName?: string | null;
 };
 
 export type OvernightShiftSummary = {
@@ -1362,6 +1420,8 @@ export type GetOvernightShiftsParams = {
   toDate?: string;
   department?: string;
   unit?: string;
+  designation?: string;
+  staffGrade?: string;
   shiftTypeId?: string;
   allocationDate?: string;
   staffSearch?: string;
@@ -1415,6 +1475,8 @@ export type OvernightShiftConflictPreview = {
 export type OvernightShiftFilterOptions = {
   departments: RosterFilterOption[];
   units: RosterFilterOption[];
+  designations: RosterFilterOption[];
+  staffGrades: RosterFilterOption[];
   shiftTypes: RosterFilterOption[];
   allocationOptions: RosterFilterOption[];
   statuses: RosterFilterOption[];
@@ -1552,6 +1614,8 @@ export type PublicHolidayShiftRecord = RosterAuditFields & {
   sendToPayroll: boolean;
   status: PublicHolidayShiftStatus;
   remarks: string;
+  /** Approved Leave Application covers this holiday duty's roster day. */
+  hasApprovedLeave?: boolean;
 };
 
 export type PublicHolidayShiftSummary = {
@@ -1571,6 +1635,8 @@ export type GetPublicHolidayShiftsParams = {
   toDate?: string;
   department?: string;
   unit?: string;
+  designation?: string;
+  staffGrade?: string;
   payRate?: string;
   status?: string;
   search?: string;
@@ -1621,6 +1687,8 @@ export type PublicHolidayShiftFilterOptions = {
   holidayTypes: RosterFilterOption[];
   departments: RosterFilterOption[];
   units: RosterFilterOption[];
+  designations: RosterFilterOption[];
+  staffGrades: RosterFilterOption[];
   payRates: RosterFilterOption[];
   statuses: RosterFilterOption[];
 };

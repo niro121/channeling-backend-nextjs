@@ -19,6 +19,7 @@ import {
   useToast
 } from '@archmage/ui';
 import { getDutySwapCandidatesAction } from '@/app/actions/roster-actions/duty-roster.actions';
+import { isDutyRowWriteLocked } from '@/lib/helpers/roster/duty-write-lock.helper';
 import type {
   DutyRosterRow,
   DutyRosterSwapCandidate,
@@ -208,6 +209,7 @@ export default function SheetDutySwapForm({
 }: SheetDutySwapFormProps) {
   const { toast } = useToast();
   const lockedFromRow = !!record;
+  const writeLocked = isDutyRowWriteLocked(record);
   const [candidates, setCandidates] = useState<DutyRosterSwapCandidate[]>([]);
   const [loadingCandidates, setLoadingCandidates] = useState(false);
 
@@ -306,6 +308,12 @@ export default function SheetDutySwapForm({
                   setLoadingCandidates={setLoadingCandidates}
                 />
                 <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
+                  {writeLocked ? (
+                    <p className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2.5 text-sm text-orange-800">
+                      This duty or its roster period is published. Direct swap
+                      is rejected — use Roster Amendments instead.
+                    </p>
+                  ) : null}
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className={fieldStyleClasses.parentDiv}>
                       <Label className={fieldStyleClasses.labelClassName}>
@@ -430,7 +438,7 @@ export default function SheetDutySwapForm({
                     type="submit"
                     size="sm"
                     className={buttonStyles.save}
-                    disabled={loadingCandidates}
+                    disabled={loadingCandidates || writeLocked}
                   >
                     Swap Shift
                   </Button>

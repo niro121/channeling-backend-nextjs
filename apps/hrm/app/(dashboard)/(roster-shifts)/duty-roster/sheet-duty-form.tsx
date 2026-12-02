@@ -33,18 +33,21 @@ import {
 import { DutyPlaceCascadeFields } from '@/components/roster/duty-place-cascade-fields';
 import { RosterLeaveHint } from '@/components/roster/leave-application-hint';
 import {
+  getDutyConflictPreviewAction,
   getStaffStandingAssignmentsForDutyAction,
   replaceDutyStaffAction,
   saveDutyAllocationAction
 } from '@/app/actions/roster-actions/duty-roster.actions';
 import {
   DUTY_ATTENDANCE_OPTIONS,
+  type DutyConflictPreview,
   type DutyRosterFormOptions,
   type DutyRosterFormValues,
   type DutyRosterRow,
   type DutyRosterStandingAssignmentOption
 } from '@/types/roster';
 import type { DutyRosterFormSheetMode } from './duty-roster-ui-context';
+import { isDutyRowWriteLocked } from '@/lib/helpers/roster/duty-write-lock.helper';
 import { buttonStyles } from '@/lib/utils/common-styles';
 
 type SheetDutyFormProps = {
@@ -398,6 +401,105 @@ function ContextCard({
   );
 }
 
+function DutyConflictStrip({
+  preview
+}: {
+  preview: DutyConflictPreview | null;
+}) {
+  if (!preview) return null;
+  if (
+    !preview.blocksSave &&
+    !preview.infoMessage &&
+    preview.softWarnMessages.length === 0
+  ) {
+    return null;
+  }
+
+  return (
+    <div className="space-y-2">
+      {preview.blocksSave ? (
+        <div className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
+          {preview.blockReason ??
+            'Cannot save this duty for the selected staff and date.'}
+        </div>
+      ) : null}
+      {!preview.blocksSave && preview.infoMessage ? (
+        <div className="rounded-lg border border-sky-300/60 bg-sky-50 px-3 py-2.5 text-sm text-sky-950 dark:border-sky-500/40 dark:bg-sky-950/30 dark:text-sky-100">
+          {preview.infoMessage}
+        </div>
+      ) : null}
+      {!preview.blocksSave
+        ? preview.softWarnMessages.map((message) => (
+            <div
+              key={message}
+              className="rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2.5 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100"
+            >
+              {message}
+            </div>
+          ))
+        : null}
+    </div>
+  );
+}
+
+function DutyConflictPreviewEffect({
+  open,
+  enabled,
+  staffId,
+  dutyDate,
+  shiftTypeId,
+  excludeAllocationId,
+  onPreview
+}: {
+  open: boolean;
+  enabled: boolean;
+  staffId: string;
+  dutyDate: Date | null;
+  shiftTypeId: string;
+  excludeAllocationId?: string | null;
+  onPreview: (preview: DutyConflictPreview | null) => void;
+}) {
+  useEffect(() => {
+    if (!open || !enabled || !staffId || !dutyDate) {
+      onPreview(null);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const response = await getDutyConflictPreviewAction({
+          staffId,
+          dutyDate,
+          shiftTypeId,
+          excludeAllocationId
+        });
+        if (cancelled) return;
+        if (response.isError || !response.data) {
+          onPreview(null);
+          return;
+        }
+        onPreview(response.data);
+      })();
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    dutyDate,
+    enabled,
+    excludeAllocationId,
+    onPreview,
+    open,
+    shiftTypeId,
+    staffId
+  ]);
+
+  return null;
+}
+
 export default function SheetDutyForm({
   open,
   mode,
@@ -411,6 +513,8 @@ export default function SheetDutyForm({
   const [loading, setLoading] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmDescription, setConfirmDescription] = useState('');
+  const [conflictPreview, setConflictPreview] =
+    useState<DutyConflictPreview | null>(null);
   const [standingAssignments, setStandingAssignments] = useState<
     DutyRosterStandingAssignmentOption[]
   >([]);
@@ -443,6 +547,7 @@ export default function SheetDutyForm({
       userForcedAdhocKeysRef.current.clear();
       coverageContextRef.current = '';
       setStandingAssignments([]);
+      setConflictPreview(null);
       return;
     }
     // Preserve intentional ad-hoc on edit/swap/replace — don't auto-flip to standing.
@@ -517,8 +622,7 @@ export default function SheetDutyForm({
   const copy = sheetCopy(mode);
   const needsOtherStaff = mode === 'swap' || mode === 'replace';
   const showAudit = mode === 'edit' || !!record;
-  const isLocked =
-    record?.status === 'published' || record?.status === 'amended';
+  const isLocked = isDutyRowWriteLocked(record);
   const showDutyPlace = mode === 'assign' || mode === 'edit';
 
   const validationSchema = useMemo(
@@ -688,6 +792,11 @@ export default function SheetDutyForm({
               const adhocShift = formOptions.shiftTypes.find(
                 (row) => row.id === formik.values.shiftTypeId
               );
+              const previewShiftTypeId = formik.values.useStandingAssignment
+                ? (selectedStanding?.shiftTypeId ||
+                    formik.values.shiftTypeId ||
+                    '')
+                : formik.values.shiftTypeId || '';
               const institutionId = selectedStaff?.institutionId ?? '';
               const departmentOptions = (
                 institutionId
@@ -742,8 +851,8 @@ export default function SheetDutyForm({
                   <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
                     {isLocked ? (
                       <p className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2.5 text-sm text-orange-800">
-                        This date is published. Direct changes are rejected —
-                        use Roster Amendments instead.
+                        This duty or its roster period is published. Direct
+                        changes are rejected — use Roster Amendments instead.
                       </p>
                     ) : null}
 
@@ -1025,13 +1134,20 @@ export default function SheetDutyForm({
                     ) : null}
 
                     {mode === 'assign' || mode === 'edit' ? (
-                      <RosterLeaveHint
-                        open={open}
-                        staffId={formik.values.staffId}
-                        date={formik.values.dutyDate}
-                        startTime={formik.values.startTime}
-                        staffLabel={selectedStaff?.name}
-                      />
+                      <>
+                        <DutyConflictPreviewEffect
+                          open={open}
+                          enabled={!isLocked}
+                          staffId={formik.values.staffId}
+                          dutyDate={formik.values.dutyDate}
+                          shiftTypeId={previewShiftTypeId}
+                          excludeAllocationId={
+                            mode === 'edit' ? record?.id : null
+                          }
+                          onPreview={setConflictPreview}
+                        />
+                        <DutyConflictStrip preview={conflictPreview} />
+                      </>
                     ) : null}
 
                     {mode === 'swap' ? (
@@ -1249,7 +1365,12 @@ export default function SheetDutyForm({
                     <Button
                       type="submit"
                       size="sm"
-                      disabled={loading || isLocked}
+                      disabled={
+                        loading ||
+                        isLocked ||
+                        ((mode === 'assign' || mode === 'edit') &&
+                          Boolean(conflictPreview?.blocksSave))
+                      }
                       className={buttonStyles.save}
                     >
                       {loading

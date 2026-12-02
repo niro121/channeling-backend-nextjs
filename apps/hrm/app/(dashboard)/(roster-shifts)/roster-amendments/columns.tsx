@@ -85,15 +85,50 @@ export const amendmentColumns: ColumnDef<RosterAmendmentRecord>[] = [
     accessorKey: 'dutyDate',
     header: () => <span className="whitespace-nowrap">Roster Date</span>,
     cell: ({ row }) => (
-      <span className="whitespace-nowrap tabular-nums">
-        {formatDisplayDate(row.original.dutyDate)}
-      </span>
+      <div>
+        <span
+          className={cn(
+            'whitespace-nowrap tabular-nums',
+            row.original.holidayName ? 'font-medium text-rose-800' : undefined
+          )}
+          title={
+            row.original.holidayName
+              ? `Gazetted holiday: ${row.original.holidayName}`
+              : undefined
+          }
+        >
+          {formatDisplayDate(row.original.dutyDate)}
+        </span>
+        {(row.original.hasApprovedLeave || row.original.holidayName) && (
+          <div className="mt-1 flex flex-wrap gap-1">
+            {row.original.hasApprovedLeave ? (
+              <Badge
+                variant="secondary"
+                className="rounded-full border-0 bg-amber-100 px-2 py-0 text-[10px] font-medium text-amber-900 hover:bg-amber-100"
+              >
+                Approved leave
+              </Badge>
+            ) : null}
+            {row.original.holidayName ? (
+              <Badge
+                variant="outline"
+                className="rounded-full border-rose-300 bg-rose-50 px-2 py-0 text-[10px] font-medium text-rose-800"
+                title={`Gazetted holiday: ${row.original.holidayName}`}
+              >
+                Holiday · {row.original.holidayName}
+              </Badge>
+            ) : null}
+          </div>
+        )}
+      </div>
     )
   },
   {
     accessorKey: 'originalShiftLabel',
     header: () => <span className="whitespace-nowrap">Original Shift</span>,
-    cell: ({ row }) => <span className="whitespace-nowrap">{row.original.originalShiftLabel}</span>
+    cell: ({ row }) => (
+      <span className="whitespace-nowrap">{row.original.originalShiftLabel}</span>
+    )
   },
   {
     accessorKey: 'amendedShiftLabel',

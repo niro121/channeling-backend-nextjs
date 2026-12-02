@@ -6,6 +6,7 @@ import { ArrowLeftRight, Clock3, Pencil, Trash2 } from 'lucide-react';
 import { Button, CustomAlertDialog, useToast } from '@archmage/ui';
 import { usePermissions } from '@/components/hooks/use-permissions';
 import { deleteDutyAllocationAction } from '@/app/actions/roster-actions/duty-roster.actions';
+import { isDutyRowWriteLocked } from '@/lib/helpers/roster/duty-write-lock.helper';
 import type { DutyRosterRow } from '@/types/roster';
 import { useDutyRosterUi } from './duty-roster-ui-context';
 import { buttonStyles } from '@/lib/utils/common-styles';
@@ -29,8 +30,7 @@ export default function DutyRecordActions({
 
   const canEdit = has('shift-roster', 'edit');
   const canDelete = has('shift-roster', 'delete');
-  const isLocked =
-    record.status === 'published' || record.status === 'amended';
+  const isLocked = isDutyRowWriteLocked(record);
 
   return (
     <>
@@ -40,8 +40,18 @@ export default function DutyRecordActions({
             type="button"
             size="icon"
             variant="ghost"
-            className="h-8 w-8 text-muted-foreground hover:text-foreground"
-            aria-label={`Swap duty for ${record.staffName}`}
+            className="h-8 w-8 text-muted-foreground hover:text-foreground disabled:opacity-40"
+            aria-label={
+              isLocked
+                ? `Swap blocked — published duty for ${record.staffName}`
+                : `Swap duty for ${record.staffName}`
+            }
+            title={
+              isLocked
+                ? 'Published — use Roster Amendments to swap'
+                : undefined
+            }
+            disabled={isLocked}
             onClick={() => openSwap(record)}
           >
             <ArrowLeftRight className="h-4 w-4" />
@@ -53,7 +63,16 @@ export default function DutyRecordActions({
             size="icon"
             variant="ghost"
             className="h-8 w-8 text-muted-foreground hover:text-foreground"
-            aria-label={`Edit duty for ${record.staffName}`}
+            aria-label={
+              isLocked
+                ? `View locked duty for ${record.staffName}`
+                : `Edit duty for ${record.staffName}`
+            }
+            title={
+              isLocked
+                ? 'Published — open to review; changes need Amendments'
+                : undefined
+            }
             onClick={() => openEdit(record)}
           >
             <Pencil className="h-4 w-4" />
@@ -64,8 +83,18 @@ export default function DutyRecordActions({
             type="button"
             size="icon"
             variant="ghost"
-            className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-            aria-label={`Delete duty for ${record.staffName}`}
+            className="h-8 w-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
+            aria-label={
+              isLocked
+                ? `Delete blocked — published duty for ${record.staffName}`
+                : `Delete duty for ${record.staffName}`
+            }
+            title={
+              isLocked
+                ? 'Published — use Roster Amendments instead of delete'
+                : undefined
+            }
+            disabled={isLocked}
             onClick={() => setOpen(true)}
           >
             <Trash2 className="h-4 w-4" />
@@ -90,7 +119,7 @@ export default function DutyRecordActions({
         title="Delete duty assignment?"
         description={
           isLocked
-            ? `This date is published. Use a roster amendment before removing ${record.staffName} (${record.staffCode}).`
+            ? `This duty or its roster period is published. Use a roster amendment before removing ${record.staffName} (${record.staffCode}).`
             : `This will remove ${record.staffName} (${record.staffCode}) from this duty date.`
         }
         handleContinue={async () => {

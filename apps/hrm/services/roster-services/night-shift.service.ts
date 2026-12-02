@@ -13,8 +13,16 @@ import {
   assertStaffDayShiftLimit,
   getShiftsPerPersonPerDayLimit
 } from '@/lib/helpers/roster/shifts-per-person-per-day.helper';
+import {
+  approvedLeaveHitsCoverDuty,
+  loadApprovedLeaveHitsByStaffInRange
+} from '@/lib/helpers/roster/leave-roster-soft-warn.helper';
 import { formatNightMoney } from '@/lib/utils/night-shift';
 import { saveRosterAllocationDraft } from '@/services/roster-services/shift-roster.service';
+import { getDepartmentOptions } from '@/services/organization-services/department.service';
+import { getRoomOptions } from '@/services/organization-services/room.service';
+import { getDesignationOptions } from '@/services/hr-admin-services/designation.service';
+import { getStaffGradeOptions } from '@/services/hr-admin-services/staff-grade.service';
 import { getInstitutionName } from '@/types/institution';
 import {
   CONSECUTIVE_NIGHT_LIMIT,
@@ -125,14 +133,185 @@ function startOfDayUtc(dateStr: string): Date {
   return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
 }
 
-function toOption(value: string): RosterFilterOption {
-  return { id: value, name: value };
-}
-
 function uniqueStrings(values: Array<string | null | undefined>): string[] {
   return [
     ...new Set(values.map((v) => v?.trim()).filter(Boolean) as string[])
   ].sort((a, b) => a.localeCompare(b));
+}
+
+function mergeMasterWithLegacy(
+  master: RosterFilterOption[],
+  legacyValues: Array<string | null | undefined>
+): RosterFilterOption[] {
+  const byId = new Map<string, RosterFilterOption>();
+  for (const row of master) {
+    const id = row.id.trim();
+    if (!id) continue;
+    byId.set(id, { id, name: row.name });
+  }
+  for (const raw of legacyValues) {
+    const id = (raw ?? '').trim();
+    if (!id || byId.has(id)) continue;
+    byId.set(id, { id, name: id });
+  }
+  return [...byId.values()].sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+  );
+}
+
+function matchesOrgFilter(
+  stored: string | null | undefined,
+  filterValue: string,
+  nameById: Map<string, string>
+): boolean {
+  const value = (stored ?? '').trim();
+  if (!value) return false;
+  if (value === filterValue) return true;
+  const filterName = nameById.get(filterValue)?.trim();
+  if (filterName && value === filterName) return true;
+  return false;
+}
+
+/** Staff ids matching Designation / Staff Grade (id or legacy name). */
+async function resolveStaffIdsForNightOrgFilters(params: {
+  designation?: string;
+  staffGrade?: string;
+}): Promise<string[] | null> {
+  const designation = params.designation?.trim() || '';
+  const staffGrade = params.staffGrade?.trim() || '';
+  if (!designation && !staffGrade) return null;
+
+  const [designationRes, staffGradeRes, staff] = await Promise.all([
+    getDesignationOptions(),
+    getStaffGradeOptions(),
+    prisma.staff.findMany({
+      where: { status: 1 },
+      select: {
+        id: true,
+        employmentDetails: true,
+        shiftAssignments: {
+          where: { status: 'active' },
+          take: 1,
+          orderBy: { effectiveFrom: 'desc' },
+          select: { designation: true }
+        }
+      }
+    })
+  ]);
+
+  const designationNameById = new Map(
+    (designationRes.data ?? []).map((row) => [row.id, row.name])
+  );
+  const staffGradeNameById = new Map(
+    (staffGradeRes.data ?? []).map((row) => [row.id, row.name])
+  );
+
+  return staff
+    .filter((row) => {
+      const employment = (
+        row.employmentDetails as {
+          employment?: {
+            staffDesignation?: string | null;
+            staffGrade?: string | null;
+          };
+        } | null
+      )?.employment;
+      if (designation) {
+        const stored =
+          row.shiftAssignments[0]?.designation?.trim() ||
+          employment?.staffDesignation?.trim() ||
+          '';
+        if (!matchesOrgFilter(stored, designation, designationNameById)) {
+          return false;
+        }
+      }
+      if (staffGrade) {
+        const stored = employment?.staffGrade?.trim() || '';
+        if (!matchesOrgFilter(stored, staffGrade, staffGradeNameById)) {
+          return false;
+        }
+      }
+      return true;
+    })
+    .map((row) => row.id);
+}
+
+/** Accept master id or legacy name on allocation department/unit snapshots. */
+async function resolveDeptUnitMatchValues(input: {
+  department?: string;
+  unit?: string;
+}): Promise<{ departments: string[] | null; units: string[] | null }> {
+  const department = input.department?.trim() || '';
+  const unit = input.unit?.trim() || '';
+  let departments: string[] | null = null;
+  let units: string[] | null = null;
+
+  if (department) {
+    const dept = await prisma.department.findUnique({
+      where: { id: department },
+      select: { name: true }
+    });
+    departments = uniqueStrings([department, dept?.name]);
+  }
+  if (unit) {
+    const room = await prisma.room.findUnique({
+      where: { id: unit },
+      select: { number: true, code: true }
+    });
+    const roomLabel = room
+      ? room.code
+        ? `${room.number} (${room.code})`
+        : room.number
+      : null;
+    units = uniqueStrings([unit, room?.number, roomLabel]);
+  }
+
+  return { departments, units };
+}
+
+async function enrichNightLeaveAndHoliday(
+  records: NightShiftRecord[]
+): Promise<NightShiftRecord[]> {
+  if (!records.length) return records;
+
+  const dates = records
+    .map((row) => String(row.shiftDate ?? '').slice(0, 10))
+    .filter(Boolean)
+    .sort();
+  const fromUtc = startOfDayUtc(dates[0]!);
+  const toUtc = startOfDayUtc(dates[dates.length - 1]!);
+
+  const holidayRows = await prisma.holidayCalendar.findMany({
+    where: { date: { gte: fromUtc, lte: toUtc } },
+    select: { date: true, name: true }
+  });
+  const holidayByDay: Record<string, string> = {};
+  for (const row of holidayRows) {
+    holidayByDay[row.date.toISOString().slice(0, 10)] = row.name;
+  }
+
+  const staffIds = [
+    ...new Set(records.map((row) => row.staffId).filter(Boolean))
+  ];
+  const approvedLeaveByStaff = await loadApprovedLeaveHitsByStaffInRange({
+    staffIds,
+    fromDate: fromUtc,
+    toDate: toUtc
+  });
+
+  return records.map((row) => {
+    const dateKey = String(row.shiftDate ?? '').slice(0, 10);
+    const dutyDate = startOfDayUtc(dateKey || dates[0]!);
+    return {
+      ...row,
+      hasApprovedLeave: approvedLeaveHitsCoverDuty({
+        hits: approvedLeaveByStaff.get(row.staffId) ?? [],
+        date: dutyDate,
+        startTime: row.startTime
+      }),
+      holidayName: holidayByDay[dateKey] ?? null
+    };
+  });
 }
 
 function formatShiftLabel(input: {
@@ -221,7 +400,12 @@ async function getStaffSnapshot(staffId: string): Promise<{
 }
 
 function buildNightWhere(
-  params: GetNightShiftsParams
+  params: GetNightShiftsParams,
+  options?: {
+    orgStaffIds?: string[] | null;
+    departmentValues?: string[] | null;
+    unitValues?: string[] | null;
+  }
 ): Prisma.RosterAllocationWhereInput {
   const where: Prisma.RosterAllocationWhereInput = {
     shiftType: { isNightShift: true }
@@ -237,10 +421,26 @@ function buildNightWhere(
     }
   }
 
-  if (params.department) where.department = params.department;
-  if (params.unit) where.unit = params.unit;
+  const departmentValues = options?.departmentValues;
+  if (departmentValues?.length) {
+    where.department = { in: departmentValues };
+  } else if (params.department) {
+    where.department = params.department;
+  }
+
+  const unitValues = options?.unitValues;
+  if (unitValues?.length) {
+    where.unit = { in: unitValues };
+  } else if (params.unit) {
+    where.unit = params.unit;
+  }
+
   if (params.shiftTypeId) where.shiftTypeId = params.shiftTypeId;
   if (params.status) where.status = params.status;
+
+  if (options?.orgStaffIds) {
+    where.staffId = { in: options.orgStaffIds };
+  }
 
   const staffQ = params.staffSearch?.trim() || params.search?.trim();
   if (staffQ) {
@@ -251,6 +451,35 @@ function buildNightWhere(
   }
 
   return where;
+}
+
+async function resolveNightListFilters(params: GetNightShiftsParams): Promise<{
+  where: Prisma.RosterAllocationWhereInput;
+  empty: boolean;
+}> {
+  const [orgStaffIds, deptUnit] = await Promise.all([
+    resolveStaffIdsForNightOrgFilters({
+      designation: params.designation,
+      staffGrade: params.staffGrade
+    }),
+    resolveDeptUnitMatchValues({
+      department: params.department,
+      unit: params.unit
+    })
+  ]);
+
+  if (orgStaffIds && orgStaffIds.length === 0) {
+    return { where: { id: { in: [] } }, empty: true };
+  }
+
+  return {
+    empty: false,
+    where: buildNightWhere(params, {
+      orgStaffIds,
+      departmentValues: deptUnit.departments,
+      unitValues: deptUnit.units
+    })
+  };
 }
 
 async function countConsecutiveNights(
@@ -377,7 +606,22 @@ export async function getNightShifts(params: GetNightShiftsParams): Promise<{
       200
     );
     const skip = (pageNumber - 1) * pageSize;
-    const where = buildNightWhere(params);
+    const { where, empty } = await resolveNightListFilters(params);
+    const emptySummary: NightShiftSummary = {
+      nightShiftsThisCycle: 0,
+      cycleLabel: cycleLabel(params),
+      staffOnNightDuty: 0,
+      staffUnitsLabel: 'Across all units',
+      nightAllowancePayable: '0.00',
+      consecutiveNightAlerts: 0
+    };
+
+    if (empty) {
+      return {
+        success: true,
+        data: { records: [], totalRecords: 0, summary: emptySummary }
+      };
+    }
 
     const [totalRecords, records] = await Promise.all([
       prisma.rosterAllocation.count({ where }),
@@ -398,20 +642,14 @@ export async function getNightShifts(params: GetNightShiftsParams): Promise<{
         updatedUser: record.updatedUser
       })
     );
+    const enriched = await enrichNightLeaveAndHoliday(mapped);
 
     const summaryResult = await getNightShiftSummary(params);
-    const summary = summaryResult.data ?? {
-      nightShiftsThisCycle: 0,
-      cycleLabel: cycleLabel(params),
-      staffOnNightDuty: 0,
-      staffUnitsLabel: 'Across all units',
-      nightAllowancePayable: '0.00',
-      consecutiveNightAlerts: 0
-    };
+    const summary = summaryResult.data ?? emptySummary;
 
     return {
       success: true,
-      data: { records: mapped, totalRecords, summary }
+      data: { records: enriched, totalRecords, summary }
     };
   } catch (error: any) {
     console.error('getNightShifts error:', error);
@@ -430,7 +668,20 @@ export async function getNightShiftSummary(
   error?: { message?: string };
 }> {
   try {
-    const where = buildNightWhere(params);
+    const { where, empty } = await resolveNightListFilters(params);
+    if (empty) {
+      return {
+        success: true,
+        data: {
+          nightShiftsThisCycle: 0,
+          cycleLabel: cycleLabel(params),
+          staffOnNightDuty: 0,
+          staffUnitsLabel: 'Across all units',
+          nightAllowancePayable: '0.00',
+          consecutiveNightAlerts: 0
+        }
+      };
+    }
     const records = await prisma.rosterAllocation.findMany({
       where,
       select: {
@@ -514,11 +765,33 @@ export async function getNightShiftFilterOptions(): Promise<{
   error?: { message?: string };
 }> {
   try {
-    const allocations = await prisma.rosterAllocation.findMany({
-      where: { shiftType: { isNightShift: true } },
-      select: { department: true, unit: true, shiftTypeId: true },
-      distinct: ['department', 'unit', 'shiftTypeId']
-    });
+    const [
+      allocations,
+      departmentMaster,
+      roomMaster,
+      designationMaster,
+      staffGradeMaster,
+      assignmentRows,
+      staffRows
+    ] = await Promise.all([
+      prisma.rosterAllocation.findMany({
+        where: { shiftType: { isNightShift: true } },
+        select: { department: true, unit: true, shiftTypeId: true },
+        distinct: ['department', 'unit', 'shiftTypeId']
+      }),
+      getDepartmentOptions(),
+      getRoomOptions(),
+      getDesignationOptions(),
+      getStaffGradeOptions(),
+      prisma.staffShiftAssignment.findMany({
+        where: { status: 'active' },
+        select: { designation: true }
+      }),
+      prisma.staff.findMany({
+        where: { status: 1 },
+        select: { employmentDetails: true }
+      })
+    ]);
 
     const shiftTypeIds = [
       ...new Set(allocations.map((row) => row.shiftTypeId).filter(Boolean))
@@ -537,13 +810,35 @@ export async function getNightShiftFilterOptions(): Promise<{
         })
       : [];
 
+    const legacyDesignations = assignmentRows.map((row) => row.designation);
+    const legacyGrades = staffRows.map((row) => {
+      const employment = (
+        row.employmentDetails as {
+          employment?: { staffGrade?: string | null };
+        } | null
+      )?.employment;
+      return employment?.staffGrade ?? '';
+    });
+
     return {
       success: true,
       data: {
-        departments: uniqueStrings(allocations.map((row) => row.department)).map(
-          toOption
+        departments: mergeMasterWithLegacy(
+          departmentMaster.data ?? [],
+          allocations.map((row) => row.department)
         ),
-        units: uniqueStrings(allocations.map((row) => row.unit)).map(toOption),
+        units: mergeMasterWithLegacy(
+          roomMaster.data ?? [],
+          allocations.map((row) => row.unit)
+        ),
+        designations: mergeMasterWithLegacy(
+          designationMaster.data ?? [],
+          legacyDesignations
+        ),
+        staffGrades: mergeMasterWithLegacy(
+          staffGradeMaster.data ?? [],
+          legacyGrades
+        ),
         shiftTypes: shiftTypes.map((row) => ({
           id: row.id,
           name: formatShiftLabel(row)
@@ -1281,7 +1576,10 @@ export async function getNightShiftsForExport(
   totalRecords: number;
 }> {
   try {
-    const where = buildNightWhere(params);
+    const { where, empty } = await resolveNightListFilters(params);
+    if (empty) {
+      return { data: [], totalRecords: 0 };
+    }
     const records = await prisma.rosterAllocation.findMany({
       where,
       select: allocationSelect,
@@ -1289,12 +1587,13 @@ export async function getNightShiftsForExport(
     });
     const consecutiveMap = await batchConsecutiveNights(records);
     const recordsWithUsers = await resolveAuthUsers(records);
-    const data = recordsWithUsers.map((record) =>
+    const mapped = recordsWithUsers.map((record) =>
       mapNightRecord(record, consecutiveMap.get(record.id) ?? 1, {
         createdUser: record.createdUser,
         updatedUser: record.updatedUser
       })
     );
+    const data = await enrichNightLeaveAndHoliday(mapped);
     return {
       data,
       totalRecords: data.length
