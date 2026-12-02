@@ -146,10 +146,14 @@ export type PatientBillDetail = {
   totalAmount: number;
   paidAmount: number;
   outstandingAmount: number;
+  /** Patient due frozen when the bill was closed; null if never closed or closed fully paid. */
+  dueAtClose?: number | null;
   status: PatientBillStatus;
   cancelReason?: string | null;
   canceledAt?: string | null;
   canceledByName?: string | null;
+  closedAt?: string | null;
+  closedByName?: string | null;
   createdAt: string;
   createdByName?: string | null;
   updatedAt: string;
@@ -184,6 +188,8 @@ export type BillLineItem = {
   amount: number;
   status?: BillLineItemStatus;
   doctorPaymentId?: string | null;
+  createdAt?: string | null;
+  createdByName?: string | null;
   deletedAt?: string | null;
   deletedByName?: string | null;
   deleteRemark?: string | null;

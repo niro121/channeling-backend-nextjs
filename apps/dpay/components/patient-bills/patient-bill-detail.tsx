@@ -372,10 +372,14 @@ export function PatientBillDetailView({
           updatedAt={bill.updatedAt}
           updatedByName={bill.updatedByName}
           outstandingAmount={bill.outstandingAmount}
+          dueAtClose={bill.dueAtClose}
           receipts={bill.receipts}
+          lineItems={bill.lineItems}
           status={bill.status}
           canceledAt={bill.canceledAt}
           canceledByName={bill.canceledByName}
+          closedAt={bill.closedAt}
+          closedByName={bill.closedByName}
         />
       </div>
 

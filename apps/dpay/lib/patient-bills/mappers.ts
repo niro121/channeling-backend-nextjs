@@ -45,10 +45,13 @@ type BillDetailRecord = {
   totalAmount: number;
   paidAmount: number;
   outstandingAmount: number;
+  dueAtClose?: number | null;
   status: string;
   cancelReason?: string | null;
   canceledAt?: Date | null;
   canceledByName?: string | null;
+  closedAt?: Date | null;
+  closedByName?: string | null;
   createdAt: Date;
   createdByName?: string | null;
   updatedAt: Date;
@@ -63,6 +66,8 @@ type BillDetailRecord = {
     sortOrder: number;
     status?: string | null;
     doctorPaymentId?: string | null;
+    createdAt?: Date | null;
+    createdByName?: string | null;
     deletedAt?: Date | null;
     deletedByName?: string | null;
     deleteRemark?: string | null;
@@ -108,6 +113,8 @@ function mapLineItems(
       amount: item.amount,
       status: normalizeLineItemStatus(item.status),
       doctorPaymentId: item.doctorPaymentId ?? null,
+      createdAt: item.createdAt?.toISOString() ?? null,
+      createdByName: item.createdByName ?? null,
       deletedAt: item.deletedAt?.toISOString() ?? null,
       deletedByName: item.deletedByName ?? null,
       deleteRemark: item.deleteRemark ?? null,
@@ -185,10 +192,13 @@ export function mapPatientBillDetail(record: BillDetailRecord): PatientBillDetai
     totalAmount: record.totalAmount,
     paidAmount: record.paidAmount,
     outstandingAmount: record.outstandingAmount,
+    dueAtClose: record.dueAtClose ?? null,
     status: record.status as PatientBillDetail['status'],
     cancelReason: record.cancelReason ?? null,
     canceledAt: record.canceledAt?.toISOString() ?? null,
     canceledByName: record.canceledByName ?? null,
+    closedAt: record.closedAt?.toISOString() ?? null,
+    closedByName: record.closedByName ?? null,
     createdAt: record.createdAt.toISOString(),
     createdByName: record.createdByName ?? null,
     updatedAt: record.updatedAt.toISOString(),
