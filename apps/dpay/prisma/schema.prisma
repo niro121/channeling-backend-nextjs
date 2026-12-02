@@ -333,3 +333,22 @@ model DoctorPaymentItem {
   doctorPayment DoctorPayment @relation(fields: [doctorPaymentId], references: [id], onDelete: Cascade)
   patientBill   PatientBill   @relation(fields: [patientBillId], references: [id])
 }
+
+/// In-app notification center (approval requested / decided / completed).
+/// userId is an Auth User id (same id stored on approval rows as requestedBy / approvedBy).
+model Notification {
+  id            String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId        String    @db.ObjectId
+  type          String
+  title         String
+  message       String?
+  referenceType String?
+  referenceId   String?   @db.ObjectId
+  /// null / missing = unread
+  readAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([userId])
+  @@index([userId, readAt])
+  @@index([createdAt(sort: Desc)])
+}
