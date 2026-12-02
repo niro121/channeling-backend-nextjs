@@ -1060,6 +1060,10 @@ export type RosterAmendmentRecord = RosterAuditFields & {
   decidedById: string | null;
   decidedAt: string | null;
   status: RosterAmendmentStatus | string;
+  /** Approved Leave Application covers the amendment duty date. */
+  hasApprovedLeave?: boolean;
+  /** Gazetted holiday name for the duty calendar day, when any. */
+  holidayName?: string | null;
 };
 
 export type RosterAmendmentPayload = {
@@ -1089,6 +1093,9 @@ export type GetRosterAmendmentsParams = {
   staffSearch?: string;
   staffId?: string;
   department?: string;
+  unit?: string;
+  designation?: string;
+  staffGrade?: string;
   amendmentType?: string;
   status?: string;
   fromDate?: string;
@@ -1106,6 +1113,9 @@ export type RosterAmendmentSummary = {
 
 export type RosterAmendmentFilterOptions = {
   departments: RosterFilterOption[];
+  units: RosterFilterOption[];
+  designations: RosterFilterOption[];
+  staffGrades: RosterFilterOption[];
   amendmentTypes: RosterFilterOption[];
   statuses: RosterFilterOption[];
   requesters: RosterFilterOption[];

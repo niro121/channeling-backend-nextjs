@@ -85,7 +85,7 @@ const PROCESS_STEPS: ProcessStep[] = [
   {
     n: 5,
     title: 'Amend published cells',
-    body: 'Roster Amendments overlay published duties. Approve writes the cell; Reject leaves the roster unchanged.',
+    body: 'Roster Amendments overlay published duties. Approve writes the cell; Reject requires remarks and leaves the roster unchanged. Filters include Unit / Designation / Grade; register shows leave and holiday browse hints.',
     href: '/roster-amendments',
     linkLabel: 'Open Amendments'
   },
@@ -191,7 +191,7 @@ const MODULES: ModuleCard[] = [
     href: '/roster-amendments',
     title: 'Roster Amendments',
     description:
-      'Change published duties via draft → approve / reject; Approve applies to the allocation cell.',
+      'Change published duties via draft → approve / reject (remarks required on Reject). Master filters + leave/holiday browse on the register. Approve applies to the allocation cell.',
     step: 'Change',
     icon: <FilePenLine className="h-5 w-5" />,
     writeHint: 'add / edit / delete'

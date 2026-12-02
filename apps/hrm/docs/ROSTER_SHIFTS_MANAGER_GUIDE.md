@@ -651,8 +651,8 @@ Controlled change workflow for published duty rosters. Same permission as the re
 └────────────────────┘ └────────────────────┘ └────────────┘ └────────────┘
 
 ┌─ Search & Filters ────────────────────────────────────────────────────────┐
-│ Amendment No │ Staff │ Department │ Type │ From │ To │ Status │ Requested │
-│ [ Search ] [ Clear ]                                                      │
+│ No │ Staff │ Dept │ Unit │ Designation │ Grade │ Type │ From │ To │ Status │
+│ Requested By │ [ Search ] [ Clear ]                                       │
 └───────────────────────────────────────────────────────────────────────────┘
 
 ┌─ Amendment Register (CommonDataTable) ────────────────────────────────────┐
@@ -666,23 +666,23 @@ Key files under `app/(dashboard)/(roster-shifts)/roster-amendments/`:
 
 | File | Role |
 |------|------|
-| `page.tsx` | Access check + sample data |
+| `page.tsx` | Access check + live list / filters / form options |
 | `roster-amendments-workspace.tsx` | Provider, header, filters, register, sheets, confirm |
 | `roster-amendments-ui-context.tsx` | Open New / Edit / History; selection; approve/reject |
 | `header-actions.tsx` | **New Amendment**, **Approve**, **Reject** (no Print/Excel/PDF) |
 | `section-amendment-summary.tsx` | Four count cards |
-| `section-amendment-filters.tsx` | No / staff / dept / type / from / to / status / requested by |
+| `section-amendment-filters.tsx` | No / staff / dept / unit / designation / grade / type / from / to / status / requested by |
+| `section-amendment-instructions.tsx` | Collapsible procedure |
 | `section-amendment-register.tsx` | `CommonDataTable` + selection + export |
-| `columns.tsx` / `record-actions.tsx` | Columns + Edit / Delete / History (locked rows hide edit/delete) |
+| `columns.tsx` / `record-actions.tsx` | Columns + Edit / Delete / History (locked rows hide edit/delete); leave / holiday badges |
 | `sheet-amendment-form.tsx` | New / Edit form |
 | `sheet-amendment-history.tsx` | Timeline history; **Cancel only** |
-| `sample-data.ts` | Mock amendments + options + summary |
 
 ### 2E.1 Header
 
 - Print / PDF / Excel live on the **table toolbar only** (not the page header).
 - **Approve** / **Reject** require ≥1 selected row; else toast. Already Approved / Rejected rows toast as locked.
-- Confirms use `CustomAlertDialog` (Cancel + Continue). Remarks enforcement later.
+- Approve confirm applies the cell immediately (no staff/supervisor notify in v1). Reject opens a remarks dialog; remarks are **required** (server-enforced).
 
 ### 2E.2 Form sheets
 
@@ -697,10 +697,10 @@ Field behaviour (locked — **type-driven form**):
 - **Amendment No** auto `RA-n` / display auto-assigned (disabled).
 - **Original Shift** auto from published cell lookup (disabled). Extra Duty may have no cell.
 - Type shows a short hint strip; visible fields change with type:
-  - **Shift Change** → **Published Duty** Combobox (`originalShiftTypeId`) + Amended Shift; summary card; conflict strip (same type / INT-R4)
-  - **Shift Swap** → **Published Duty** for primary + **Swap With Duty** Combobox (other published/amended duties that day; stores partner `staffId` + partner shift in `amendedShiftTypeId`); dual cards
-  - **Staff Replacement** → **Published Duty** + Replacement Staff Combobox (**free that day only**; same shift kept); dual cards
-  - **Duty Cancellation** → **Shift to Cancel** Combobox (`originalShiftTypeId`); summary card; Approve deletes that specific cell
+  - **Shift Change** → **Published Duty** Combobox (`originalShiftTypeId`) + Amended Shift; summary card; conflict strip (same type / INT-R4 / overlap)
+  - **Shift Swap** → **Published Duty** for primary + **Swap With Duty** Combobox (other published/amended duties that day; stores partner `staffId` + partner shift in `amendedShiftTypeId`); dual cards; conflict strip on **both** sides (partner gets primary shift; primary gets partner shift)
+  - **Staff Replacement** → **Published Duty** + Replacement Staff Combobox (**free that day only**; same shift kept); dual cards; conflict strip on **replacement** staff for the kept shift
+  - **Duty Cancellation** → **Shift to Cancel** Combobox (`originalShiftTypeId`); summary card; info-only conflict strip (remaining duties after cancel; never blocks); Approve deletes that specific cell
   - **Location Change** → **Published Duty** + Duty Department / optional Location → Zone / Unit–Room cascade; Approve writes Zone/Room FKs + dept name snapshot (no allocation `locationId`)
   - **Extra Duty** → Amended Shift; published cell optional; conflict strip (same type / INT-R4 / time overlap). **Approve always creates** a new `amended` allocation (never overwrites an existing cell that day)
 - **INT-L2** leave + weekly-off soft warn + Continue (`acknowledgedWarnings`) on create/update **and header Approve**; Swap checks both staff; Replacement checks incoming partner too.
@@ -1885,14 +1885,14 @@ Operational Load / allocate draft / publish / fill / copy / View / Auto Assign (
 
 | Status | Notes |
 |--------|--------|
-| **Complete** | CRUD + Approve applies to published cell / Reject leaves cell; type-driven form; multi-duty published-cell picker; swap partner duty via `amendedShiftTypeId`; Duty place FKs; dual cards; leave+weekly-off soft warn on create/update **and batch Approve**; Extra Duty **always creates** a new amended cell (same-type / day-limit / overlap guards); Shift Change conflict strip; export |
+| **Complete** | CRUD + Approve applies to published cell / Reject leaves cell; type-driven form; multi-duty published-cell picker; swap partner duty via `amendedShiftTypeId`; Duty place FKs; dual cards; leave+weekly-off soft warn on create/update **and batch Approve**; Extra Duty **always creates** a new amended cell (same-type / day-limit / overlap guards); conflict strip on Shift Change / Extra Duty / Replacement / Swap (dual) / Cancellation (info-only); export. **Polish:** reject remarks required; Unit / Designation / Staff Grade master filters; leave + gazetted holiday browse badges on the register; procedure accordion |
 
 **Related features to add**
 
 | Feature | Owner / notes |
 |---------|----------------|
 | Multi-step approval workflow | **Not** in v1 |
-| Notify affected staff / supervisors on Approve | Optional (product) |
+| Notify affected staff / supervisors on Approve | Optional (product) — UI no longer claims notify in v1 |
 | Multi-site place constraints beyond institution-scoped dept list | Optional polish |
 
 ### 11.6 Night Shifts — `/night-shifts` ✅
@@ -1972,4 +1972,4 @@ Operational Load / allocate draft / publish / fill / copy / View / Auto Assign (
 
 **Summary:** Roster & Shifts core ✅ · remain = **OT + Payroll + HR Admin follow-ons** (and optional product later). Attendance Confirm to Duty and Leave lieu grant/spend are done. Prefer this section + §11.1–§11.10 over older “toast / Phase 0” lines when they disagree.
 
-*Last updated: Dec 2026 — Roster & Shifts v1 closed (§11.11); Duty Roster leave + gazetted holiday browse on List/Days/Weeks/Months. In-app Guide at `/roster-shifts`. Remaining cross-module: OT Process Staff Shift, Payroll `sendToPayroll`, HR Admin follow-ons.*
+*Last updated: Dec 2026 — Roster & Shifts v1 closed (§11.11); Roster Amendments conflict strip on Swap / Replacement / Cancellation. In-app Guide at `/roster-shifts`. Remaining cross-module: OT Process Staff Shift, Payroll `sendToPayroll`, HR Admin follow-ons.*

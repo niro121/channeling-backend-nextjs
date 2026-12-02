@@ -54,6 +54,9 @@ function listParams(params: GetRosterAmendmentsParams): GetRosterAmendmentsParam
     staffSearch: params.staffSearch,
     staffId: params.staffId,
     department: params.department,
+    unit: params.unit,
+    designation: params.designation,
+    staffGrade: params.staffGrade,
     amendmentType: params.amendmentType,
     status: params.status,
     fromDate: params.fromDate,
@@ -244,6 +247,7 @@ export async function getRosterAmendmentConflictPreviewAction(input: {
   dutyDate: Date | string;
   shiftTypeId?: string | null;
   excludeAllocationId?: string | null;
+  mode?: 'mutate' | 'info';
 }) {
   try {
     await requirePermission('shift-roster', 'view');
