@@ -10,6 +10,7 @@ import {
   validateBillEditValues,
 } from '@/lib/patient-bills/edit-request';
 import {
+  APPROVE_PATIENT_BILL_EDIT,
   BILL_EDIT_FIELD_LABELS,
   BILL_EDIT_REQUEST_STATUS,
   type BillEditField,
@@ -19,6 +20,12 @@ import {
   type BillEditValues,
   type RequestBillEditInput,
 } from '@/types/patient-bill-edit-request';
+import { NOTIFICATION_TYPES, REFERENCE_TYPES } from '@/types/notification';
+import { createNotification } from '@/services/notification.service';
+import {
+  getUsersWithApprovePermission,
+  notifyUsers,
+} from '@/services/notifications/approver-recipients.service';
 
 export type BillEditActor = { id: string; name: string | null };
 
@@ -202,6 +209,16 @@ export async function requestBillEdit(
       metadata: { requestId: created.id, changedFields, remarks },
     });
 
+    const requesterName = actor.name?.trim() || 'A cashier';
+    const managerIds = await getUsersWithApprovePermission(APPROVE_PATIENT_BILL_EDIT, actor.id);
+    await notifyUsers(managerIds, {
+      type: NOTIFICATION_TYPES.ApprovalRequested,
+      title: 'New bill edit request',
+      message: `${requesterName} requested edits on bill ${bill.billNumber} (${changeSummary(changedFields)}). Review it in Approval Center.`,
+      referenceType: REFERENCE_TYPES.PatientBillEditRequest,
+      referenceId: created.id,
+    });
+
     return { success: true, id: created.id };
   } catch (error: unknown) {
     console.error('requestBillEdit error', error);
@@ -238,6 +255,20 @@ export async function withdrawBillEditRequest(
       entityId: row.billId,
       importance: 'high',
       metadata: { requestId, changedFields: row.changedFields },
+    });
+
+    const requesterName = actor.name?.trim() || 'The requester';
+    const bill = await prisma.patientBill.findUnique({
+      where: { id: row.billId },
+      select: { billNumber: true },
+    });
+    const managerIds = await getUsersWithApprovePermission(APPROVE_PATIENT_BILL_EDIT, actor.id);
+    await notifyUsers(managerIds, {
+      type: NOTIFICATION_TYPES.ApprovalWithdrawn,
+      title: 'Bill edit request withdrawn',
+      message: `${requesterName} withdrew the edit request on bill ${bill?.billNumber ?? row.billId}.`,
+      referenceType: REFERENCE_TYPES.PatientBillEditRequest,
+      referenceId: requestId,
     });
 
     return { success: true, id: requestId };
@@ -291,6 +322,20 @@ export async function rejectBillEditRequest(
         reason: rejectReason,
         requestedBy: row.requestedBy,
       },
+    });
+
+    const rejectorName = actor.name?.trim() || 'A manager';
+    const bill = await prisma.patientBill.findUnique({
+      where: { id: row.billId },
+      select: { billNumber: true },
+    });
+    await createNotification({
+      userId: row.requestedBy,
+      type: NOTIFICATION_TYPES.ApprovalRejected,
+      title: 'Bill edit request rejected',
+      message: `${rejectorName} rejected your edit on bill ${bill?.billNumber ?? row.billId}. Reason: ${rejectReason}`,
+      referenceType: REFERENCE_TYPES.PatientBillEditRequest,
+      referenceId: requestId,
     });
 
     return { success: true, id: requestId };
@@ -404,6 +449,16 @@ export async function approveBillEditRequest(
         previousValues,
         proposedValues,
       },
+    });
+
+    const approverName = actor.name?.trim() || 'A manager';
+    await createNotification({
+      userId: row.requestedBy,
+      type: NOTIFICATION_TYPES.ApprovalApproved,
+      title: 'Bill edit request approved',
+      message: `${approverName} approved your edits on bill ${bill.billNumber} (${changeSummary(row.changedFields)}).`,
+      referenceType: REFERENCE_TYPES.PatientBillEditRequest,
+      referenceId: requestId,
     });
 
     return { success: true, id: requestId };
