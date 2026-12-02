@@ -25,6 +25,7 @@ type ReportLimitKey =
   | 'completed_handovers'
   | 'unreconciled_handovers'
   | 'approval_requests'
+  | 'shift_end_date_manual_edit'
   | 'channel_report_receipt_wise'
   | 'room_occupancy'
   | 'no_show_patient'
