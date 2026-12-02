@@ -50,12 +50,16 @@ export async function closePatientBill(
     }
 
     const dueAtClose = Math.max(0, bill.outstandingAmount ?? 0);
+    const closedAt = new Date();
 
     await prisma.patientBill.update({
       where: { id: bill.id },
       data: {
         status: 'closed',
         dueAtClose: dueAtClose > 0 ? dueAtClose : null,
+        closedAt,
+        closedBy: updatedBy ?? undefined,
+        closedByName: updatedByName ?? undefined,
         // Print counters start at zero for every closed bill. The first print is the original.
         originalPrintCount: 0,
         duplicatePrintCount: 0,

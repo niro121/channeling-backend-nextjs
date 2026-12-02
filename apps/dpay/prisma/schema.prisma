@@ -37,6 +37,9 @@ model PatientBill {
   canceledAt        DateTime?
   canceledBy        String?  @db.ObjectId
   canceledByName    String?
+  closedAt          DateTime?
+  closedBy          String?  @db.ObjectId
+  closedByName      String?
   createdBy         String?  @db.ObjectId
   createdByName     String?
   createdAt         DateTime @default(now())

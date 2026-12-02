@@ -161,7 +161,7 @@ function ActivityEntry({
   isLast: boolean;
 }) {
   const visual = actionVisual(entry.action);
-  const when = format(new Date(entry.createdAt), 'dd MMM yyyy HH:mm');
+  const when = format(new Date(entry.createdAt), 'dd MMM yyyy HH:mm:ss');
   const who = entry.userName?.trim() || 'Unknown user';
   const details = metadataSummary(entry);
 
