@@ -11,6 +11,7 @@ import { NightShiftsHeaderActions } from './header-actions';
 import SectionNightFilters, {
   type NightFilterValues
 } from './section-night-filters';
+import SectionNightInstructions from './section-night-instructions';
 import SectionNightRegister from './section-night-register';
 import SectionNightSummary from './section-night-summary';
 import SheetNightShiftForm from './sheet-night-shift-form';
@@ -58,13 +59,16 @@ function NightShiftsWorkspaceInner({
 
       <SectionNightSummary summary={summary} />
 
+      <SectionNightInstructions />
+
       <SectionNightFilters
         initial={initialFilters}
         departmentOptions={filterOptions.departments}
         unitOptions={filterOptions.units}
+        designationOptions={filterOptions.designations}
+        staffGradeOptions={filterOptions.staffGrades}
         shiftTypeOptions={filterOptions.shiftTypes}
         statusOptions={filterOptions.statuses}
-        salaryCycleOptions={[]}
       />
 
       <SectionNightRegister

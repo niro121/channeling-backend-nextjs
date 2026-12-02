@@ -1253,6 +1253,10 @@ export type NightShiftRecord = RosterAuditFields & {
   payrollReady: boolean;
   status: RosterAllocationStatus | string;
   remarks: string;
+  /** Approved Leave Application covers this night duty's roster day. */
+  hasApprovedLeave?: boolean;
+  /** Gazetted holiday name for the shift calendar day, when any. */
+  holidayName?: string | null;
 };
 
 export type NightShiftSummary = {
@@ -1271,6 +1275,8 @@ export type GetNightShiftsParams = {
   toDate?: string;
   department?: string;
   unit?: string;
+  designation?: string;
+  staffGrade?: string;
   shiftTypeId?: string;
   staffSearch?: string;
   status?: string;
@@ -1294,6 +1300,8 @@ export type NightShiftPayload = {
 export type NightShiftFilterOptions = {
   departments: RosterFilterOption[];
   units: RosterFilterOption[];
+  designations: RosterFilterOption[];
+  staffGrades: RosterFilterOption[];
   shiftTypes: RosterFilterOption[];
   statuses: RosterFilterOption[];
 };

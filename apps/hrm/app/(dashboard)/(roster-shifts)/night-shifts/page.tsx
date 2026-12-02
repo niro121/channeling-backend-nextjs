@@ -25,6 +25,8 @@ type SearchParams = {
     toDate?: string;
     department?: string;
     unit?: string;
+    designation?: string;
+    staffGrade?: string;
     shiftTypeId?: string;
     staffSearch?: string;
     status?: string;
@@ -64,6 +66,8 @@ export default async function NightShiftsPage({ searchParams }: SearchParams) {
     toDate: params?.toDate,
     department: params?.department,
     unit: params?.unit,
+    designation: params?.designation,
+    staffGrade: params?.staffGrade,
     shiftTypeId: params?.shiftTypeId,
     staffSearch: params?.staffSearch,
     status: params?.status
@@ -74,10 +78,11 @@ export default async function NightShiftsPage({ searchParams }: SearchParams) {
     toDate: params?.toDate ? new Date(params.toDate) : null,
     departmentId: params?.department ?? '',
     unitId: params?.unit ?? '',
+    designationId: params?.designation ?? '',
+    staffGradeId: params?.staffGrade ?? '',
     shiftTypeId: params?.shiftTypeId ?? '',
     staffSearch: params?.staffSearch ?? '',
-    statusId: params?.status ?? '',
-    salaryCycleId: ''
+    statusId: params?.status ?? ''
   };
 
   const [listRes, filterRes, formOptionsRes] = await Promise.all([
@@ -92,10 +97,19 @@ export default async function NightShiftsPage({ searchParams }: SearchParams) {
     ? EMPTY_SUMMARY
     : (listRes.data?.summary ?? EMPTY_SUMMARY);
   const filterOptions = filterRes.isError
-    ? { departments: [], units: [], shiftTypes: [], statuses: [] }
+    ? {
+        departments: [],
+        units: [],
+        designations: [],
+        staffGrades: [],
+        shiftTypes: [],
+        statuses: []
+      }
     : (filterRes.data ?? {
         departments: [],
         units: [],
+        designations: [],
+        staffGrades: [],
         shiftTypes: [],
         statuses: []
       });
@@ -134,6 +148,8 @@ export default async function NightShiftsPage({ searchParams }: SearchParams) {
         nightAllowance: formatNightMoney(row.nightAllowance),
         mealAllowance: formatNightMoney(row.mealAllowance),
         consecutiveNights: row.consecutiveNights,
+        approvedLeave: row.hasApprovedLeave ? 'Yes' : 'No',
+        holiday: row.holidayName ?? '',
         payrollReady: row.payrollReady ? 'Yes' : 'No',
         status: statusLabels[row.status] ?? row.status,
         updatedBy: row.updatedUser?.name ?? '',

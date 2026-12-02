@@ -17,19 +17,21 @@ export type NightFilterValues = {
   toDate: Date | null;
   departmentId: string;
   unitId: string;
+  designationId: string;
+  staffGradeId: string;
   shiftTypeId: string;
   staffSearch: string;
   statusId: string;
-  salaryCycleId: string;
 };
 
 type SectionNightFiltersProps = {
   initial?: Partial<NightFilterValues>;
   departmentOptions: RosterFilterOption[];
   unitOptions: RosterFilterOption[];
+  designationOptions: RosterFilterOption[];
+  staffGradeOptions: RosterFilterOption[];
   shiftTypeOptions: RosterFilterOption[];
   statusOptions: RosterFilterOption[];
-  salaryCycleOptions: RosterFilterOption[];
 };
 
 function parseLocalDate(iso?: string): Date | null {
@@ -52,19 +54,21 @@ function SectionNightFiltersInner({
   initial = {},
   departmentOptions,
   unitOptions,
+  designationOptions,
+  staffGradeOptions,
   shiftTypeOptions,
-  statusOptions,
-  salaryCycleOptions
+  statusOptions
 }: SectionNightFiltersProps) {
   const initialValues = {
     fromDate: toIso(initial.fromDate ?? null),
     toDate: toIso(initial.toDate ?? null),
     department: initial.departmentId ?? '',
     unit: initial.unitId ?? '',
+    designation: initial.designationId ?? '',
+    staffGrade: initial.staffGradeId ?? '',
     shiftTypeId: initial.shiftTypeId ?? '',
     staffSearch: initial.staffSearch ?? '',
-    status: initial.statusId ?? '',
-    salaryCycle: initial.salaryCycleId ?? ''
+    status: initial.statusId ?? ''
   };
 
   return (
@@ -153,6 +157,32 @@ function SectionNightFiltersInner({
             </div>
             <div className="space-y-2">
               <Label className="text-xs uppercase text-muted-foreground">
+                Select Designation
+              </Label>
+              <Combobox
+                label="Designation"
+                options={designationOptions}
+                value={values.designation ?? ''}
+                defaultValue=""
+                onChange={(value) => setValue('designation', value)}
+                clearable
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Select Staff Grade
+              </Label>
+              <Combobox
+                label="Staff Grade"
+                options={staffGradeOptions}
+                value={values.staffGrade ?? ''}
+                defaultValue=""
+                onChange={(value) => setValue('staffGrade', value)}
+                clearable
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
                 Select Shift Type
               </Label>
               <Combobox
@@ -192,19 +222,6 @@ function SectionNightFiltersInner({
                 value={values.status ?? ''}
                 defaultValue=""
                 onChange={(value) => setValue('status', value)}
-                clearable
-              />
-            </div>
-            <div className="space-y-2">
-              <Label className="text-xs uppercase text-muted-foreground">
-                Select Salary Cycle
-              </Label>
-              <Combobox
-                label="Salary Cycle"
-                options={salaryCycleOptions}
-                value={values.salaryCycle ?? ''}
-                defaultValue=""
-                onChange={(value) => setValue('salaryCycle', value)}
                 clearable
               />
             </div>

@@ -728,14 +728,18 @@ Night duty register derived from the Duty Roster. Same permission (`shift-roster
 │           612             │ │          94           │ │  LKR 1.48 M │ │    6     │
 └───────────────────────────┘ └───────────────────────┘ └─────────────┘ └──────────┘
 
+┌─ Procedure accordion ─────────────────────────────────────────────────────┐
+│ Add/Edit conflict strip; browse filters; published → Amendments           │
+└───────────────────────────────────────────────────────────────────────────┘
+
 ┌─ Search & Filters ────────────────────────────────────────────────────────┐
-│ From │ To │ Department │ Unit │ Shift Type │ Staff │ Status │ Salary Cycle│
+│ From │ To │ Dept │ Unit │ Designation │ Grade │ Shift Type │ Staff │ Status│
 │ [ Search ] [ Clear ]                                                      │
 └───────────────────────────────────────────────────────────────────────────┘
 
 ┌─ Night Shift Register (CommonDataTable) ──────────────────────────────────┐
 │ Banner: consecutive nights > 3             [ Columns ] [ Print/PDF/Excel ]│
-│ Staff │ Dept │ Unit │ Date │ Night Shift │ Hours │ OT │ Allowances │ …    │
+│ Staff │ Dept │ Unit │ Date (+ leave/holiday) │ Night Shift │ Hours │ …    │
 │ Consecutive │ Payroll Ready │ Status │ Updated │ Created │ Actions        │
 └───────────────────────────────────────────────────────────────────────────┘
 ```
@@ -745,13 +749,14 @@ Key files under `app/(dashboard)/(roster-shifts)/night-shifts/`:
 | File | Role |
 |------|------|
 | `page.tsx` | Access check + server actions (list, filters, form options, export) |
-| `night-shifts-workspace.tsx` | Provider, header, filters, register, sheets |
+| `night-shifts-workspace.tsx` | Provider, header, instructions, filters, register, sheets |
 | `night-shifts-ui-context.tsx` | Open Add / Edit / History |
 | `header-actions.tsx` | **Add Night Shift** (no Print/Excel/PDF) |
 | `section-night-summary.tsx` | Four count cards |
-| `section-night-filters.tsx` | From / To default empty |
+| `section-night-instructions.tsx` | Procedure accordion |
+| `section-night-filters.tsx` | From / To default empty; Dept/Unit/Designation/Grade masters |
 | `section-night-register.tsx` | `CommonDataTable` + policy banner + export |
-| `columns.tsx` / `record-actions.tsx` | Columns + Edit / Delete / History |
+| `columns.tsx` / `record-actions.tsx` | Columns + leave/holiday badges + Edit / Delete / History |
 | `sheet-night-shift-form.tsx` | Add / Edit form |
 | `sheet-night-shift-history.tsx` | Timeline history; **Cancel only** |
 
@@ -782,7 +787,7 @@ Sticky sheet header. Save calls create/update actions.
 
 ### 2F.3 Register
 
-Columns include **Updated** and **Created**. Default From / To empty.
+Columns include **Updated** and **Created**. Default From / To empty. Amber **Approved leave** and rose **Holiday** badges under Shift Date (Duty / Amendments parity). Filters: Department / Unit (masters + legacy dual-read), Designation / Staff Grade, Shift Type, status. No Salary Cycle filter in v1 (payroll cycle not wired).
 
 ---
 
@@ -1023,6 +1028,7 @@ app/(dashboard)/(roster-shifts)/night-shifts/
   night-shifts-ui-context.tsx
   header-actions.tsx
   section-night-summary.tsx
+  section-night-instructions.tsx
   section-night-filters.tsx
   section-night-register.tsx
   columns.tsx
@@ -1899,7 +1905,7 @@ Operational Load / allocate draft / publish / fill / copy / View / Auto Assign (
 
 | Status | Notes |
 |--------|--------|
-| **Complete** | Live register from night-flagged allocations; consecutive-nights badge; export |
+| **Complete** | Live register from night-flagged allocations; consecutive-nights badge; conflict strip + leave/weekly-off soft warn; published lock; export. **Polish:** Dept / Unit / Designation / Staff Grade master filters (legacy dual-read); leave + gazetted holiday browse badges; procedure accordion; Salary Cycle filter removed (not wired) |
 
 **Related features to add**
 
