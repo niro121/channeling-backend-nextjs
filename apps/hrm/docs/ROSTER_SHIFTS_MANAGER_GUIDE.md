@@ -804,14 +804,18 @@ Cross-midnight shifts with day-split hours. Same permission (`shift-roster`). Re
 │        248         │ │        2,412         │ │      386       │ │      3      │
 └────────────────────┘ └──────────────────────┘ └────────────────┘ └─────────────┘
 
+┌─ Procedure accordion ─────────────────────────────────────────────────────┐
+│ Add/Edit conflict strip; browse filters; Recalculate Splits               │
+└───────────────────────────────────────────────────────────────────────────┘
+
 ┌─ Search & Filters ────────────────────────────────────────────────────────┐
-│ From │ To │ Department │ Unit │ Shift Type │ Allocation │ Staff │ Status  │
+│ From │ To │ Dept │ Unit │ Designation │ Grade │ Shift │ Alloc │ Staff │ … │
 │ [ Search ] [ Clear ]                                                      │
 └───────────────────────────────────────────────────────────────────────────┘
 
 ┌─ Overnight Shift Register (CommonDataTable) ──────────────────────────────┐
 │ Green banner: hours split at midnight      [ Columns ] [ Print/PDF/Excel ]│
-│ Staff │ Dept │ Unit │ Start │ End │ Day1 │ Day2 │ Total │ Attendance │ …  │
+│ Staff │ Dept │ Unit │ Start (+ leave/holiday) │ End │ Day1 │ Day2 │ …     │
 │ OT │ Allowance │ Payroll Ready │ Status │ Updated │ Created │ Actions     │
 └───────────────────────────────────────────────────────────────────────────┘
 ```
@@ -821,13 +825,14 @@ Key files under `app/(dashboard)/(roster-shifts)/overnight-shifts/`:
 | File | Role |
 |------|------|
 | `page.tsx` | Access check + server actions (list, filters, form options, export) |
-| `overnight-shifts-workspace.tsx` | Provider, header, filters, register, sheets |
+| `overnight-shifts-workspace.tsx` | Provider, header, instructions, filters, register, sheets |
 | `overnight-shifts-ui-context.tsx` | Open Add / Edit / History |
 | `header-actions.tsx` | **Add Overnight Shift**, **Recalculate Splits** (live) |
 | `section-overnight-summary.tsx` | Four count cards |
-| `section-overnight-filters.tsx` | From / To default empty |
+| `section-overnight-instructions.tsx` | Procedure accordion |
+| `section-overnight-filters.tsx` | From / To default empty; Dept/Unit/Designation/Grade masters |
 | `section-overnight-register.tsx` | `CommonDataTable` + split banner + export |
-| `columns.tsx` / `record-actions.tsx` | Columns + Edit / Delete / History |
+| `columns.tsx` / `record-actions.tsx` | Columns + leave/holiday badges + Edit / Delete / History |
 | `sheet-overnight-form.tsx` | Add / Edit form + auto-split |
 | `sheet-overnight-history.tsx` | Timeline history; **Cancel only** |
 
@@ -862,7 +867,7 @@ Sticky sheet header. Save calls create/update actions.
 
 ### 2G.3 Register
 
-Columns include **Updated** and **Created**. Default From / To empty.
+Columns include **Updated** and **Created**. Default From / To empty. Amber **Approved leave** and rose **Holiday** badges under Shift Start (Night / Duty parity). Filters: Department / Unit (masters + legacy dual-read), Designation / Staff Grade, Shift Type, Allocation, status.
 
 ---
 
@@ -1043,6 +1048,7 @@ app/(dashboard)/(roster-shifts)/overnight-shifts/
   overnight-shifts-ui-context.tsx
   header-actions.tsx
   section-overnight-summary.tsx
+  section-overnight-instructions.tsx
   section-overnight-filters.tsx
   section-overnight-register.tsx
   columns.tsx
@@ -1918,7 +1924,7 @@ Operational Load / allocate draft / publish / fill / copy / View / Auto Assign (
 
 | Status | Notes |
 |--------|--------|
-| **Complete** | Live register; day-split store; Recalculate Splits; export; ShiftType times enforced; dept/unit name resolve; Edit → Duty place deep-link; conflict strip (same type / INT-R4) + leave/weekly-off soft warn; Add refuses same staff+date+**shiftType** |
+| **Complete** | Live register; day-split store; Recalculate Splits; export; ShiftType times enforced; dept/unit name resolve; Edit → Duty place deep-link; conflict strip (same type / INT-R4) + leave/weekly-off soft warn; Add refuses same staff+date+**shiftType**. **Polish:** Dept / Unit / Designation / Staff Grade master filters (legacy dual-read); leave + gazetted holiday browse badges; procedure accordion |
 
 **Nothing left inside Roster & Shifts for this screen.** Remaining items are owned elsewhere:
 
@@ -1927,7 +1933,6 @@ Operational Load / allocate draft / publish / fill / copy / View / Auto Assign (
 | `sendToPayroll` → real payroll post | Payroll (flag only in v1) |
 | Attendance allocation date sync from Daily Attendance confirm | Attendance (same confirm wave as Duty) |
 | Richer Conflicts summary card | Optional polish (current count is thin) — not required to close D10 |
-| Dept / Unit master filter options | Shared HR Admin masters backlog (§11.9) |
 
 ### 11.8 Public Holiday Shifts — `/public-holiday-shifts` ✅
 

@@ -1399,6 +1399,10 @@ export type OvernightShiftRecord = RosterAuditFields & {
   autoSplit: boolean;
   status: RosterAllocationStatus | string;
   remarks: string;
+  /** Approved Leave Application covers this overnight duty's start roster day. */
+  hasApprovedLeave?: boolean;
+  /** Gazetted holiday name for the start calendar day, when any. */
+  holidayName?: string | null;
 };
 
 export type OvernightShiftSummary = {
@@ -1416,6 +1420,8 @@ export type GetOvernightShiftsParams = {
   toDate?: string;
   department?: string;
   unit?: string;
+  designation?: string;
+  staffGrade?: string;
   shiftTypeId?: string;
   allocationDate?: string;
   staffSearch?: string;
@@ -1469,6 +1475,8 @@ export type OvernightShiftConflictPreview = {
 export type OvernightShiftFilterOptions = {
   departments: RosterFilterOption[];
   units: RosterFilterOption[];
+  designations: RosterFilterOption[];
+  staffGrades: RosterFilterOption[];
   shiftTypes: RosterFilterOption[];
   allocationOptions: RosterFilterOption[];
   statuses: RosterFilterOption[];

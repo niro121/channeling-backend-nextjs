@@ -92,7 +92,7 @@ const PROCESS_STEPS: ProcessStep[] = [
   {
     n: 6,
     title: 'Derived registers',
-    body: 'Night, Overnight, and Public Holiday Shifts are views / add paths on the same allocations (flags, day-split, holiday dates). Night has master Dept/Unit/Designation/Grade filters and leave/holiday browse badges. Grant Lieu Leave on PH credits the Leave Lieu bank (see Lieu section below).',
+    body: 'Night, Overnight, and Public Holiday Shifts are views / add paths on the same allocations (flags, day-split, holiday dates). Night and Overnight have master Dept/Unit/Designation/Grade filters and leave/holiday browse badges. Grant Lieu Leave on PH credits the Leave Lieu bank (see Lieu section below).',
     href: '/public-holiday-shifts',
     linkLabel: 'Open Public Holiday Shifts'
   }
@@ -209,7 +209,7 @@ const MODULES: ModuleCard[] = [
     href: '/overnight-shifts',
     title: 'Overnight Shifts',
     description:
-      'Overnight-flagged allocations with stored day-split hours and Recalculate Splits.',
+      'Overnight-flagged allocations; day-split + Recalculate Splits; master Dept/Unit/Designation/Grade filters; leave + holiday browse; conflict strip; sendToPayroll flag only.',
     step: 'Derived',
     icon: <MoonStar className="h-5 w-5" />,
     writeHint: 'add / edit / delete'
