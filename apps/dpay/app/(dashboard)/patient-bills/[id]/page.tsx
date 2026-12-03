@@ -4,6 +4,7 @@ import { getPatientBillEditSummaryAction } from '@/app/actions/patient-bills/bil
 import { getBillApprovalSummaryAction } from '@/app/actions/patient-bills/bill-approval-request.actions';
 import { PatientBillDetailView } from '@/components/patient-bills/patient-bill-detail';
 import { fetchServerSession } from '@/lib/session';
+import { userTypes } from '@/lib/roles';
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -30,6 +31,7 @@ export default async function PatientBillDetailPage({ params }: PageProps) {
       editRequests={editSummary}
       approvals={approvalSummary}
       currentUserId={session?.user?.id ?? null}
+      canReopenClosedBill={session?.user?.userType === userTypes.admin}
     />
   );
 }

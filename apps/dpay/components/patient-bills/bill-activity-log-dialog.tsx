@@ -42,6 +42,7 @@ function actionLabel(action: string): string {
     'patient-bills.patient-bill.overpayment.refunded': 'Overpayment refunded',
     'patient-bills.patient-bill.cancelled': 'Bill cancelled',
     'patient-bills.patient-bill.closed': 'Bill closed',
+    'patient-bills.patient-bill.reopened': 'Bill reopened',
     'patient-bills.patient-bill.visited': 'Bill viewed',
     'patient-bills.patient-bill.edit-request.requested': 'Edit requested',
     'patient-bills.patient-bill.edit-request.approved': 'Edit approved and applied',

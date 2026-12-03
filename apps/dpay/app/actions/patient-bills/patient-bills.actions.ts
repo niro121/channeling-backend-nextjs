@@ -13,11 +13,14 @@ import { addPatientBillLineItem } from '@/services/patient-bills/add-patient-bil
 import { removePatientBillLineItem } from '@/services/patient-bills/remove-patient-bill-line-item.service';
 import { recordPatientBillPayment } from '@/services/patient-bills/record-patient-bill-payment.service';
 import { closePatientBill } from '@/services/patient-bills/close-patient-bill.service';
+import { reopenPatientBill } from '@/services/patient-bills/reopen-patient-bill.service';
 import { markPatientBillPrinted } from '@/services/patient-bills/mark-patient-bill-printed.service';
 import { getPatientBillLineItemHistory } from '@/services/patient-bills/get-line-item-history.service';
 import { getBillActivityLogs } from '@/services/patient-bills/get-bill-activity-logs.service';
+import { expireOpenOriginalCopyApprovals } from '@/services/patient-bill-approval-requests/patient-bill-approval-request.service';
 import { isOverpaymentRefundReceipt } from '@/lib/patient-bills/overpayment-refund';
 import { logActivityNonBlocking } from '@/lib/activity-log';
+import { userTypes } from '@/lib/roles';
 import type {
   AddPatientBillLineItemInput,
   GetPatientBillsParams,
@@ -253,6 +256,48 @@ export async function closePatientBillAction(billId: string) {
       entityType: 'PatientBill',
       entityId: billId,
       importance: 'high',
+    });
+  }
+
+  return result;
+}
+
+/**
+ * Admin-only: reverse a closed patient bill back to an open payment status.
+ */
+export async function reopenPatientBillAction(billId: string) {
+  const session = await fetchServerSession();
+  if (!session?.user?.id) {
+    return { success: false as const, message: 'You must be logged in to reopen a patient bill.' };
+  }
+  if (session.user.userType !== userTypes.admin) {
+    return {
+      success: false as const,
+      message: 'Only admins can reverse the close status of a patient bill.',
+    };
+  }
+
+  const result = await reopenPatientBill(
+    billId,
+    session.user.id,
+    session.user.name ?? null
+  );
+
+  if (result.success) {
+    await expireOpenOriginalCopyApprovals(billId, 'Bill was reopened', {
+      id: session.user.id,
+      name: session.user.name ?? null,
+    });
+    revalidatePath('/patient-bills');
+    revalidatePath(`/patient-bills/${billId}`);
+
+    logActivityNonBlocking({
+      userId: session.user.id,
+      action: 'patient-bills.patient-bill.reopened',
+      entityType: 'PatientBill',
+      entityId: billId,
+      importance: 'high',
+      metadata: { status: result.status },
     });
   }
 

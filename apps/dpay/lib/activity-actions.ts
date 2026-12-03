@@ -207,6 +207,11 @@ export const KNOWN_ACTIVITY_ACTIONS: Array<{
     when: 'User closes a paid or over-paid patient bill (does not refund excess)',
   },
   {
+    action: 'patient-bills.patient-bill.reopened',
+    importance: 'high',
+    when: 'Admin reverses close status so the bill is open again for edit / cancel / receipt changes',
+  },
+  {
     action: 'patient-bills.patient-bill.overpayment.refunded',
     importance: 'high',
     when: 'Approved excess refund completed on an open or closed over-paid bill; a dedicated refund receipt is created',

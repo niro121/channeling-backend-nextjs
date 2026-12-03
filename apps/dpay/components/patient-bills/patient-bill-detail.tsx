@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { CheckCircle2, Loader2, Pencil, Printer, Undo2 } from 'lucide-react';
+import { CheckCircle2, Loader2, Pencil, Printer, RotateCcw, Undo2 } from 'lucide-react';
 import { BackButton, Button, useToast } from '@archmage/ui';
 import type { PatientBillDetail } from '@/types/patient-bill';
 import type { BillEditRequestSummary } from '@/types/patient-bill-edit-request';
@@ -25,6 +25,7 @@ import { PaymentDetailsDialog, printPatientReceipt } from './payment-details-dia
 import { RecordPaymentDialog } from './record-payment-dialog';
 import { CancelPatientBillDialog } from './cancel-patient-bill-dialog';
 import { ClosePatientBillDialog } from './close-patient-bill-dialog';
+import { ReopenPatientBillDialog } from './reopen-patient-bill-dialog';
 import { RequestOriginalCopyDialog } from './request-original-copy-dialog';
 import { RefundOverpaymentDialog } from './refund-overpayment-dialog';
 import { BillEditRequestBanner } from './bill-edit-request-banner';
@@ -35,6 +36,8 @@ type PatientBillDetailViewProps = {
   editRequests?: BillEditRequestSummary;
   approvals?: BillApprovalSummary;
   currentUserId?: string | null;
+  /** Admins may reverse close status. */
+  canReopenClosedBill?: boolean;
 };
 
 export function PatientBillDetailView({
@@ -42,10 +45,12 @@ export function PatientBillDetailView({
   editRequests,
   approvals,
   currentUserId,
+  canReopenClosedBill = false,
 }: PatientBillDetailViewProps) {
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [closeOpen, setCloseOpen] = useState(false);
+  const [reopenOpen, setReopenOpen] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
   const { toast } = useToast();
   const [printing, setPrinting] = useState(false);
@@ -131,6 +136,9 @@ export function PatientBillDetailView({
   /** Closed bills cannot be cancelled (including after excess refund). */
   const canCancelBill =
     !isCancelled && !isClosed && !hasOpenApproval && !hasActivePayments;
+  /** Admin-only reverse of close; blocked while a cancel/refund request is open. */
+  const canReopen =
+    canReopenClosedBill && isClosed && !hasOpenApproval;
   /** Next print is a duplicate, so another original needs approval. */
   const nextPrintIsDuplicate = isClosed && bill.printState.nextCopy === 'duplicate';
   const originalCopyRequest = approvals?.originalCopy ?? null;
@@ -170,7 +178,8 @@ export function PatientBillDetailView({
             ) : null}
             {isClosed ? (
               <p className="text-sm text-indigo-800">
-                This bill is closed and can no longer be edited or cancelled.
+                This bill is closed and can no longer be edited or cancelled
+                {canReopenClosedBill ? ' (an admin can reopen it)' : ''}.
                 {overpaidAmount > 0
                   ? ' Excess payment can still be refunded separately below.'
                   : ''}
@@ -260,6 +269,23 @@ export function PatientBillDetailView({
                   Request Original Copy
                 </Button>
               ))}
+            {canReopen && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                type="button"
+                onClick={() => setReopenOpen(true)}
+                title={
+                  hasOpenApproval
+                    ? 'A cancel or refund request is open on this bill'
+                    : 'Reverse close status (admin)'
+                }
+              >
+                <RotateCcw className="h-4 w-4" />
+                Reopen
+              </Button>
+            )}
             {canClose && (
               <Button
                 variant="outline"
@@ -431,6 +457,11 @@ export function PatientBillDetailView({
       <ClosePatientBillDialog
         open={closeOpen}
         onOpenChange={setCloseOpen}
+        bill={bill}
+      />
+      <ReopenPatientBillDialog
+        open={reopenOpen}
+        onOpenChange={setReopenOpen}
         bill={bill}
       />
       <RefundOverpaymentDialog

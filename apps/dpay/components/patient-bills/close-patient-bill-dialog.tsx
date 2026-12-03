@@ -101,8 +101,9 @@ export function ClosePatientBillDialog({
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
           Are you sure you want to close this bill? Once closed, it cannot be edited,
-          cancelled, or have payments/receipts changed individually. Closing does not
-          refund excess payment — you can refund excess later from this closed bill.
+          cancelled, or have payments/receipts changed individually (an admin can reverse
+          the close if needed). Closing does not refund excess payment — you can refund
+          excess later from this closed bill.
         </p>
         {bill.outstandingAmount > 0 ? (
           <p className="text-sm text-indigo-800">

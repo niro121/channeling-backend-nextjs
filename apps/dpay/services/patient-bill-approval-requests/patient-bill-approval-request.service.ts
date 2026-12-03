@@ -522,6 +522,57 @@ export async function withdrawBillApproval(
   }
 }
 
+/**
+ * Withdraws open original-copy requests when a closed bill is reopened.
+ * Original copies only apply while closed, so pending/approved grants must not linger.
+ * Never throws.
+ */
+export async function expireOpenOriginalCopyApprovals(
+  billId: string,
+  reason: string,
+  actor?: BillApprovalActor | null
+): Promise<void> {
+  if (!billId?.trim()) return;
+  try {
+    const open = await prisma.patientBillApprovalRequest.findMany({
+      where: {
+        billId,
+        type: BILL_APPROVAL_TYPE.ORIGINAL_COPY,
+        status: { in: OPEN_STATUS },
+      },
+      select: { id: true },
+    });
+    if (open.length === 0) return;
+
+    await prisma.patientBillApprovalRequest.updateMany({
+      where: {
+        billId,
+        type: BILL_APPROVAL_TYPE.ORIGINAL_COPY,
+        status: { in: OPEN_STATUS },
+      },
+      data: {
+        status: BILL_APPROVAL_STATUS.WITHDRAWN,
+        withdrawnAt: new Date(),
+      },
+    });
+
+    if (actor?.id) {
+      for (const request of open) {
+        logActivityNonBlocking({
+          userId: actor.id,
+          action: activityAction(BILL_APPROVAL_TYPE.ORIGINAL_COPY, 'withdrawn'),
+          entityType: ACTIVITY_ENTITY,
+          entityId: billId,
+          importance: 'medium',
+          metadata: { requestId: request.id, reason },
+        });
+      }
+    }
+  } catch (error: unknown) {
+    console.error('expireOpenOriginalCopyApprovals error', error);
+  }
+}
+
 /** Approving does not post anything. The requester completes it on their own shift. */
 export async function approveBillApproval(
   requestId: string,
