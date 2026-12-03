@@ -127,6 +127,8 @@ export const ROUTE_TO_RESOURCE: Record<string, string> = {
   '/locations': 'organizations',
   '/zones': 'organizations',
   '/rooms': 'organizations',
+  // Settings (shared resource for future settings modules)
+  '/timeframe-policy': 'settings',
 };
 
 export const ROUTE_REQUIRED_ACTION: Partial<Record<string, string>> = {};

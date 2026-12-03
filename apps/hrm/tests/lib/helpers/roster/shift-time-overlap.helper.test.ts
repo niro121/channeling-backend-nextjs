@@ -114,7 +114,7 @@ describe('shiftsOverlap', () => {
   });
 
   // Clock-only helper: both windows are measured from the same day start.
-  // Cross-date overlap lives in timeframe-policy.helper (dutyWindowsOverlap).
+  // Cross-date overlap lives in timeframe-policy/timeframe-policy.helper (dutyWindowsOverlap).
   it('does not compare an overnight tail with another clock window by itself', () => {
     expect(overlap(['19:00', '07:00'], ['06:00', '14:00'])).toBe(false);
   });

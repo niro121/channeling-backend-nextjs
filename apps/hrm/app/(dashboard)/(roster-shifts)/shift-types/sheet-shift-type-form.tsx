@@ -19,7 +19,7 @@ import {
 } from '@archmage/ui';
 import { formatAuditDateTime } from '@/lib/utils/date';
 import { calcTotalWorkingHours } from '@/lib/helpers/roster/shift-duration.helper';
-import { explainShiftTypeWindow } from '@/lib/helpers/timeframe-policy.helper';
+import { explainShiftTypeWindow } from '@/lib/helpers/timeframe-policy/timeframe-policy.helper';
 import {
   shiftTypeFormValuesToPayload,
   shiftTypeRecordToFormValues

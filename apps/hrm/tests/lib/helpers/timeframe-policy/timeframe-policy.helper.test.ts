@@ -7,7 +7,7 @@ import {
   explainShiftTypeWindow,
   minRestShortfallMinutes,
   rosterDayOfStart
-} from '@/lib/helpers/timeframe-policy.helper';
+} from '@/lib/helpers/timeframe-policy/timeframe-policy.helper';
 
 describe('explainShiftTypeWindow', () => {
   it('allows shifts inside one roster day', () => {
@@ -134,5 +134,30 @@ describe('minimum rest', () => {
     const previousEnd = new Date('2026-03-03T01:30:00.000Z'); // 07:00 Colombo
     const nextStart = new Date('2026-03-03T02:30:00.000Z'); // 08:00 Colombo
     expect(minRestShortfallMinutes(previousEnd, nextStart)).toBe(0);
+  });
+
+  it('reports shortfall when a positive minimum rest is passed', () => {
+    const previousEnd = new Date('2026-03-03T01:30:00.000Z');
+    const nextStart = new Date('2026-03-03T02:30:00.000Z');
+    expect(
+      minRestShortfallMinutes(previousEnd, nextStart, {
+        rosterDayStartMinutes: 7 * 60,
+        minRestMinutes: 120
+      })
+    ).toBe(60);
+  });
+});
+
+describe('settings override', () => {
+  it('uses a custom roster-day start when settings are passed', () => {
+    const sixAm = { rosterDayStartMinutes: 6 * 60, minRestMinutes: 0 };
+    expect(rosterDayOfStart(monday, '05:30', sixAm)?.toISOString()).toBe(
+      '2026-03-01T00:00:00.000Z'
+    );
+    expect(rosterDayOfStart(monday, '06:00', sixAm)?.toISOString()).toBe(
+      '2026-03-02T00:00:00.000Z'
+    );
+    expect(explainShiftTypeWindow('06:00', '14:00', sixAm).ok).toBe(true);
+    expect(explainShiftTypeWindow('05:00', '13:00', sixAm).ok).toBe(false);
   });
 });

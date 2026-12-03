@@ -38,6 +38,7 @@ const PATH_NAMES = [
   { path: 'paysheet-components', name: 'Paysheet Components' },
   { path: 'hrm-variables', name: 'HRM Variable (EPF/ETF/PAYE)' },
   { path: 'salary-cycles', name: 'Salary Cycle' },
+  { path: 'timeframe-policy', name: 'Timeframe Policy' },
   { path: 'attendance', name: 'Attendance Guide' },
   { path: 'rfid-attendance', name: 'RFID Attendance' },
   { path: 'attendance-corrections', name: 'Corrections' },

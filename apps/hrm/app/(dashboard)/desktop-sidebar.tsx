@@ -901,6 +901,22 @@ export function DesktopSidebar({ session, className }: { session: Session | null
             </SidebarCollapsible>
           </SidebarGroup>
         )}
+        {hasAccess('/timeframe-policy') && (
+          <SidebarGroup label="Settings">
+            <SidebarCollapsible
+              label="Settings"
+              icon={<Cog className="h-5 w-5" />}
+              paths={['/timeframe-policy']}
+              allExpanded={allExpanded}
+            >
+              <NavLink
+                href="/timeframe-policy"
+                label="Timeframe Policy"
+                icon={<Clock className="h-5 w-5" />}
+              />
+            </SidebarCollapsible>
+          </SidebarGroup>
+        )}
       </nav>
 
       <div className="shrink-0 border-t border-primary/20 bg-secondary px-3 py-3">
