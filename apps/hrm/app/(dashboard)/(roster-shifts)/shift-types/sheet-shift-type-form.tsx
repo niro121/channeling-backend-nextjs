@@ -19,7 +19,11 @@ import {
 } from '@archmage/ui';
 import { formatAuditDateTime } from '@/lib/utils/date';
 import { calcTotalWorkingHours } from '@/lib/helpers/roster/shift-duration.helper';
-import { explainShiftTypeWindow } from '@/lib/helpers/timeframe-policy/timeframe-policy.helper';
+import {
+  explainShiftTypeWindow,
+  rosterWindowErrorMessage,
+  type TimeframeSettings
+} from '@/lib/helpers/timeframe-policy/timeframe-policy.helper';
 import {
   shiftTypeFormValuesToPayload,
   shiftTypeRecordToFormValues
@@ -35,12 +39,15 @@ import type {
 } from '@/types/roster';
 import type { ShiftTypeFormSheetMode } from './shift-types-ui-context';
 import { buttonStyles } from '@/lib/utils/common-styles';
+import { TIMEFRAME_POLICY_DEFAULTS } from '@/types/timeframe-policy';
 
 type SheetShiftTypeFormProps = {
   open: boolean;
   mode: ShiftTypeFormSheetMode;
   record: ShiftTypeRecord | null;
   onOpenChange: (open: boolean) => void;
+  /** Active roster-day start from Settings → Timeframe Policy. */
+  timeframeSettings?: TimeframeSettings;
 };
 
 const fieldStyleClasses = {
@@ -110,20 +117,18 @@ const emptyValues: ShiftTypeFormValues = {
   isActive: true
 };
 
-const validationSchema = Yup.object({
+function buildValidationSchema(settings: TimeframeSettings) {
+  return Yup.object({
   name: Yup.string()
     .required('Name is required')
     .max(150, 'Must be less than 150 characters'),
   startTime: Yup.string().required('Start time is required'),
   endTime: Yup.string()
     .required('End time is required')
-    .test(
-      'roster-window',
-      'This shift must fit inside one roster day (07:00AM to 07:00AM).',
-      function (endTime) {
+    .test('roster-window', rosterWindowErrorMessage(settings), function (endTime) {
         const startTime = this.parent.startTime as string | undefined;
         if (!startTime || !endTime) return true;
-        return explainShiftTypeWindow(startTime, endTime).ok;
+        return explainShiftTypeWindow(startTime, endTime, settings).ok;
       }
     ),
   breakMinutes: Yup.number()
@@ -152,7 +157,8 @@ const validationSchema = Yup.object({
     .transform((value, original) => (original === '' ? undefined : value))
     .min(0, 'Must be 0 or greater')
     .required('Early exit threshold is required')
-});
+  });
+}
 
 function minutesToClock(total: number): string {
   const day = 24 * 60;
@@ -298,7 +304,8 @@ export default function SheetShiftTypeForm({
   open,
   mode,
   record,
-  onOpenChange
+  onOpenChange,
+  timeframeSettings
 }: SheetShiftTypeFormProps) {
   const { toast } = useToast();
   const router = useRouter();
@@ -308,6 +315,15 @@ export default function SheetShiftTypeForm({
   // Locked: start/end time, break, overnight, night shift and holiday handling
   // (saved duties hold values calculated under them). The server enforces the same list.
   const locked = mode === 'edit' && Boolean(record?.inUse);
+
+  const activeTimeframe: TimeframeSettings = timeframeSettings ?? {
+    rosterDayStartMinutes: TIMEFRAME_POLICY_DEFAULTS.rosterDayStartMinutes,
+    minRestMinutes: TIMEFRAME_POLICY_DEFAULTS.minRestMinutes
+  };
+  const validationSchema = useMemo(
+    () => buildValidationSchema(activeTimeframe),
+    [activeTimeframe.rosterDayStartMinutes, activeTimeframe.minRestMinutes]
+  );
 
   const initialValues = useMemo(() => {
     if (record && (mode === 'edit' || mode === 'duplicate')) {

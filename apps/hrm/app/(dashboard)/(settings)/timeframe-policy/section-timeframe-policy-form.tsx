@@ -65,7 +65,9 @@ function applyFieldErrors(
 
 type Props = {
   initialPolicy: TimeframePolicyUiRecord;
-  onSaved: (policy: TimeframePolicyUiRecord) => void;
+  onSaved: (
+    policy: TimeframePolicyUiRecord
+  ) => void | Promise<void>;
 };
 
 export default function SectionTimeframePolicyForm({
@@ -154,7 +156,7 @@ export default function SectionTimeframePolicyForm({
         return;
       }
 
-      onSaved(result.data);
+      await onSaved(result.data);
       setImpact(null);
       helpers.resetForm({
         values: {

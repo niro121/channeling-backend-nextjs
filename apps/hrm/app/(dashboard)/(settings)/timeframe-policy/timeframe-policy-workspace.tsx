@@ -2,7 +2,12 @@
 
 import { useState } from 'react';
 import { CommonManagerHeader } from '@/components/common/common-manager-header';
-import { minutesToHhMm, type TimeframePolicyChangeUiRecord, type TimeframePolicyUiRecord } from '@/types/timeframe-policy';
+import { listTimeframePolicyChangesAction } from '@/app/actions/settings-actions/timeframe-policy.actions';
+import {
+  minutesToHhMm,
+  type TimeframePolicyChangeUiRecord,
+  type TimeframePolicyUiRecord
+} from '@/types/timeframe-policy';
 import SectionTimeframePolicyForm from './section-timeframe-policy-form';
 import SectionTimeframePolicyHistory from './section-timeframe-policy-history';
 
@@ -18,31 +23,14 @@ export default function TimeframePolicyWorkspace({
   const [policy, setPolicy] = useState(initialPolicy);
   const [history, setHistory] = useState(initialHistory);
 
-  const handleSaved = (next: TimeframePolicyUiRecord) => {
+  const handleSaved = async (next: TimeframePolicyUiRecord) => {
     setPolicy(next);
-    setHistory((prev) => [
-      {
-        id: `local-${Date.now()}`,
-        before: {
-          rosterDayStartMinutes: policy.rosterDayStartMinutes,
-          minRestMinutes: policy.minRestMinutes,
-          timezone: policy.timezone,
-          attributionRule: policy.attributionRule,
-          effectiveFrom: policy.effectiveFrom
-        },
-        after: {
-          rosterDayStartMinutes: next.rosterDayStartMinutes,
-          minRestMinutes: next.minRestMinutes,
-          timezone: next.timezone,
-          attributionRule: next.attributionRule,
-          effectiveFrom: next.effectiveFrom
-        },
-        changeReason: next.lastChangeReason ?? 'Updated',
-        createdAt: next.updatedAt ?? new Date().toISOString(),
-        createdByUser: next.updatedByUser
-      },
-      ...prev
-    ].slice(0, 10));
+    const historyResult = await listTimeframePolicyChangesAction({
+      limit: 10
+    });
+    if (!historyResult.isError) {
+      setHistory(historyResult.data);
+    }
   };
 
   return (

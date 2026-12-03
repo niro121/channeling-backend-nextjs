@@ -58,6 +58,8 @@ Collapsible group **HR Administration** (add links only when a module ships ? do
 | HRM Variable (EPF/ETF/PAYE) | `/hrm-variables` | `hrm-variables` |
 | Salary Cycle | `/salary-cycles` | `salary-cycles` |
 
+**Settings (separate sidebar group):** Timeframe Policy at `/timeframe-policy` uses the shared `settings` permission (not HR Administration). See `PERMISSION_FLOW.md` and `RUHUNU_HOSPITAL_TIMEFRAME.md`.
+
 
 
 
