@@ -6,6 +6,7 @@ import { Permissions } from '@archmage/shared';
 import { verifyTotp } from '@/lib/helpers/2fa/totp';
 import { isDashboardLoginUserType, userTypes } from '@/lib/roles';
 import { assertDpayAppAccess } from '@/lib/auth-app-access';
+import { bumpSessionVersion, getUserSessionVersion } from '@/lib/auth-session-version';
 
 function assertCanSignIn(user: { userType: number; userGroup?: { app?: string | null; status?: number } | null }) {
   assertDpayAppAccess(user);
@@ -19,6 +20,30 @@ const getSecret = () => {
   if (process.env.NODE_ENV === 'development') return 'dpay-dev-secret';
   throw new Error('NEXTAUTH_SECRET is required in production');
 };
+
+type AuthUserPayload = {
+  id: string;
+  userType: number;
+  name: string;
+  email: string;
+  userLocationId: string | null;
+  locationCode: string | null;
+  permissions: Permissions | null;
+  sessionVersion: number;
+};
+
+async function finalizeSuccessfulLogin(user: {
+  id: string;
+  userType: number;
+  name: string;
+  email: string;
+  userLocationId: string | null;
+  locationCode: string | null;
+  permissions: Permissions | null;
+}): Promise<AuthUserPayload> {
+  const sessionVersion = await bumpSessionVersion(user.id);
+  return { ...user, sessionVersion };
+}
 
 export const authOptions: NextAuthOptions = {
   session: {
@@ -94,7 +119,7 @@ export const authOptions: NextAuthOptions = {
                 }
               });
 
-              return {
+              return finalizeSuccessfulLogin({
                 id: user.id,
                 userType: user.userType,
                 name: user.name,
@@ -102,7 +127,7 @@ export const authOptions: NextAuthOptions = {
                 userLocationId: user.userLocationId ?? null,
                 locationCode: user.locationCode ?? null,
                 permissions: (user.userGroup?.permissions as Permissions | null) ?? null
-              };
+              });
             }
 
             // SMS/EMAIL 2FA
@@ -121,7 +146,7 @@ export const authOptions: NextAuthOptions = {
               data: { twoFactorTempCode: null, twoFactorExpires: null }
             });
 
-            return {
+            return finalizeSuccessfulLogin({
               id: user.id,
               userType: user.userType,
               name: user.name,
@@ -129,7 +154,7 @@ export const authOptions: NextAuthOptions = {
               userLocationId: user.userLocationId ?? null,
               locationCode: user.locationCode ?? null,
               permissions: (user.userGroup?.permissions as Permissions | null) ?? null
-            };
+            });
           }
 
           // Password-only login
@@ -143,7 +168,7 @@ export const authOptions: NextAuthOptions = {
           // Require 2FA when enabled on the user (ignore group settings)
           if (user.twoFactorEnabled) return null;
 
-          return {
+          return finalizeSuccessfulLogin({
             id: user.id,
             userType: user.userType,
             name: user.name,
@@ -151,7 +176,7 @@ export const authOptions: NextAuthOptions = {
             userLocationId: user.userLocationId ?? null,
             locationCode: user.locationCode ?? null,
             permissions: (user.userGroup?.permissions as Permissions | null) ?? null
-          };
+          });
         } catch (error: any) {
           console.error('[dpay auth]', error);
         }
@@ -163,16 +188,50 @@ export const authOptions: NextAuthOptions = {
   pages: { signIn: '/login' },
   callbacks: {
     async jwt({ token, user }) {
-      if (user) {
+      if (user && token) {
         token.id = user.id;
         token.userType = user.userType;
         token.userLocationId = user.userLocationId ?? null;
         token.locationCode = user.locationCode ?? null;
         token.permissions = user.permissions ?? null;
+        // Prefer authorize payload; fall back to DB (NextAuth may omit custom user fields).
+        let version = user.sessionVersion;
+        if (version == null && user.id) {
+          const dbUser = await getUserSessionVersion(user.id);
+          version = dbUser?.sessionVersion ?? 0;
+        }
+        token.sessionVersion = version ?? 0;
+        delete token.error;
+        return token;
       }
+
+      if (!token?.id) return token;
+
+      // Already marked invalid — keep flag so middleware can show the block screen.
+      if (token.error === 'SessionInvalidated') return token;
+
+      try {
+        const dbUser = await getUserSessionVersion(token.id as string);
+        if (
+          !dbUser ||
+          dbUser.status !== 1 ||
+          dbUser.sessionVersion !== (token.sessionVersion ?? 0)
+        ) {
+          return { ...token, error: 'SessionInvalidated' as const };
+        }
+      } catch (err) {
+        console.error('[dpay auth] sessionVersion check failed:', err);
+      }
+
       return token;
     },
     async session({ session, token }) {
+      if (token?.error === 'SessionInvalidated') {
+        session.error = 'SessionInvalidated';
+        // Clear user so server actions treat this as unauthenticated until they hit /session-ended.
+        delete (session as { user?: unknown }).user;
+        return session;
+      }
       if (session?.user) {
         session.user.id = token.id;
         session.user.userType = token.userType;

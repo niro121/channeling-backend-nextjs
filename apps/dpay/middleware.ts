@@ -21,6 +21,14 @@ export default withAuth(
     const token = request.nextauth.token;
     if (!token) return NextResponse.redirect(new URL('/login', request.url));
 
+    // Previous login superseded by a newer sign-in elsewhere.
+    if (token.error === 'SessionInvalidated') {
+      if (currentPath !== '/session-ended') {
+        return NextResponse.redirect(new URL('/session-ended', request.url));
+      }
+      return NextResponse.next();
+    }
+
     if (token.userType === userTypes.admin) return NextResponse.next();
 
     const resource = getResourceFromRoute(currentPath);
@@ -30,7 +38,17 @@ export default withAuth(
       ? NextResponse.next()
       : NextResponse.rewrite(new URL('/unauthorized-access', request.url));
   },
-  { secret: getSecret(), pages: { signIn: '/login' } }
+  {
+    secret: getSecret(),
+    pages: { signIn: '/login' },
+    callbacks: {
+      authorized: ({ token }) => {
+        // Keep invalidated sessions authorized so middleware can show /session-ended.
+        if (token?.error === 'SessionInvalidated') return true;
+        return !!token;
+      },
+    },
+  }
 );
 
 export const config = {
