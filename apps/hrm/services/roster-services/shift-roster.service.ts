@@ -25,7 +25,7 @@ import {
 import {
   assignmentEffectiveToLowerBound,
   toColomboDateIso
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
 import {
   classifyCopyTarget,
   COPY_PERIOD_SOURCES,

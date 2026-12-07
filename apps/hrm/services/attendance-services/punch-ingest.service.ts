@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
-import { normalizeFingerPrintRfid } from '@/lib/helpers/attendance-timezone.helper';
+import { normalizeFingerPrintRfid } from '@/lib/helpers/attendance/attendance-timezone.helper';
 import {
   getAttendanceDeviceByCode,
   touchAttendanceDeviceSeen

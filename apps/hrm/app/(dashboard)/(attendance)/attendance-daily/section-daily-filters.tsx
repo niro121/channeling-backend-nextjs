@@ -186,10 +186,10 @@ function SectionDailyFiltersInner({
             </div>
             <div className="space-y-2">
               <Label className="text-xs uppercase text-muted-foreground">
-                Select Shift / Roster
+                Select Shift
               </Label>
               <Combobox
-                label="Shift / Roster"
+                label="Shift"
                 options={filterOptions.shifts}
                 value={values.shiftTypeId ?? ''}
                 defaultValue=""

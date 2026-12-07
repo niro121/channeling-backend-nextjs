@@ -4,7 +4,7 @@ import {
   colomboDateIsoToUtc,
   colomboDayEndInstant,
   colomboDayStartInstant
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
 import { formatLkr } from '@/lib/utils/currency';
 import {
   getInstitutionName,

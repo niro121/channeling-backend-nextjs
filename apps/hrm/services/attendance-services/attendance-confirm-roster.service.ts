@@ -4,7 +4,7 @@ import { toAuditUser } from '@/lib/audit-user';
 import {
   colomboDateIsoToUtc,
   toColomboDateIso
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
 import type {
   ConfirmAttendanceToRosterResult,
   ConfirmAttendanceToRosterResultItem,

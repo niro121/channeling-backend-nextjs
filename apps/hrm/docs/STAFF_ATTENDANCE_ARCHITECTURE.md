@@ -433,7 +433,7 @@ apps/hrm/
     attendance-logs/                      # Read-only audit trail + View / History sheets
 
   types/attendance.ts
-  lib/helpers/attendance-timezone.helper.ts   # Asia/Colombo via @date-fns/tz (TZDate)
+  lib/helpers/attendance/attendance-timezone.helper.ts   # Asia/Colombo via @date-fns/tz (TZDate)
 ```
 
 Wire routes into:

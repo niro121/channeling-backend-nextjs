@@ -2,7 +2,7 @@ import { format } from 'date-fns';
 import prisma from '@/lib/prisma';
 import {
   addColomboCivilDays
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
 import { rosterDayOfStart } from '@/lib/helpers/timeframe-policy/timeframe-policy.helper';
 import { getActiveTimeframeSettings } from '@/lib/helpers/timeframe-policy/timeframe-policy-store.helper';
 

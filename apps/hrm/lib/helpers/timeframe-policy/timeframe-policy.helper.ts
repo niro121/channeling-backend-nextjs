@@ -15,7 +15,7 @@ import {
   colomboCivilDayUtc,
   colomboMinutesFromMidnight,
   colomboWallTimeToUtc
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
 import { parseHhMmToMinutes } from '@/lib/helpers/roster/shift-time-overlap.helper';
 import {
   TIMEFRAME_POLICY_DEFAULTS,

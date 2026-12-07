@@ -5,7 +5,7 @@ import prisma, { Prisma } from '@/lib/prisma';
 import type { AuditUser } from '@/lib/audit-user';
 import { toAuditUser } from '@/lib/audit-user';
 import { resolveAuthUsers } from '@/lib/helpers/resolve-auth-users.helper';
-import { colomboCivilDayUtc } from '@/lib/helpers/attendance-timezone.helper';
+import { colomboCivilDayUtc } from '@/lib/helpers/attendance/attendance-timezone.helper';
 import { generateRecordCode } from '@/lib/conventions/record-code-generator';
 import {
   SHIFT_ASSIGNMENT_CODE_PREFIX,

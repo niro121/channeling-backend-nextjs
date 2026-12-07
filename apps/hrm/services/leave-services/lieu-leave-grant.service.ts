@@ -6,7 +6,7 @@ import { toAuditUser } from '@/lib/audit-user';
 import {
   colomboCivilDayUtc,
   toColomboDateIso
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
 import {
   computeEntitlementRemaining,
   LIEU_GRANT_DAYS,

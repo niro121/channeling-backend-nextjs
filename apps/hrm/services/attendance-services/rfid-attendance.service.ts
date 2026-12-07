@@ -5,7 +5,7 @@ import {
   ATTENDANCE_TIMEZONE,
   colomboDateIsoToUtc,
   toColomboDateIso
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
 import type {
   RfidAttendanceDashboard,
   RfidAttendanceFilters,
@@ -13,6 +13,15 @@ import type {
   RfidLiveStatusLabel,
   RfidPunchExportRow
 } from '@/types/attendance';
+import { getDepartmentOptions } from '@/services/organization-services/department.service';
+import { getRoomOptions } from '@/services/organization-services/room.service';
+import {
+  mergeMasterWithLegacy,
+  nameByIdFromOptions,
+  orgFieldFilterOr,
+  partitionLegacyFilterValues,
+  type AttendanceFilterOption
+} from '@/lib/helpers/attendance/attendance-filter-options.helper';
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -75,12 +84,28 @@ export async function getRfidAttendanceDashboard(
       filters.date?.trim().slice(0, 10) || toColomboDateIso(new Date());
     const civilDay = colomboDateIsoToUtc(dateIso);
 
+    const [departmentMaster, roomMaster] = await Promise.all([
+      getDepartmentOptions(),
+      getRoomOptions()
+    ]);
+
     const dayWhere: Record<string, unknown> = { date: civilDay };
+    const andFilters: Record<string, unknown>[] = [];
     if (filters.department?.trim()) {
-      dayWhere.department = filters.department.trim();
+      const deptFilter = orgFieldFilterOr(
+        'department',
+        filters.department,
+        nameByIdFromOptions(departmentMaster.data ?? [])
+      );
+      if (deptFilter) andFilters.push(deptFilter);
     }
     if (filters.location?.trim()) {
-      dayWhere.location = filters.location.trim();
+      const locFilter = orgFieldFilterOr(
+        'location',
+        filters.location,
+        nameByIdFromOptions(roomMaster.data ?? [])
+      );
+      if (locFilter) andFilters.push(locFilter);
     }
     if (filters.shiftTypeId?.trim() && filters.shiftTypeId !== '__all__') {
       dayWhere.shiftTypeId = filters.shiftTypeId.trim();
@@ -88,50 +113,65 @@ export async function getRfidAttendanceDashboard(
     if (filters.staffId?.trim()) {
       dayWhere.staffId = filters.staffId.trim();
     }
+    if (andFilters.length) {
+      dayWhere.AND = andFilters;
+    }
 
-    const [days, optionDays, activeReaders, recentDevicePunch, unmatchedCount, shiftTypes] =
-      await Promise.all([
-        prisma.attendanceDay.findMany({
-          where: dayWhere,
-          orderBy: [{ firstInAt: 'desc' }, { staffName: 'asc' }],
-          take: 200
-        }),
-        prisma.attendanceDay.findMany({
-          where: { date: civilDay },
-          select: {
-            staffId: true,
-            staffCode: true,
-            staffName: true,
-            department: true,
-            location: true
-          },
-          take: 500
-        }),
-        prisma.attendanceDevice.count({ where: { status: 'active' } }),
-        prisma.attendancePunch.findFirst({
-          where: {
-            punchedAt: {
-              gte: new Date(Date.now() - 5 * 60 * 1000)
-            }
-          },
-          select: { id: true }
-        }),
-        prisma.attendancePunch.count({
-          where: {
-            matchStatus: 'unmatched',
-            punchedAt: {
-              gte: civilDay,
-              lt: new Date(civilDay.getTime() + 24 * 60 * 60 * 1000)
-            }
+    const [
+      days,
+      optionDays,
+      activeReaders,
+      recentDevicePunch,
+      unmatchedCount,
+      shiftTypes
+    ] = await Promise.all([
+      prisma.attendanceDay.findMany({
+        where: dayWhere,
+        orderBy: [{ firstInAt: 'desc' }, { staffName: 'asc' }],
+        take: 200
+      }),
+      prisma.attendanceDay.findMany({
+        where: { date: civilDay },
+        select: {
+          staffId: true,
+          staffCode: true,
+          staffName: true,
+          department: true,
+          location: true
+        },
+        take: 500
+      }),
+      prisma.attendanceDevice.count({ where: { status: 'active' } }),
+      prisma.attendancePunch.findFirst({
+        where: {
+          punchedAt: {
+            gte: new Date(Date.now() - 5 * 60 * 1000)
           }
-        }),
-        prisma.shiftType.findMany({
-          where: { status: 'active' },
-          select: { id: true, name: true, code: true },
-          orderBy: { name: 'asc' },
-          take: 100
-        })
-      ]);
+        },
+        select: { id: true }
+      }),
+      prisma.attendancePunch.count({
+        where: {
+          matchStatus: 'unmatched',
+          punchedAt: {
+            gte: civilDay,
+            lt: new Date(civilDay.getTime() + 24 * 60 * 60 * 1000)
+          }
+        }
+      }),
+      prisma.shiftType.findMany({
+        where: { status: 'active' },
+        select: {
+          id: true,
+          name: true,
+          chipLabel: true,
+          startTime: true,
+          endTime: true
+        },
+        orderBy: { name: 'asc' },
+        take: 100
+      })
+    ]);
 
     const present = days.filter((d) => d.status === 'present').length;
     const late = days.filter(
@@ -181,22 +221,6 @@ export async function getRfidAttendanceDashboard(
       };
     });
 
-    const departments = [
-      ...new Map(
-        optionDays
-          .filter((d) => d.department?.trim())
-          .map((d) => [d.department, { id: d.department, name: d.department }])
-      ).values()
-    ].sort((a, b) => a.name.localeCompare(b.name));
-
-    const locations = [
-      ...new Map(
-        optionDays
-          .filter((d) => d.location?.trim())
-          .map((d) => [d.location, { id: d.location, name: d.location }])
-      ).values()
-    ].sort((a, b) => a.name.localeCompare(b.name));
-
     const staff = [
       ...new Map(
         optionDays.map((d) => [
@@ -210,6 +234,55 @@ export async function getRfidAttendanceDashboard(
         ])
       ).values()
     ].sort((a, b) => a.name.localeCompare(b.name));
+
+    const departmentLegacy = partitionLegacyFilterValues(
+      optionDays.map((d) => d.department)
+    );
+    const locationLegacy = partitionLegacyFilterValues(
+      optionDays.map((d) => d.location)
+    );
+    const [inactiveDepartments, inactiveRooms] = await Promise.all([
+      departmentLegacy.objectIds.length
+        ? prisma.department.findMany({
+            where: { id: { in: departmentLegacy.objectIds } },
+            select: { id: true, name: true }
+          })
+        : Promise.resolve([]),
+      locationLegacy.objectIds.length
+        ? prisma.room.findMany({
+            where: { id: { in: locationLegacy.objectIds } },
+            select: { id: true, number: true, code: true }
+          })
+        : Promise.resolve([])
+    ]);
+    const unresolvedLocationIds = locationLegacy.objectIds.filter(
+      (id) => !inactiveRooms.some((row) => row.id === id)
+    );
+    const locationAsDepartments = unresolvedLocationIds.length
+      ? await prisma.department.findMany({
+          where: { id: { in: unresolvedLocationIds } },
+          select: { id: true, name: true }
+        })
+      : [];
+
+    const departmentOptions = mergeMasterWithLegacy(
+      [
+        ...(departmentMaster.data ?? []),
+        ...inactiveDepartments.map((row) => ({ id: row.id, name: row.name }))
+      ],
+      [...departmentLegacy.objectIds, ...departmentLegacy.labels]
+    );
+    const locationOptions = mergeMasterWithLegacy(
+      [
+        ...(roomMaster.data ?? []),
+        ...inactiveRooms.map((row) => ({
+          id: row.id,
+          name: row.code ? `${row.number} (${row.code})` : row.number
+        })),
+        ...locationAsDepartments.map((row) => ({ id: row.id, name: row.name }))
+      ] as AttendanceFilterOption[],
+      [...locationLegacy.objectIds, ...locationLegacy.labels]
+    );
 
     return {
       success: true,
@@ -231,12 +304,15 @@ export async function getRfidAttendanceDashboard(
         },
         liveRows,
         filterOptions: {
-          departments,
-          locations,
-          shifts: shiftTypes.map((s) => ({
-            id: s.id,
-            name: s.code ? `${s.name} (${s.code})` : s.name
-          })),
+          departments: departmentOptions,
+          locations: locationOptions,
+          shifts: shiftTypes.map((s) => {
+            const label = s.chipLabel?.trim() || s.name;
+            return {
+              id: s.id,
+              name: `${label} (${s.startTime}–${s.endTime})`
+            };
+          }),
           staff
         }
       }

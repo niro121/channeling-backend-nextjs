@@ -12,7 +12,7 @@ import {
 import { Button, useToast } from '@archmage/ui';
 import { CommonManagerHeader } from '@/components/common/common-manager-header';
 import { usePermissions } from '@/components/hooks/use-permissions';
-import { lateLevelFromMinutes } from '@/lib/helpers/attendance-lateness.helper';
+import { lateLevelFromMinutes } from '@/lib/helpers/attendance/attendance-lateness.helper';
 import { buttonStyles } from '@/lib/utils/common-styles';
 import { saveFingerprintVerificationAction } from '@/app/actions/attendance-actions/fingerprint-verification.actions';
 import type {

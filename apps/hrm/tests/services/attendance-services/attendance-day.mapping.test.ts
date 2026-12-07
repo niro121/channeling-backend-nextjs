@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colomboWallTimeToUtc } from '@/lib/helpers/attendance-timezone.helper';
+import { colomboWallTimeToUtc } from '@/lib/helpers/attendance/attendance-timezone.helper';
 import {
   allocationPostsToCivilDay,
   attendanceCivilDaysForAllocation,

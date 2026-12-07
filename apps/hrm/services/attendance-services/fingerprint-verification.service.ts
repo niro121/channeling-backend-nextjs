@@ -11,9 +11,9 @@ import {
   colomboWallTimeToUtc,
   parseHhMmToMinutes,
   toColomboDateIso
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
 import { recomputeAttendanceDaysForDate } from '@/services/attendance-services/attendance-day.service';
-import { lateLevelFromMinutes } from '@/lib/helpers/attendance-lateness.helper';
+import { lateLevelFromMinutes } from '@/lib/helpers/attendance/attendance-lateness.helper';
 import type {
   FingerprintRowStatus,
   FingerprintVerificationFilterOptions,
