@@ -4,7 +4,7 @@ Guidance for building the **Staff Attendance** module group in `apps/hrm`.
 Use with `HRM_DEVELOPMENT_GUIDELINES.md` (layered architecture) and `PERMISSION_FLOW.md` (Auth User Group grants).
 Roster attendance enum remains on Duty Roster — see `ROSTER_SHIFTS_MANAGER_GUIDE.md` (no auto-overwrite from RFID until HR confirms).
 
-**Status:** P0–P4 done (including RFID punch export); **P5 Confirm to Duty Roster** + device gateway sample + ingest rate limit + burst debounce + Exceptions drill-down shipped. Remaining P5: non-admin permission smoke.  
+**Status:** P0–P5 complete (Confirm to Duty Roster, gateway sample, ingest rate limit, burst debounce, Exceptions drill-down, non-admin permission smoke). Optional later: SSE, scan-to-capture, identity map, payroll/OT hours.  
 **Build path:** Schema / identity → Device ingest API → Day recompute → UI (RFID Attendance) → Corrections / Export → Confirm to Duty Roster → ingest hardening.  
 Pages must not call Prisma. No business rules in components. Device traffic uses **REST API routes**, not Server Actions.
 
@@ -562,7 +562,7 @@ Use these checkboxes while building. Mark items done in PRs / when closing a pha
 - [x] Unmatched RFID ops queue / Exceptions drill-down — RFID Attendance Exceptions card opens queue sheet (`getRfidAttendanceExceptions`: unmatched / inactive punches + flagged / not-rostered days; links to Staff / Daily / Corrections)
 - [x] Duplicate-burst suppression / debounce window — same device + RFID within `ATTENDANCE_INGEST_BURST_DEBOUNCE_MS` (default 5s); response `duplicate: true` + `burstSuppressed: true`; import/manual skipped
 - [x] Update this doc status + `ROSTER_SHIFTS_MANAGER_GUIDE.md` RFID deferral note (Confirm path documented)
-- [ ] Non-admin permission smoke test
+- [x] Non-admin permission smoke test — `lib/attendance-permission-matrix.ts` + `npm run smoke:attendance-permissions` + vitest; manual view-only vs editor checklist in §13
 
 ### Optional / later
 
@@ -652,6 +652,24 @@ curl -s -X POST http://localhost:3001/api/attendance/punches \
   -H "X-Attendance-Api-Key: YOUR_KEY" \
   -d "{\"deviceCode\":\"DEV-LOCAL\",\"externalPunchId\":\"smoke-unmatched\",\"rfid\":\"UNKNOWN-RFID\",\"punchedAt\":\"2025-08-15T09:00:00+05:30\"}"
 ```
+
+### Non-admin permission smoke (P5)
+
+Validates acceptance #6: view-only `attendance` users cannot correct or confirm; editors can.
+
+```bash
+cd apps/hrm
+npm run smoke:attendance-permissions
+npm run test -- tests/lib/attendance-permission-matrix.test.ts
+```
+
+| Persona | User Group grants on `attendance` | Expect |
+|---------|-----------------------------------|--------|
+| **View-only** | `view` only | Browse Guide / RFID / Daily / Corrections / Exceptions; Confirm + correction mutations hidden/denied |
+| **Editor** | `view` + `add` + `edit` (+ `delete` optional) | Confirm to Duty Roster; create/approve/reject corrections; fingerprint Save; device create/update |
+| **Admin** | bypass | Full access (optional sanity) |
+
+Matrix source: `lib/attendance-permission-matrix.ts`. Re-login after changing User Group grants. Client UI gates use `usePermissions`; server actions use `requirePermission` (source of truth).
 
 ---
 
