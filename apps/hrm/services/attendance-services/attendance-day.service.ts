@@ -1,16 +1,24 @@
 import prisma from '@/lib/prisma';
 import {
   addColomboCivilDays,
-  colomboCivilDayUtc,
   colomboDateIsoToUtc,
-  colomboDayEndInstant,
-  colomboDayStartInstant,
   colomboWallTimeToUtc,
   parseHhMmToMinutes,
   toColomboDateIso
 } from '@/lib/helpers/attendance-timezone.helper';
+import {
+  asCivilDateUtc,
+  buildDutyWindow,
+  rosterDayBounds,
+  rosterDayOfInstant,
+  type TimeframeSettings
+} from '@/lib/helpers/timeframe-policy/timeframe-policy.helper';
+import { getActiveTimeframeSettings } from '@/lib/helpers/timeframe-policy/timeframe-policy-store.helper';
 import { classifyAttendanceDay } from '@/services/attendance-services/attendance-rules.service';
 import type { AttendanceDayRecord } from '@/types/attendance';
+
+const EARLY_PUNCH_MARGIN_MS = 2 * 60 * 60 * 1000;
+const LATE_PUNCH_MARGIN_MS = 4 * 60 * 60 * 1000;
 
 const ALLOCATION_SELECT = {
   id: true,
@@ -108,74 +116,124 @@ function departmentFromStaff(staff: {
   return staff.employmentDetails?.employment?.department?.trim() || '';
 }
 
-function sameCivilDay(a: Date, b: Date): boolean {
+function sameDayKey(a: Date, b: Date): boolean {
   return a.getTime() === b.getTime();
 }
 
-/** Civil days this allocation posts attendance to (Asia/Colombo UTC-midnight). */
-export function attendanceCivilDaysForAllocation(alloc: {
-  date: Date;
-  attendanceAllocation: string | null;
-  shiftType: { isOvernight: boolean };
-}): Date[] {
-  const startDay = new Date(
-    Date.UTC(
-      alloc.date.getUTCFullYear(),
-      alloc.date.getUTCMonth(),
-      alloc.date.getUTCDate()
-    )
-  );
-  if (!alloc.shiftType.isOvernight) {
-    return [startDay];
+function uniqueDayKeys(days: Date[]): Date[] {
+  const seen = new Set<number>();
+  const out: Date[] = [];
+  for (const day of days) {
+    const key = day.getTime();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(day);
   }
-
-  const endDay = addColomboCivilDays(startDay, 1);
-  const mode = alloc.attendanceAllocation || 'shift_start';
-
-  if (mode === 'shift_end') return [endDay];
-  if (mode === 'split_both') return [startDay, endDay];
-  return [startDay];
+  return out;
 }
 
-/** Does this allocation contribute an AttendanceDay on civilDay? */
+/**
+ * Roster-day keys (UTC midnight of the roster day's civil date label) this
+ * allocation posts attendance to. Uses the active timeframe cutoff (default 07:00).
+ *
+ * Overnight `attendanceAllocation`:
+ * - `shift_start` (default): duty start's roster day
+ * - `shift_end`: roster day of the last included instant (end is exclusive)
+ * - `split_both`: unique roster days the duty window intersects
+ */
+export function attendanceCivilDaysForAllocation(
+  alloc: {
+    date: Date;
+    attendanceAllocation: string | null;
+    shiftType: {
+      startTime: string;
+      endTime: string;
+      isOvernight: boolean;
+    };
+  },
+  settings?: TimeframeSettings
+): Date[] {
+  const duty = buildDutyWindow(
+    {
+      civilDateUtc: alloc.date,
+      startTime: alloc.shiftType.startTime,
+      endTime: alloc.shiftType.endTime
+    },
+    settings
+  );
+
+  if (!duty) {
+    return [asCivilDateUtc(alloc.date)];
+  }
+
+  const mode = alloc.attendanceAllocation || 'shift_start';
+  if (mode === 'shift_end') {
+    return [
+      rosterDayOfInstant(new Date(duty.end.getTime() - 1), settings)
+    ];
+  }
+  if (mode === 'split_both') {
+    return uniqueDayKeys([
+      rosterDayOfInstant(duty.start, settings),
+      rosterDayOfInstant(new Date(duty.end.getTime() - 1), settings)
+    ]);
+  }
+  return [duty.rosterDayUtc];
+}
+
+/** Does this allocation contribute an AttendanceDay on this roster-day key? */
 export function allocationPostsToCivilDay(
   alloc: {
     date: Date;
     attendanceAllocation: string | null;
-    shiftType: { isOvernight: boolean };
+    shiftType: {
+      startTime: string;
+      endTime: string;
+      isOvernight: boolean;
+    };
   },
-  civilDay: Date
+  rosterDayUtc: Date,
+  settings?: TimeframeSettings
 ): boolean {
-  return attendanceCivilDaysForAllocation(alloc).some((d) =>
-    sameCivilDay(d, civilDay)
+  return attendanceCivilDaysForAllocation(alloc, settings).some((d) =>
+    sameDayKey(d, asCivilDateUtc(rosterDayUtc))
   );
 }
 
 /**
  * Punch collection window for an allocation.
- * Prefer startAt/endAt when set; otherwise derive from date + shift HH:mm.
+ * Prefer startAt/endAt when set; otherwise derive from the duty window (time policy).
  */
-export function resolvePunchWindow(alloc: AllocationRow): {
+export function resolvePunchWindow(
+  alloc: AllocationRow,
+  settings?: TimeframeSettings
+): {
   windowStart: Date;
   windowEnd: Date;
 } {
-  const earlyMarginMs = 2 * 60 * 60 * 1000;
-  const lateMarginMs = 4 * 60 * 60 * 1000;
-
   if (alloc.startAt && alloc.endAt && alloc.endAt > alloc.startAt) {
     return {
-      windowStart: new Date(alloc.startAt.getTime() - earlyMarginMs),
-      windowEnd: new Date(alloc.endAt.getTime() + lateMarginMs)
+      windowStart: new Date(alloc.startAt.getTime() - EARLY_PUNCH_MARGIN_MS),
+      windowEnd: new Date(alloc.endAt.getTime() + LATE_PUNCH_MARGIN_MS)
     };
   }
 
-  const startDay = new Date(
-    Date.UTC(
-      alloc.date.getUTCFullYear(),
-      alloc.date.getUTCMonth(),
-      alloc.date.getUTCDate()
-    )
+  const duty = buildDutyWindow(
+    {
+      civilDateUtc: alloc.date,
+      startTime: alloc.shiftType.startTime,
+      endTime: alloc.shiftType.endTime
+    },
+    settings
   );
+  if (duty) {
+    return {
+      windowStart: new Date(duty.start.getTime() - EARLY_PUNCH_MARGIN_MS),
+      windowEnd: new Date(duty.end.getTime() + LATE_PUNCH_MARGIN_MS)
+    };
+  }
+
+  const startDay = asCivilDateUtc(alloc.date);
   const startMins = parseHhMmToMinutes(alloc.shiftType.startTime) ?? 0;
   const endMins = parseHhMmToMinutes(alloc.shiftType.endTime) ?? 0;
   const startH = Math.floor(startMins / 60);
@@ -184,7 +242,8 @@ export function resolvePunchWindow(alloc: AllocationRow): {
   const endM = endMins % 60;
 
   const windowStart = new Date(
-    colomboWallTimeToUtc(startDay, startH, startM).getTime() - earlyMarginMs
+    colomboWallTimeToUtc(startDay, startH, startM).getTime() -
+      EARLY_PUNCH_MARGIN_MS
   );
 
   let endDay = startDay;
@@ -192,32 +251,37 @@ export function resolvePunchWindow(alloc: AllocationRow): {
     endDay = addColomboCivilDays(startDay, 1);
   }
   const windowEnd = new Date(
-    colomboWallTimeToUtc(endDay, endH, endM).getTime() + lateMarginMs
+    colomboWallTimeToUtc(endDay, endH, endM).getTime() + LATE_PUNCH_MARGIN_MS
   );
 
   return { windowStart, windowEnd };
 }
 
-function punchWindowForCivilDayFallback(civilDay: Date): {
+function punchWindowForRosterDayFallback(
+  rosterDayUtc: Date,
+  settings?: TimeframeSettings
+): {
   windowStart: Date;
   windowEnd: Date;
 } {
+  const bounds = rosterDayBounds(rosterDayUtc, settings);
   return {
-    windowStart: colomboDayStartInstant(civilDay),
-    windowEnd: new Date(colomboDayEndInstant(civilDay).getTime() + 6 * 60 * 60 * 1000)
+    windowStart: bounds.start,
+    windowEnd: new Date(bounds.end.getTime() + LATE_PUNCH_MARGIN_MS)
   };
 }
 
 async function loadNearbyAllocations(
   staffId: string,
-  civilDay: Date
+  rosterDayUtc: Date
 ): Promise<AllocationRow[]> {
-  const prev = addColomboCivilDays(civilDay, -1);
-  const next = addColomboCivilDays(civilDay, 1);
+  const day = asCivilDateUtc(rosterDayUtc);
+  const prev = addColomboCivilDays(day, -1);
+  const next = addColomboCivilDays(day, 1);
   const rows = await prisma.rosterAllocation.findMany({
     where: {
       staffId,
-      date: { in: [prev, civilDay, next] }
+      date: { in: [prev, day, next] }
     },
     select: ALLOCATION_SELECT
   });
@@ -229,11 +293,12 @@ export async function resolveAllocationForPunch(input: {
   staffId: string;
   punchedAt: Date;
 }): Promise<AllocationRow | null> {
-  const civilDay = colomboCivilDayUtc(input.punchedAt);
-  const nearby = await loadNearbyAllocations(input.staffId, civilDay);
+  const settings = await getActiveTimeframeSettings();
+  const rosterDay = rosterDayOfInstant(input.punchedAt, settings);
+  const nearby = await loadNearbyAllocations(input.staffId, rosterDay);
 
   const containing = nearby.filter((alloc) => {
-    const { windowStart, windowEnd } = resolvePunchWindow(alloc);
+    const { windowStart, windowEnd } = resolvePunchWindow(alloc, settings);
     return (
       input.punchedAt.getTime() >= windowStart.getTime() &&
       input.punchedAt.getTime() < windowEnd.getTime()
@@ -246,7 +311,9 @@ export async function resolveAllocationForPunch(input: {
     return overnight ?? containing[0]!;
   }
 
-  const posting = nearby.find((a) => allocationPostsToCivilDay(a, civilDay));
+  const posting = nearby.find((a) =>
+    allocationPostsToCivilDay(a, rosterDay, settings)
+  );
   return posting ?? null;
 }
 
@@ -254,9 +321,11 @@ export async function resolveAllocationForAttendanceDay(input: {
   staffId: string;
   civilDay: Date;
 }): Promise<AllocationRow | null> {
-  const nearby = await loadNearbyAllocations(input.staffId, input.civilDay);
+  const settings = await getActiveTimeframeSettings();
+  const rosterDay = asCivilDateUtc(input.civilDay);
+  const nearby = await loadNearbyAllocations(input.staffId, rosterDay);
   const posting = nearby.filter((a) =>
-    allocationPostsToCivilDay(a, input.civilDay)
+    allocationPostsToCivilDay(a, rosterDay, settings)
   );
   if (posting.length === 0) return null;
   if (posting.length === 1) return posting[0]!;
@@ -265,7 +334,7 @@ export async function resolveAllocationForAttendanceDay(input: {
 }
 
 /**
- * Recompute one AttendanceDay for staff × Colombo civil day.
+ * Recompute one AttendanceDay for staff × roster day (UTC midnight label).
  * Does not write RosterAllocation.attendance (HR confirm is separate).
  */
 export async function recomputeAttendanceDayForStaffDate(input: {
@@ -273,19 +342,16 @@ export async function recomputeAttendanceDayForStaffDate(input: {
   civilDay: Date;
   deviceLocation?: string;
   allocation?: AllocationRow | null;
+  settings?: TimeframeSettings;
 }): Promise<{
   success: boolean;
   data?: AttendanceDayRecord;
   error?: { message?: string };
 }> {
   try {
-    const civilDay = new Date(
-      Date.UTC(
-        input.civilDay.getUTCFullYear(),
-        input.civilDay.getUTCMonth(),
-        input.civilDay.getUTCDate()
-      )
-    );
+    const settings =
+      input.settings ?? (await getActiveTimeframeSettings());
+    const civilDay = asCivilDateUtc(input.civilDay);
 
     const staff = await prisma.staff.findUnique({
       where: { id: input.staffId },
@@ -309,8 +375,8 @@ export async function recomputeAttendanceDayForStaffDate(input: {
           });
 
     const { windowStart, windowEnd } = allocation
-      ? resolvePunchWindow(allocation)
-      : punchWindowForCivilDayFallback(civilDay);
+      ? resolvePunchWindow(allocation, settings)
+      : punchWindowForRosterDayFallback(civilDay, settings);
 
     const punches = await prisma.attendancePunch.findMany({
       where: {
@@ -322,8 +388,6 @@ export async function recomputeAttendanceDayForStaffDate(input: {
       orderBy: { punchedAt: 'asc' }
     });
 
-    // For split_both, only count punches that fall on this civil day's half when classifying pair on that day.
-    // Keep full shift window punches so overnight pairing still works; classification uses all window punches.
     const classified = classifyAttendanceDay({
       punches,
       isLeave: Boolean(allocation?.isLeave),
@@ -393,7 +457,7 @@ export async function recomputeAttendanceDayForStaffDate(input: {
 
 /**
  * Recompute after a punch: resolve owning allocation (overnight-aware),
- * then refresh every attendance civil day that allocation posts to.
+ * then refresh every attendance roster day that allocation posts to.
  */
 export async function recomputeAttendanceDayForPunch(input: {
   staffId: string;
@@ -406,12 +470,13 @@ export async function recomputeAttendanceDayForPunch(input: {
   error?: { message?: string };
 }> {
   try {
+    const settings = await getActiveTimeframeSettings();
     const allocation = await resolveAllocationForPunch(input);
-    const punchCivil = colomboCivilDayUtc(input.punchedAt);
+    const punchRosterDay = rosterDayOfInstant(input.punchedAt, settings);
 
     const daysToRecompute = allocation
-      ? attendanceCivilDaysForAllocation(allocation)
-      : [punchCivil];
+      ? attendanceCivilDaysForAllocation(allocation, settings)
+      : [punchRosterDay];
 
     const results: AttendanceDayRecord[] = [];
     for (const civilDay of daysToRecompute) {
@@ -419,8 +484,10 @@ export async function recomputeAttendanceDayForPunch(input: {
         staffId: input.staffId,
         civilDay,
         deviceLocation: input.deviceLocation,
+        settings,
         allocation:
-          allocation && allocationPostsToCivilDay(allocation, civilDay)
+          allocation &&
+          allocationPostsToCivilDay(allocation, civilDay, settings)
             ? allocation
             : undefined
       });
@@ -431,7 +498,7 @@ export async function recomputeAttendanceDayForPunch(input: {
     }
 
     const primary =
-      results.find((d) => d.date === toColomboDateIso(punchCivil)) ??
+      results.find((d) => d.date === toColomboDateIso(punchRosterDay)) ??
       results[0];
 
     return { success: true, data: primary, days: results };
@@ -445,8 +512,9 @@ export async function recomputeAttendanceDayForPunch(input: {
 }
 
 /**
- * Batch recompute for a Colombo civil date: all roster allocations that post
- * attendance to that day (creates Absent when rostered with zero punches).
+ * Batch recompute for a roster day (date picker label = roster-day civil date):
+ * all roster allocations that post attendance to that day (creates Absent when
+ * rostered with zero punches).
  */
 export async function recomputeAttendanceDaysForDate(input: {
   dateIso: string;
@@ -462,18 +530,20 @@ export async function recomputeAttendanceDaysForDate(input: {
   error?: { message?: string };
 }> {
   try {
-    const civilDay = colomboDateIsoToUtc(input.dateIso);
+    const settings = await getActiveTimeframeSettings();
+    const civilDay = asCivilDateUtc(colomboDateIsoToUtc(input.dateIso));
     const prev = addColomboCivilDays(civilDay, -1);
+    const next = addColomboCivilDays(civilDay, 1);
 
     const candidates = (await prisma.rosterAllocation.findMany({
       where: {
-        date: { in: [prev, civilDay] }
+        date: { in: [prev, civilDay, next] }
       },
       select: ALLOCATION_SELECT
     })) as AllocationRow[];
 
     const forDay = candidates.filter((a) =>
-      allocationPostsToCivilDay(a, civilDay)
+      allocationPostsToCivilDay(a, civilDay, settings)
     );
 
     // Unique staff (one allocation preferred — overnight wins if duplicate)
@@ -494,7 +564,8 @@ export async function recomputeAttendanceDaysForDate(input: {
       const result = await recomputeAttendanceDayForStaffDate({
         staffId,
         civilDay,
-        allocation
+        allocation,
+        settings
       });
       if (!result.success) {
         errors += 1;

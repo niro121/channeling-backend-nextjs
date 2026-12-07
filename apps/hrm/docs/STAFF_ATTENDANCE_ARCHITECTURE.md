@@ -17,7 +17,7 @@ Pages must not call Prisma. No business rules in components. Device traffic uses
 | # | Decision |
 |---|----------|
 | 1 | **Identity:** `Staff.hrDetails.fingerPrintRfid` is the canonical device user ID (exact value the machine will send, trimmed). Unique among active staff. |
-| 2 | **Timezone:** All day boundaries, Late cutoffs, overnight punch windows use **Asia/Colombo**. **Shipped:** one `AttendanceDay` per Colombo **calendar** date. **Planned (time policy stage 3):** punches are placed on the 07:00 roster day, so a night shift is not marked absent the next morning. See `RUHUNU_HOSPITAL_TIMEFRAME.md`. |
+| 2 | **Timezone:** All day boundaries, Late cutoffs, overnight punch windows use **Asia/Colombo**. **Shipped (time policy stage 3 / attendance step 1):** one `AttendanceDay` per **roster day** (default 07:00 → next 07:00 from Settings). Punch ownership and absent jobs use `rosterDayOfInstant` / duty windows from `timeframe-policy.helper.ts`, so a night shift is not marked absent the next calendar morning. See `RUHUNU_HOSPITAL_TIMEFRAME.md`. |
 | 3 | **Duty Roster sync:** RFID-derived status stays **separate** until HR confirms. Do **not** auto-overwrite `RosterAllocation.attendance`. |
 | 4 | **Device hardware:** Not chosen yet. HRM exposes a **vendor-neutral punch ingest API**; adapters (push / pull / CSV) live outside or beside the app. |
 | 5 | **Mapping table:** Start **without** `AttendanceIdentityMap`. Add later only if enrollment ID ≠ device ID (legacy Emp No, reissued cards). |
@@ -167,11 +167,11 @@ Staff.hrDetails.fingerPrintRfid  String?   // enrollment; must match device payl
 
 ### 3.4 `AttendanceDay` (dashboard + summaries)
 
-One document per staff per **calendar date in Asia/Colombo**. That is the shipped rule. Time-policy stage 3 maps punches onto the 07:00 roster day (`RUHUNU_HOSPITAL_TIMEFRAME.md`); this document stays the calendar-day design until that stage is built.
+One document per staff per **roster day** (Asia/Colombo). `date` is the UTC midnight of the roster day's civil date label (the day the roster day starts on). A punch at Tuesday 05:30 with a 07:00 cutoff belongs to Monday's `AttendanceDay`.
 
 | Field | Notes |
 |-------|--------|
-| `staffId`, `date` | Unique pair (`date` = UTC start-of-day for that Colombo date) |
+| `staffId`, `date` | Unique pair (`date` = UTC midnight of the roster-day civil date label) |
 | `firstInAt`, `lastOutAt` | Pairing result (device punches — immutable from Fingerprint Verification) |
 | `verifiedFirstInAt`, `verifiedLastOutAt` | HR-verified times from Fingerprint Verification |
 | `verifiedBy`, `verifiedAt` | Who/when last verified |
@@ -303,7 +303,7 @@ Example body:
 2. Idempotency: skip duplicate `(deviceId, externalPunchId)`.
 3. Resolve `Staff` by `fingerPrintRfid` (= `rfid`).
 4. Insert `AttendancePunch`.
-5. Recompute that staff’s `AttendanceDay` for the Colombo calendar date (and overnight window if needed).
+5. Recompute that staff’s `AttendanceDay` for the punch’s roster day (and any other roster days the duty posts to).
 6. Touch `AttendanceDevice.lastSeenAt`.
 7. Notify live subscribers (SSE) or rely on client poll.
 
@@ -517,6 +517,7 @@ Use these checkboxes while building. Mark items done in PRs / when closing a pha
 - [x] Flag missing punches, early exit, exceptions
 - [x] Write/update `AttendanceDay`
 - [x] Overnight window respects `attendanceAllocation` (`shift_start` / `shift_end` / `split_both`; punch window + day posting)
+- [x] **Roster-day mapping (7 Dec 2026):** punch → day and allocation posting use the Settings timeframe cutoff (default 07:00); compliant overnight duties post to one roster day
 - [x] Nightly (or on-demand) job for Absent when rostered with zero punches — `recomputeAttendanceDaysForDate` + `POST /api/attendance/recompute` + `npm run recompute:attendance`
 - [x] Leave-aware status when leave data is available (`on_leave`) — uses `RosterAllocation.isLeave` when present
 

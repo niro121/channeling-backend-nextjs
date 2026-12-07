@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { colomboWallTimeToUtc } from '@/lib/helpers/attendance-timezone.helper';
 import {
   buildDutyWindow,
   dutyFitsRosterDay,
@@ -6,6 +7,8 @@ import {
   explainDutyWindow,
   explainShiftTypeWindow,
   minRestShortfallMinutes,
+  rosterDayBounds,
+  rosterDayOfInstant,
   rosterDayOfStart
 } from '@/lib/helpers/timeframe-policy/timeframe-policy.helper';
 
@@ -61,6 +64,41 @@ describe('roster day membership', () => {
     );
     expect(rosterDayOfStart(monday, '06:59')?.toISOString()).toBe(
       '2026-03-01T00:00:00.000Z'
+    );
+  });
+
+  it('maps a punch instant onto the roster day (07:00 cutoff)', () => {
+    const mon0530 = colomboWallTimeToUtc(monday, 5, 30);
+    expect(rosterDayOfInstant(mon0530).toISOString()).toBe(
+      '2026-03-01T00:00:00.000Z'
+    );
+
+    const tue0530 = colomboWallTimeToUtc(
+      new Date('2026-03-03T00:00:00.000Z'),
+      5,
+      30
+    );
+    expect(rosterDayOfInstant(tue0530).toISOString()).toBe(
+      '2026-03-02T00:00:00.000Z'
+    );
+
+    const mon0700 = colomboWallTimeToUtc(monday, 7, 0);
+    expect(rosterDayOfInstant(mon0700).toISOString()).toBe(
+      '2026-03-02T00:00:00.000Z'
+    );
+  });
+
+  it('exposes roster-day bounds as [cutoff, next cutoff)', () => {
+    const bounds = rosterDayBounds(monday);
+    expect(bounds.start.toISOString()).toBe(
+      colomboWallTimeToUtc(monday, 7, 0).toISOString()
+    );
+    expect(bounds.end.toISOString()).toBe(
+      colomboWallTimeToUtc(
+        new Date('2026-03-03T00:00:00.000Z'),
+        7,
+        0
+      ).toISOString()
     );
   });
 });

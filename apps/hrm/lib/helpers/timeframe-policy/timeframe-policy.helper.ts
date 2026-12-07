@@ -13,6 +13,7 @@
 import {
   addColomboCivilDays,
   colomboCivilDayUtc,
+  colomboMinutesFromMidnight,
   colomboWallTimeToUtc
 } from '@/lib/helpers/attendance-timezone.helper';
 import { parseHhMmToMinutes } from '@/lib/helpers/roster/shift-time-overlap.helper';
@@ -81,7 +82,7 @@ export function asCivilDateUtc(value: Date): Date {
 }
 
 /**
- * Roster day (UTC midnight of its civil date) for a start instant.
+ * Roster day (UTC midnight of its civil date) for a start clock on a civil date.
  * A start at or after the roster-day start belongs to that civil date.
  * A start before it belongs to the previous roster day.
  */
@@ -96,6 +97,36 @@ export function rosterDayOfStart(
   const civil = asCivilDateUtc(civilDateUtc);
   if (startMinutes >= cutoff) return civil;
   return addColomboCivilDays(civil, -1);
+}
+
+/**
+ * Roster day (UTC midnight of its civil date label) for a real instant.
+ * Used by attendance punch → day mapping. A punch at or after the cutoff
+ * belongs to that civil date's roster day; earlier belongs to the previous one.
+ */
+export function rosterDayOfInstant(
+  instant: Date,
+  settings?: TimeframeSettings
+): Date {
+  const civil = asCivilDateUtc(colomboCivilDayUtc(instant));
+  const cutoff = resolveSettings(settings).rosterDayStartMinutes;
+  if (colomboMinutesFromMidnight(instant) >= cutoff) return civil;
+  return addColomboCivilDays(civil, -1);
+}
+
+/** Inclusive start and exclusive end instants of a roster day. */
+export function rosterDayBounds(
+  rosterDayUtc: Date,
+  settings?: TimeframeSettings
+): { start: Date; end: Date } {
+  const cutoff = resolveSettings(settings).rosterDayStartMinutes;
+  const hours = Math.floor(cutoff / 60);
+  const minutes = cutoff % 60;
+  const civil = asCivilDateUtc(rosterDayUtc);
+  return {
+    start: colomboWallTimeToUtc(civil, hours, minutes),
+    end: colomboWallTimeToUtc(addColomboCivilDays(civil, 1), hours, minutes)
+  };
 }
 
 /**
