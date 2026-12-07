@@ -62,6 +62,7 @@ const PATH_NAMES = [
   { path: 'salary-history', name: 'Salary History' },
   { path: 'performance-evaluations', name: 'Performance Evaluations' },
   { path: 'probation-reviews', name: 'Probation Reviews' },
+  { path: 'confirmation-reviews', name: 'Confirmation Reviews' },
   { path: 'promotions', name: 'Promotions' },
   { path: 'reports', name: 'Reports' },
   { path: 'department', name: 'Department Reports' },

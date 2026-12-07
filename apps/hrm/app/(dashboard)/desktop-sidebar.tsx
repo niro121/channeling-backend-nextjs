@@ -701,6 +701,7 @@ export function DesktopSidebar({ session, className }: { session: Session | null
         )}
         {(hasAccess('/performance-evaluations') ||
           hasAccess('/probation-reviews') ||
+          hasAccess('/confirmation-reviews') ||
           hasAccess('/promotions')) && (
           <SidebarGroup label="Performance">
             <SidebarCollapsible
@@ -709,6 +710,7 @@ export function DesktopSidebar({ session, className }: { session: Session | null
               paths={[
                 '/performance-evaluations',
                 '/probation-reviews',
+                '/confirmation-reviews',
                 '/promotions'
               ]}
               allExpanded={allExpanded}
@@ -725,6 +727,13 @@ export function DesktopSidebar({ session, className }: { session: Session | null
                   href="/probation-reviews"
                   label="Probation Reviews"
                   icon={<ClipboardList className="h-5 w-5" />}
+                />
+              )}
+              {hasAccess('/confirmation-reviews') && (
+                <NavLink
+                  href="/confirmation-reviews"
+                  label="Confirmation Reviews"
+                  icon={<UserCheck className="h-5 w-5" />}
                 />
               )}
               {hasAccess('/promotions') && (

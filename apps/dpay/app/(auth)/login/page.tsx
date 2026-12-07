@@ -16,6 +16,11 @@ export default async function LoginPage({ searchParams }: PageProps) {
   });
   if (hasCredentialInUrl) redirect('/login', RedirectType.replace);
   const session = await fetchServerSession();
+
+  if (session?.error === 'SessionInvalidated') {
+    return redirect('/session-ended', RedirectType.replace);
+  }
+
   if (session) return redirect('/welcome', RedirectType.replace);
   return (
     <>
