@@ -74,7 +74,10 @@ Related: `STAFF_ATTENDANCE_ARCHITECTURE.md` §4 · runnable sample: `scripts/att
 |------|---------|
 | 401 | Missing / wrong API key |
 | 400 | Validation failed, unknown/inactive `deviceCode`, etc. |
+| 429 | Rate limit exceeded (`error: rate_limit_exceeded`) — respect `Retry-After` |
 | 503 | `ATTENDANCE_DEVICE_API_KEY` not configured on HRM |
+
+**Rate limits (in-memory per HRM process):** per client IP (default 300 / 60s) and per `deviceCode` (default 120 / 60s). Configure with `ATTENDANCE_INGEST_RATE_LIMIT`, `ATTENDANCE_INGEST_DEVICE_RATE_LIMIT`, `ATTENDANCE_INGEST_RATE_LIMIT_WINDOW_SEC` (`0` disables a bucket). Gateways should back off on 429.
 
 ---
 
@@ -159,4 +162,4 @@ Local smoke without the sample gateway: `npm run smoke:attendance` (device code 
 - Store the API key only on the gateway host and HRM server — never in the browser or `NEXT_PUBLIC_*`.
 - Prefer TLS to HRM in production.
 - Per-device keys on `AttendanceDevice` are reserved for a later auth hardening step; ingest today uses the **global** env key.
-- Rate limiting / burst debounce on ingest are separate P5 hardening items (see architecture checklist).
+- Ingest rate limiting is on (`429` + `Retry-After`). Duplicate-burst debounce (same staff, many distinct `externalPunchId`s in one second) remains a separate P5 item.

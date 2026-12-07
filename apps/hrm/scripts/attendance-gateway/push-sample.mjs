@@ -159,7 +159,7 @@ async function postPunchOnce(dto) {
 }
 
 /**
- * POST with retry on network / 5xx. Do not retry 401 / 400 / duplicate success.
+ * POST with retry on network / 5xx / 429. Do not retry 401 / 400 / duplicate success.
  */
 export async function pushPunch(dto) {
   let last;
@@ -170,6 +170,14 @@ export async function pushPunch(dto) {
 
       if (status === 401 || status === 503) {
         return { ok: false, retryable: false, status, json, attempts: attempt };
+      }
+      if (status === 429) {
+        if (attempt < MAX_ATTEMPTS) {
+          const retryAfterSec = Number(json?.retryAfterSec) || attempt;
+          await sleep(Math.max(BASE_DELAY_MS, retryAfterSec * 1000));
+          continue;
+        }
+        return { ok: false, retryable: true, status, json, attempts: attempt };
       }
       if (status >= 400 && status < 500) {
         return { ok: false, retryable: false, status, json, attempts: attempt };
