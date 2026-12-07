@@ -240,7 +240,7 @@ export default function SheetExceptions({
           <Button
             type="button"
             variant="outline"
-            className={buttonStyles.cancel}
+            className={buttonStyles.cancel.normal}
             onClick={() => onOpenChange(false)}
           >
             Close
