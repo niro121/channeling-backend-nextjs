@@ -11,6 +11,7 @@ import {
   Input,
   Label
 } from '@archmage/ui';
+import { buttonStyles } from '@/lib/utils/common-styles';
 import type { RfidFilterOption } from '@/types/attendance';
 
 export type DeviceFilterValues = {
@@ -112,14 +113,19 @@ export default function SectionDeviceFilters({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" className="h-9" onClick={onSearch}>
+          <Button
+            type="button"
+            size="sm"
+            className={buttonStyles.save}
+            onClick={onSearch}
+          >
             Search
           </Button>
           <Button
             type="button"
             size="sm"
             variant="outline"
-            className="h-9 gap-1.5"
+            className={`gap-1.5 ${buttonStyles.cancel.normal}`}
             onClick={onClear}
           >
             <RefreshCw className="h-3.5 w-3.5" />

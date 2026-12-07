@@ -6,6 +6,7 @@ import { CheckCircle2, RefreshCw } from 'lucide-react';
 import { Button, CustomAlertDialog, useToast } from '@archmage/ui';
 import { CommonManagerHeader } from '@/components/common/common-manager-header';
 import { usePermissions } from '@/components/hooks/use-permissions';
+import { buttonStyles } from '@/lib/utils/common-styles';
 import { recomputeAttendanceDaysForDateAction } from '@/app/actions/attendance-actions/attendance-day.actions';
 import { confirmAttendanceDateToRosterAction } from '@/app/actions/attendance-actions/attendance-confirm-roster.actions';
 import type {
@@ -121,7 +122,7 @@ export default function DailyAttendanceWorkspace({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-9 gap-1.5"
+                className={`gap-1.5 ${buttonStyles.saveAndClose}`}
                 disabled={refreshing}
                 onClick={() => {
                   void handleRefresh();
@@ -135,7 +136,7 @@ export default function DailyAttendanceWorkspace({
               <Button
                 type="button"
                 size="sm"
-                className="h-9 gap-1.5"
+                className={`gap-1.5 ${buttonStyles.save}`}
                 disabled={confirming}
                 onClick={() => setConfirmOpen(true)}
               >
@@ -170,6 +171,7 @@ export default function DailyAttendanceWorkspace({
         handleContinue={() => {
           void handleBulkConfirm();
         }}
+        className={{ actionButton: buttonStyles.save }}
       />
     </div>
   );

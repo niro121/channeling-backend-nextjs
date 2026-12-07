@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Pencil, Trash2 } from 'lucide-react';
 import { Button, CustomAlertDialog, useToast } from '@archmage/ui';
 import { usePermissions } from '@/components/hooks/use-permissions';
+import { buttonStyles } from '@/lib/utils/common-styles';
 import { deleteAttendanceDeviceAction } from '@/app/actions/attendance-actions/device.actions';
 import type { AttendanceDeviceRecord } from '@/types/attendance';
 import { useAttendanceDevicesUi } from './attendance-devices-ui-context';
@@ -99,10 +100,7 @@ export default function DeviceRecordActions({
         handleContinue={() => {
           void handleDelete();
         }}
-        className={{
-          actionButton:
-            'bg-destructive text-destructive-foreground hover:bg-destructive/90'
-        }}
+        className={{ actionButton: buttonStyles.delete.danger, cancelButton: 'h-9' }}
       />
     </>
   );

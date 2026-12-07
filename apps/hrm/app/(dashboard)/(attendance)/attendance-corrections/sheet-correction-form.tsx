@@ -21,6 +21,7 @@ import {
   useToast
 } from '@archmage/ui';
 import { formatAuditDateTime } from '@/lib/utils/date';
+import { buttonStyles } from '@/lib/utils/common-styles';
 import {
   createAttendanceCorrectionAction,
   lookupAttendanceDayForCorrectionAction,
@@ -507,7 +508,7 @@ export default function SheetCorrectionForm({
                   variant="outline"
                   disabled={loading}
                   size="sm"
-                  className="w-full gap-1 border-red-500 text-red-500 transition-colors duration-100 ease-in-out hover:bg-red-500 hover:text-white sm:w-24"
+                  className={buttonStyles.cancel.normal}
                   onClick={() => onOpenChange(false)}
                 >
                   <X className="h-3.5 w-3.5" />
@@ -518,6 +519,7 @@ export default function SheetCorrectionForm({
                   variant="outline"
                   size="sm"
                   disabled={loading}
+                  className={buttonStyles.saveAndClose}
                   onClick={async () => {
                     const errors = await formik.validateForm();
                     if (Object.keys(errors).length > 0) {
@@ -533,7 +535,12 @@ export default function SheetCorrectionForm({
                 >
                   Submit for Approval
                 </Button>
-                <Button type="submit" size="sm" disabled={loading}>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={loading}
+                  className={buttonStyles.save}
+                >
                   Save Draft
                 </Button>
               </SheetFooter>

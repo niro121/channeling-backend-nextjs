@@ -13,6 +13,7 @@ import {
 } from '@archmage/ui';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/utils/date';
+import { buttonStyles } from '@/lib/utils/common-styles';
 import { getAttendanceLogDetailAction } from '@/app/actions/attendance-actions/attendance-log.actions';
 import type {
   AttendanceLogRecord,
@@ -158,7 +159,7 @@ export default function SheetLogDetail({
             type="button"
             size="sm"
             variant="outline"
-            className="w-full sm:w-24 gap-1 border-red-500 text-red-500 transition-colors ease-in-out duration-100 hover:bg-red-500 hover:text-white"
+            className={buttonStyles.cancel.normal}
             onClick={() => onOpenChange(false)}
           >
             Close

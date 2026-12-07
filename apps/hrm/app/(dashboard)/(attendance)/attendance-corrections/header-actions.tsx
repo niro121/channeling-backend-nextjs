@@ -3,6 +3,7 @@
 import { Check, Plus, X } from 'lucide-react';
 import { Button, useToast } from '@archmage/ui';
 import { usePermissions } from '@/components/hooks/use-permissions';
+import { buttonStyles } from '@/lib/utils/common-styles';
 import { isAttendanceCorrectionLocked } from '@/types/attendance';
 import { useAttendanceCorrectionsUi } from './attendance-corrections-ui-context';
 
@@ -49,7 +50,7 @@ export function AttendanceCorrectionsHeaderActions() {
         <Button
           type="button"
           size="sm"
-          className="h-9 gap-1.5"
+          className={`gap-1.5 ${buttonStyles.save}`}
           onClick={openCreate}
         >
           <Plus className="h-4 w-4" />
@@ -62,7 +63,7 @@ export function AttendanceCorrectionsHeaderActions() {
             type="button"
             size="sm"
             variant="outline"
-            className="h-9 gap-1.5"
+            className={`gap-1.5 ${buttonStyles.saveAndClose}`}
             onClick={() => {
               if (!ensureSelectable('approve')) return;
               requestApproveConfirm();
@@ -75,7 +76,7 @@ export function AttendanceCorrectionsHeaderActions() {
             type="button"
             size="sm"
             variant="outline"
-            className="h-9 gap-1.5 border-red-300 text-red-600 hover:bg-red-50 hover:text-red-700"
+            className={`gap-1.5 ${buttonStyles.delete.warning}`}
             onClick={() => {
               if (!ensureSelectable('reject')) return;
               requestRejectConfirm();
