@@ -65,7 +65,8 @@ Related: `STAFF_ATTENDANCE_ARCHITECTURE.md` §4 · runnable sample: `scripts/att
 }
 ```
 
-- `duplicate: true` — same `(device, externalPunchId)` already stored; **treat as success** (do not retry forever).
+- `duplicate: true` — same `(device, externalPunchId)` already stored, **or** a burst near-duplicate was suppressed; **treat as success** (do not retry forever).
+- `burstSuppressed: true` — distinct `externalPunchId`, but same device + RFID punched within the debounce window (default 5s; `ATTENDANCE_INGEST_BURST_DEBOUNCE_MS`). No second punch row is written.
 - `matchStatus` on the punch may be `matched`, `unmatched`, or `inactive_staff`. Unmatched punches are still stored for ops.
 
 ### Error responses
@@ -162,4 +163,5 @@ Local smoke without the sample gateway: `npm run smoke:attendance` (device code 
 - Store the API key only on the gateway host and HRM server — never in the browser or `NEXT_PUBLIC_*`.
 - Prefer TLS to HRM in production.
 - Per-device keys on `AttendanceDevice` are reserved for a later auth hardening step; ingest today uses the **global** env key.
-- Ingest rate limiting is on (`429` + `Retry-After`). Duplicate-burst debounce (same staff, many distinct `externalPunchId`s in one second) remains a separate P5 item.
+- Ingest rate limiting is on (`429` + `Retry-After`).
+- Burst debounce is on for `source: device`: same device + RFID within `ATTENDANCE_INGEST_BURST_DEBOUNCE_MS` (default 5000; `0` = off) returns `duplicate: true` + `burstSuppressed: true`.

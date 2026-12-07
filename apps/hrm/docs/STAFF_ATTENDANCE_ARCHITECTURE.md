@@ -4,7 +4,7 @@ Guidance for building the **Staff Attendance** module group in `apps/hrm`.
 Use with `HRM_DEVELOPMENT_GUIDELINES.md` (layered architecture) and `PERMISSION_FLOW.md` (Auth User Group grants).
 Roster attendance enum remains on Duty Roster — see `ROSTER_SHIFTS_MANAGER_GUIDE.md` (no auto-overwrite from RFID until HR confirms).
 
-**Status:** P0–P4 done (including RFID punch export); **P5 Confirm to Duty Roster** + device gateway sample + ingest rate limit shipped. Remaining P5: burst debounce, exceptions drill-down, non-admin permission smoke.  
+**Status:** P0–P4 done (including RFID punch export); **P5 Confirm to Duty Roster** + device gateway sample + ingest rate limit + burst debounce shipped. Remaining P5: exceptions drill-down, non-admin permission smoke.  
 **Build path:** Schema / identity → Device ingest API → Day recompute → UI (RFID Attendance) → Corrections / Export → Confirm to Duty Roster → ingest hardening.  
 Pages must not call Prisma. No business rules in components. Device traffic uses **REST API routes**, not Server Actions.
 
@@ -302,11 +302,12 @@ Example body:
 
 1. Authenticate caller.
 2. Idempotency: skip duplicate `(deviceId, externalPunchId)`.
-3. Resolve `Staff` by `fingerPrintRfid` (= `rfid`).
-4. Insert `AttendancePunch`.
-5. Recompute that staff’s `AttendanceDay` for the punch’s roster day (and any other roster days the duty posts to).
-6. Touch `AttendanceDevice.lastSeenAt`.
-7. Notify live subscribers (SSE) or rely on client poll.
+3. Burst debounce (device source only): skip when same device + RFID already has a punch within `ATTENDANCE_INGEST_BURST_DEBOUNCE_MS` (default 5s) — returns `burstSuppressed: true`.
+4. Resolve `Staff` by `fingerPrintRfid` (= `rfid`).
+5. Insert `AttendancePunch`.
+6. Recompute that staff’s `AttendanceDay` for the punch’s roster day (and any other roster days the duty posts to).
+7. Touch `AttendanceDevice.lastSeenAt`.
+8. Notify live subscribers (SSE) or rely on client poll.
 
 ### 4.2 Direction handling
 
@@ -559,7 +560,7 @@ Use these checkboxes while building. Mark items done in PRs / when closing a pha
 - [x] Device gateway sample / README for push adapter (vendor-agnostic DTO) — `docs/ATTENDANCE_DEVICE_GATEWAY.md` + `scripts/attendance-gateway/` (`npm run gateway:attendance-sample`)
 - [x] Rate limit + basic abuse protection on ingest — `lib/attendance-ingest-rate-limit.ts` on `POST /api/attendance/punches` (per IP + per deviceCode; `429 rate_limit_exceeded`; env `ATTENDANCE_INGEST_*`)
 - [ ] Unmatched RFID ops queue / Exceptions drill-down
-- [ ] Duplicate-burst suppression / debounce window
+- [x] Duplicate-burst suppression / debounce window — same device + RFID within `ATTENDANCE_INGEST_BURST_DEBOUNCE_MS` (default 5s); response `duplicate: true` + `burstSuppressed: true`; import/manual skipped
 - [x] Update this doc status + `ROSTER_SHIFTS_MANAGER_GUIDE.md` RFID deferral note (Confirm path documented)
 - [ ] Non-admin permission smoke test
 

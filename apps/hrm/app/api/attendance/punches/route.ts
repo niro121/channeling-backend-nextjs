@@ -108,6 +108,7 @@ export async function POST(req: NextRequest) {
     const res = NextResponse.json({
       success: true,
       duplicate: result.duplicate ?? false,
+      burstSuppressed: result.burstSuppressed ?? false,
       data: result.data,
       dayId: result.dayId ?? null,
       message: result.message
