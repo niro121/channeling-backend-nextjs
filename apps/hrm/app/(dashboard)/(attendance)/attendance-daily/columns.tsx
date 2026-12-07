@@ -7,6 +7,7 @@ import { ColumnDef } from '@tanstack/react-table';
 import { CheckCircle2, Eye, History, Pencil } from 'lucide-react';
 import { Badge, Button, CustomAlertDialog, useToast } from '@archmage/ui';
 import { cn } from '@/lib/utils';
+import { buttonStyles } from '@/lib/utils/common-styles';
 import { usePermissions } from '@/components/hooks/use-permissions';
 import { confirmAttendanceDayToRosterAction } from '@/app/actions/attendance-actions/attendance-confirm-roster.actions';
 import type { DailyAttendanceRow } from '@/types/attendance';
@@ -143,6 +144,7 @@ function DailyRecordActions({ record }: { record: DailyAttendanceRow }) {
         handleContinue={() => {
           void handleConfirm();
         }}
+        className={{ actionButton: buttonStyles.save }}
       />
     </>
   );

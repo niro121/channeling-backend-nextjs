@@ -6,7 +6,8 @@
  * so the code stays portable if the hospital timezone ever changes.
  *
  * RosterAllocation.date stores calendar days as UTC midnight for that civil date.
- * AttendanceDay.date uses the same convention so punches join planned shifts cleanly.
+ * AttendanceDay.date uses the same UTC-midnight shape, but the value is the
+ * roster-day civil date label (see timeframe-policy / attendance-day.service).
  */
 
 import { TZDate } from '@date-fns/tz';

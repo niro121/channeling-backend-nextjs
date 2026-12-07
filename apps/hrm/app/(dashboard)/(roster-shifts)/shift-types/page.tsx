@@ -8,6 +8,7 @@ import {
   getShiftTypesAction,
   getShiftTypesExport
 } from '@/app/actions/roster-actions/shift-type.actions';
+import { getActiveTimeframeSettings } from '@/lib/helpers/timeframe-policy/timeframe-policy-store.helper';
 import type { ShiftTypeRecord, ShiftTypeSummary } from '@/types/roster';
 import ShiftTypesWorkspace from './shift-types-workspace';
 import type { ShiftTypeFilterValues } from './section-shift-type-filters';
@@ -66,9 +67,10 @@ export default async function ShiftTypesPage({ searchParams }: SearchParams) {
     status: params?.status
   };
 
-  const [listRes, summaryRes] = await Promise.all([
+  const [listRes, summaryRes, timeframeSettings] = await Promise.all([
     getShiftTypesAction(listParams),
-    getShiftTypeSummaryAction()
+    getShiftTypeSummaryAction(),
+    getActiveTimeframeSettings()
   ]);
 
   const records = (
@@ -122,6 +124,7 @@ export default async function ShiftTypesPage({ searchParams }: SearchParams) {
       page={params?.page}
       filters={filters}
       summary={summary}
+      timeframeSettings={timeframeSettings}
       onExport={handleExport}
     />
   );

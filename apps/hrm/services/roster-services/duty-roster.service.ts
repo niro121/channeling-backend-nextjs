@@ -17,7 +17,7 @@ import {
   assertStaffDayShiftLimit,
   getShiftsPerPersonPerDayLimit
 } from '@/lib/helpers/roster/shifts-per-person-per-day.helper';
-import { assignmentEffectiveToLowerBound } from '@/lib/helpers/attendance-timezone.helper';
+import { assignmentEffectiveToLowerBound } from '@/lib/helpers/attendance/attendance-timezone.helper';
 import { isDutyInsideStandingWindow } from '@/lib/helpers/roster/roster-day-rules';
 import { assertDutyTimeRules } from '@/lib/helpers/roster/roster-duty-time.helper';
 import { getDepartmentOptions } from '@/services/organization-services/department.service';

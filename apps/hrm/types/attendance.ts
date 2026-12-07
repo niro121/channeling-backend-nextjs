@@ -213,6 +213,40 @@ export type RfidPunchExportRow = {
   matchStatus: string;
 };
 
+/** RFID Exceptions drill-down (unmatched / inactive / day flags). */
+export const RFID_EXCEPTION_KINDS = [
+  'unmatched_rfid',
+  'inactive_staff',
+  'day_exception',
+  'not_rostered'
+] as const;
+export type RfidExceptionKind = (typeof RFID_EXCEPTION_KINDS)[number];
+
+export type RfidExceptionRow = {
+  id: string;
+  kind: RfidExceptionKind;
+  kindLabel: string;
+  timeLabel: string;
+  punchedAt: string | null;
+  rfid: string | null;
+  deviceCode: string | null;
+  staffId: string | null;
+  staffCode: string | null;
+  staffName: string | null;
+  department: string | null;
+  detail: string;
+  dayId: string | null;
+  punchId: string | null;
+};
+
+export type RfidExceptionsQueue = {
+  date: string;
+  dateLabel: string;
+  total: number;
+  counts: Record<RfidExceptionKind, number>;
+  rows: RfidExceptionRow[];
+};
+
 /* ---------------------------------
 Daily Attendance register
 --------------------------------- */

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Pencil, Trash2 } from 'lucide-react';
 import { Button, CustomAlertDialog, useToast } from '@archmage/ui';
 import { usePermissions } from '@/components/hooks/use-permissions';
+import { buttonStyles } from '@/lib/utils/common-styles';
 import { deleteAttendanceCorrectionAction } from '@/app/actions/attendance-actions/attendance-correction.actions';
 import {
   isAttendanceCorrectionLocked,
@@ -103,10 +104,7 @@ export default function CorrectionRecordActions({
         handleContinue={() => {
           void handleDelete();
         }}
-        className={{
-          actionButton:
-            'bg-destructive text-destructive-foreground hover:bg-destructive/90 hover:text-destructive-foreground/90'
-        }}
+        className={{ actionButton: buttonStyles.delete.danger, cancelButton: 'h-9' }}
       />
     </>
   );

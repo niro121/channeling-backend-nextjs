@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CustomAlertDialog, useToast } from '@archmage/ui';
 import { CommonManagerHeader } from '@/components/common/common-manager-header';
+import { buttonStyles } from '@/lib/utils/common-styles';
 import {
   approveAttendanceCorrectionsAction,
   rejectAttendanceCorrectionsAction
@@ -165,6 +166,7 @@ function AttendanceCorrectionsWorkspaceInner({
         handleContinue={() => {
           void handleApprove();
         }}
+        className={{ actionButton: buttonStyles.save }}
       />
 
       <CustomAlertDialog
@@ -178,6 +180,7 @@ function AttendanceCorrectionsWorkspaceInner({
         handleContinue={() => {
           void handleReject();
         }}
+        className={{ actionButton: buttonStyles.delete.danger }}
       />
     </div>
   );

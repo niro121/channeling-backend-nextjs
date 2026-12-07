@@ -8,7 +8,7 @@ import { toAuditUser } from '@/lib/audit-user';
 import { resolveAuthUsers } from '@/lib/helpers/resolve-auth-users.helper';
 import { generateRecordCode } from '@/lib/conventions/record-code-generator';
 import { channelingStaffPayloadSchema } from '@/lib/helpers/staff-channeling-fields.helper';
-import { normalizeFingerPrintRfid } from '@/lib/helpers/attendance-timezone.helper';
+import { normalizeFingerPrintRfid } from '@/lib/helpers/attendance/attendance-timezone.helper';
 import {
   STAFF_CODE_PREFIX,
   STAFF_LEGACY_CODE_PREFIX,

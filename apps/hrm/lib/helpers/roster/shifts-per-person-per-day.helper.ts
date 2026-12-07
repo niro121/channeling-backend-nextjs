@@ -2,8 +2,9 @@ import { format } from 'date-fns';
 import prisma from '@/lib/prisma';
 import {
   addColomboCivilDays
-} from '@/lib/helpers/attendance-timezone.helper';
-import { rosterDayOfStart } from '@/lib/helpers/timeframe-policy.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
+import { rosterDayOfStart } from '@/lib/helpers/timeframe-policy/timeframe-policy.helper';
+import { getActiveTimeframeSettings } from '@/lib/helpers/timeframe-policy/timeframe-policy-store.helper';
 
 const DEFAULT_SHIFTS_PER_PERSON_PER_DAY = 1;
 
@@ -73,11 +74,13 @@ export async function assertStaffDayShiftLimit(input: {
   issueField?: string;
 }): Promise<StaffDayShiftLimitResult> {
   const issueField = input.issueField ?? 'rosterDate';
+  const settings = await getActiveTimeframeSettings();
   // Caller must pass UTC start-of-day (same convention as RosterAllocation.date).
   const storedDay = input.date;
   const rosterDay =
-    (input.startTime ? rosterDayOfStart(storedDay, input.startTime) : null) ??
-    storedDay;
+    (input.startTime
+      ? rosterDayOfStart(storedDay, input.startTime, settings)
+      : null) ?? storedDay;
 
   const { limit, rosterCode } = await getShiftsPerPersonPerDayLimit(
     input.rosterCode
@@ -98,7 +101,11 @@ export async function assertStaffDayShiftLimit(input: {
     }
   });
   const existingCount = rows.filter((row) => {
-    const rowRosterDay = rosterDayOfStart(row.date, row.shiftType.startTime);
+    const rowRosterDay = rosterDayOfStart(
+      row.date,
+      row.shiftType.startTime,
+      settings
+    );
     return rowRosterDay != null && rowRosterDay.getTime() === rosterDay.getTime();
   }).length;
 

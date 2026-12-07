@@ -25,7 +25,7 @@ import {
 import {
   assignmentEffectiveToLowerBound,
   toColomboDateIso
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
 import {
   classifyCopyTarget,
   COPY_PERIOD_SOURCES,
@@ -55,7 +55,8 @@ import { assertDutyTimeRules } from '@/lib/helpers/roster/roster-duty-time.helpe
 import {
   explainDutyWindow,
   rosterDayOfStart
-} from '@/lib/helpers/timeframe-policy.helper';
+} from '@/lib/helpers/timeframe-policy/timeframe-policy.helper';
+import { getActiveTimeframeSettings } from '@/lib/helpers/timeframe-policy/timeframe-policy-store.helper';
 import {
   shiftToInterval,
   intervalsOverlap
@@ -490,6 +491,7 @@ export async function loadRoster(
   error?: { message?: string };
 }> {
   try {
+    const timeframeSettings = await getActiveTimeframeSettings();
     const defaults = currentWeekRange();
     const fromDate = params.fromDate || defaults.fromDate;
     const toDate = params.toDate || defaults.toDate;
@@ -991,7 +993,8 @@ export async function loadRoster(
           dayIso,
           approvedLeaveHitsCoverDuty({
             hits: staffLeaveHits,
-            date: parseISO(dayIso)
+            date: parseISO(dayIso),
+            settings: timeframeSettings
           })
         ])
       );
@@ -1000,7 +1003,7 @@ export async function loadRoster(
       for (const alloc of staffAllocations) {
         const st = shiftTypeMap.get(alloc.shiftTypeId);
         const rosterDay = st?.startTime
-          ? rosterDayOfStart(alloc.date, st.startTime)
+          ? rosterDayOfStart(alloc.date, st.startTime, timeframeSettings)
           : null;
         const key = (rosterDay ?? alloc.date).toISOString().slice(0, 10);
         rosterUsedByDay[key] = (rosterUsedByDay[key] ?? 0) + 1;
@@ -1025,7 +1028,8 @@ export async function loadRoster(
           const hasApprovedLeave = approvedLeaveHitsCoverDuty({
             hits: staffLeaveHits,
             date: alloc.date,
-            startTime: st?.startTime
+            startTime: st?.startTime,
+            settings: timeframeSettings
           });
           const cell: ShiftCell = {
             allocationId: alloc.id,
@@ -2201,6 +2205,7 @@ export async function publishRoster(
     if (!parsed.success) {
       return { success: false, error: { message: 'Invalid roster range' } };
     }
+    const settings = await getActiveTimeframeSettings();
     const range = normalizeRangeInput(parsed.data);
     const auditUser = toAuditUser(user);
 
@@ -2259,11 +2264,14 @@ export async function publishRoster(
       }
 
       const windowViolations = draftAllocations.filter((row) => {
-        const check = explainDutyWindow({
-          civilDateUtc: row.date,
-          startTime: row.shiftType.startTime,
-          endTime: row.shiftType.endTime
-        });
+        const check = explainDutyWindow(
+          {
+            civilDateUtc: row.date,
+            startTime: row.shiftType.startTime,
+            endTime: row.shiftType.endTime
+          },
+          settings
+        );
         return !check.ok;
       });
       if (windowViolations.length > 0) {
@@ -2271,7 +2279,7 @@ export async function publishRoster(
         return {
           success: false,
           error: {
-            message: `${windowViolations.length} draft duty(ies) do not fit one roster day (07:00 to 07:00). Example: ${sample.staffName || 'staff'} ${sample.shiftType.startTime}–${sample.shiftType.endTime}.`
+            message: `${windowViolations.length} draft duty(ies) do not fit one roster day. Example: ${sample.staffName || 'staff'} ${sample.shiftType.startTime}–${sample.shiftType.endTime}.`
           }
         };
       }
@@ -2283,7 +2291,8 @@ export async function publishRoster(
       >();
       for (const row of draftAllocations) {
         const rosterDay =
-          rosterDayOfStart(row.date, row.shiftType.startTime) ?? row.date;
+          rosterDayOfStart(row.date, row.shiftType.startTime, settings) ??
+          row.date;
         const key = `${row.staffId}|${rosterDay.toISOString().slice(0, 10)}|${row.roster}`;
         const existing = counts.get(key);
         if (existing) {

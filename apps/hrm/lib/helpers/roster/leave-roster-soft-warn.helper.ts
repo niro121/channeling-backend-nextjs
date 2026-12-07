@@ -5,8 +5,12 @@ import {
   colomboDayEndInstant,
   colomboDayStartInstant,
   toColomboDateIso
-} from '@/lib/helpers/attendance-timezone.helper';
-import { rosterDayOfStart } from '@/lib/helpers/timeframe-policy.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
+import {
+  rosterDayOfStart,
+  type TimeframeSettings
+} from '@/lib/helpers/timeframe-policy/timeframe-policy.helper';
+import { getActiveTimeframeSettings } from '@/lib/helpers/timeframe-policy/timeframe-policy-store.helper';
 
 /** Leave statuses that trigger INT-L2 soft warn on roster allocate / fill / publish. */
 export const LEAVE_SOFT_WARN_STATUSES = ['approved', 'pending'] as const;
@@ -40,10 +44,14 @@ function resolveDutyCivilDayUtc(date: Date): Date {
 }
 
 /** Roster day the duty belongs to. Without a start time, the stored civil date is used. */
-function resolveRosterDay(date: Date, startTime?: string | null): Date {
+function resolveRosterDay(
+  date: Date,
+  startTime?: string | null,
+  settings?: TimeframeSettings
+): Date {
   const civil = resolveDutyCivilDayUtc(date);
   if (!startTime) return civil;
-  return rosterDayOfStart(civil, startTime) ?? civil;
+  return rosterDayOfStart(civil, startTime, settings) ?? civil;
 }
 
 function formatColomboDayLabel(civilDayUtc: Date): string {
@@ -120,9 +128,10 @@ export async function hasApprovedLeaveOverlappingDuty(input: {
   date: Date;
   startTime?: string | null;
 }): Promise<boolean> {
+  const settings = await getActiveTimeframeSettings();
   const hits = await findStaffLeaveOverlappingDay({
     staffId: input.staffId,
-    date: resolveRosterDay(input.date, input.startTime)
+    date: resolveRosterDay(input.date, input.startTime, settings)
   });
   return hits.some((hit) => hit.status === 'approved');
 }
@@ -136,9 +145,10 @@ export async function findApprovedLeaveForDuty(input: {
   date: Date;
   startTime?: string | null;
 }): Promise<LeaveSoftWarnHit[]> {
+  const settings = await getActiveTimeframeSettings();
   const hits = await findStaffLeaveOverlappingDay({
     staffId: input.staffId,
-    date: resolveRosterDay(input.date, input.startTime)
+    date: resolveRosterDay(input.date, input.startTime, settings)
   });
   return hits.filter((hit) => hit.status === 'approved');
 }
@@ -203,9 +213,10 @@ export function approvedLeaveHitsCoverDuty(input: {
   hits: LeaveSoftWarnHit[];
   date: Date;
   startTime?: string | null;
+  settings?: TimeframeSettings;
 }): boolean {
   if (!input.hits.length) return false;
-  const civil = resolveRosterDay(input.date, input.startTime);
+  const civil = resolveRosterDay(input.date, input.startTime, input.settings);
   const dayStart = colomboDayStartInstant(civil);
   const dayEndInclusive = new Date(colomboDayEndInstant(civil).getTime() - 1);
 
@@ -229,7 +240,8 @@ export async function assertLeaveSoftWarn(input: {
   acknowledgedWarnings?: boolean;
   staffLabel?: string;
 }): Promise<LeaveSoftWarnResult> {
-  const rosterDay = resolveRosterDay(input.date, input.startTime);
+  const settings = await getActiveTimeframeSettings();
+  const rosterDay = resolveRosterDay(input.date, input.startTime, settings);
   const hits = await findStaffLeaveOverlappingDay({
     staffId: input.staffId,
     date: rosterDay
@@ -306,12 +318,13 @@ export async function assertLeaveSoftWarnForAllocations(input: {
     return { ok: true, hits: [] };
   }
 
+  const settings = await getActiveTimeframeSettings();
   const seen = new Set<string>();
   const warnings: string[] = [];
   const allHits: LeaveSoftWarnHit[] = [];
 
   for (const row of input.rows) {
-    const rosterDay = resolveRosterDay(row.date, row.startTime);
+    const rosterDay = resolveRosterDay(row.date, row.startTime, settings);
     const key = `${row.staffId}|${toColomboDateIso(rosterDay)}`;
     if (seen.has(key)) continue;
     seen.add(key);

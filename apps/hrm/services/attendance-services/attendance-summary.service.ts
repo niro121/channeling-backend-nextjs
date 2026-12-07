@@ -6,7 +6,7 @@ import {
   ATTENDANCE_TIMEZONE,
   colomboDateIsoToUtc,
   toColomboDateIso
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
 import { INSTITUTION_OPTIONS } from '@/types/institution';
 import {
   DAILY_ATTENDANCE_STATUS_OPTIONS,
@@ -16,20 +16,21 @@ import {
   type AttendanceSummaryFilterOptions,
   type AttendanceSummaryRegister,
   type AttendanceSummaryRow,
-  type GetAttendanceSummaryParams,
-  type RfidFilterOption
+  type GetAttendanceSummaryParams
 } from '@/types/attendance';
 import { toDailyDisplayStatus } from '@/services/attendance-services/daily-attendance.service';
-
-function toOption(value: string): RfidFilterOption {
-  return { id: value, name: value };
-}
-
-function uniqueStrings(values: Array<string | null | undefined>): string[] {
-  return [
-    ...new Set(values.map((v) => v?.trim()).filter(Boolean) as string[])
-  ].sort((a, b) => a.localeCompare(b));
-}
+import { getDepartmentOptions } from '@/services/organization-services/department.service';
+import { getRoomOptions } from '@/services/organization-services/room.service';
+import { getDesignationOptions } from '@/services/hr-admin-services/designation.service';
+import { getStaffCategoryOptions } from '@/services/hr-admin-services/staff-category.service';
+import {
+  matchesOrgFilter,
+  mergeMasterWithLegacy,
+  nameByIdFromOptions,
+  orgFieldFilterOr,
+  partitionLegacyFilterValues,
+  type AttendanceFilterOption
+} from '@/lib/helpers/attendance/attendance-filter-options.helper';
 
 function pct(part: number, total: number): number | null {
   if (total <= 0) return null;
@@ -123,10 +124,21 @@ async function resolveStaffIdsForEmploymentFilters(params: {
     Boolean(params.designation?.trim());
   if (!needsFilter) return null;
 
-  const staffRows = await prisma.staff.findMany({
-    where: { status: 1 },
-    select: { id: true, employmentDetails: true }
-  });
+  const [staffRows, categoryRes, designationRes] = await Promise.all([
+    prisma.staff.findMany({
+      where: { status: 1 },
+      select: { id: true, employmentDetails: true }
+    }),
+    params.staffCategory?.trim()
+      ? getStaffCategoryOptions()
+      : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+    params.designation?.trim()
+      ? getDesignationOptions()
+      : Promise.resolve({ data: [] as { id: string; name: string }[] })
+  ]);
+
+  const categoryNameById = nameByIdFromOptions(categoryRes.data ?? []);
+  const designationNameById = nameByIdFromOptions(designationRes.data ?? []);
 
   return staffRows
     .filter((row) => {
@@ -140,13 +152,21 @@ async function resolveStaffIdsForEmploymentFilters(params: {
       }
       if (
         params.staffCategory?.trim() &&
-        employment.staffCategory?.trim() !== params.staffCategory.trim()
+        !matchesOrgFilter(
+          employment.staffCategory,
+          params.staffCategory,
+          categoryNameById
+        )
       ) {
         return false;
       }
       if (
         params.designation?.trim() &&
-        employment.staffDesignation?.trim() !== params.designation.trim()
+        !matchesOrgFilter(
+          employment.staffDesignation,
+          params.designation,
+          designationNameById
+        )
       ) {
         return false;
       }
@@ -156,62 +176,160 @@ async function resolveStaffIdsForEmploymentFilters(params: {
 }
 
 async function loadFilterOptions(): Promise<AttendanceSummaryFilterOptions> {
-  const [staffRows, shiftTypes, departmentsFromDays, locationsFromDays] =
-    await Promise.all([
-      prisma.staff.findMany({
-        where: { status: 1 },
-        select: {
-          id: true,
-          code: true,
-          name: true,
-          employmentDetails: true
-        },
-        orderBy: { name: 'asc' },
-        take: 500
-      }),
-      prisma.shiftType.findMany({
-        where: { status: 'active' },
-        select: { id: true, name: true, chipLabel: true },
-        orderBy: { name: 'asc' }
-      }),
-      prisma.attendanceDay.findMany({
-        select: { department: true },
-        distinct: ['department'],
-        take: 200
-      }),
-      prisma.attendanceDay.findMany({
-        select: { location: true },
-        distinct: ['location'],
-        take: 200
-      })
-    ]);
+  const [
+    staffRows,
+    shiftTypes,
+    departmentsFromDays,
+    locationsFromDays,
+    departmentMaster,
+    roomMaster,
+    designationMaster,
+    categoryMaster
+  ] = await Promise.all([
+    prisma.staff.findMany({
+      where: { status: 1 },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        employmentDetails: true
+      },
+      orderBy: { name: 'asc' },
+      take: 500
+    }),
+    prisma.shiftType.findMany({
+      where: { status: 'active' },
+      select: {
+        id: true,
+        name: true,
+        chipLabel: true,
+        startTime: true,
+        endTime: true
+      },
+      orderBy: { name: 'asc' }
+    }),
+    prisma.attendanceDay.findMany({
+      select: { department: true },
+      distinct: ['department'],
+      take: 200
+    }),
+    prisma.attendanceDay.findMany({
+      select: { location: true },
+      distinct: ['location'],
+      take: 200
+    }),
+    getDepartmentOptions(),
+    getRoomOptions(),
+    getDesignationOptions(),
+    getStaffCategoryOptions()
+  ]);
 
-  const departments = uniqueStrings([
+  const departmentLegacy = partitionLegacyFilterValues([
     ...departmentsFromDays.map((d) => d.department),
     ...staffRows.map((s) => employmentOf(s).department)
   ]);
-  const designations = uniqueStrings(
-    staffRows.map((s) => employmentOf(s).staffDesignation)
+  // Summary "Room" filter historically used AttendanceDay.location (often duty
+  // location / dept text). Prefer room ids when present; keep free-text labels;
+  // resolve ObjectIds via Room then Department so orphans do not show as raw ids.
+  const locationLegacy = partitionLegacyFilterValues(
+    locationsFromDays.map((d) => d.location)
   );
-  const staffCategories = uniqueStrings(
+  const categoryLegacy = partitionLegacyFilterValues(
     staffRows.map((s) => employmentOf(s).staffCategory)
   );
-  const rooms = uniqueStrings(locationsFromDays.map((d) => d.location));
+  const designationLegacy = partitionLegacyFilterValues(
+    staffRows.map((s) => employmentOf(s).staffDesignation)
+  );
+
+  const [inactiveDepartments, inactiveRooms, inactiveCategories, inactiveDesignations] =
+    await Promise.all([
+      departmentLegacy.objectIds.length
+        ? prisma.department.findMany({
+            where: { id: { in: departmentLegacy.objectIds } },
+            select: { id: true, name: true }
+          })
+        : Promise.resolve([]),
+      locationLegacy.objectIds.length
+        ? prisma.room.findMany({
+            where: { id: { in: locationLegacy.objectIds } },
+            select: { id: true, number: true, code: true }
+          })
+        : Promise.resolve([]),
+      categoryLegacy.objectIds.length
+        ? prisma.staffCategory.findMany({
+            where: { id: { in: categoryLegacy.objectIds } },
+            select: { id: true, name: true }
+          })
+        : Promise.resolve([]),
+      designationLegacy.objectIds.length
+        ? prisma.designation.findMany({
+            where: { id: { in: designationLegacy.objectIds } },
+            select: { id: true, name: true }
+          })
+        : Promise.resolve([])
+    ]);
+
+  const unresolvedLocationIds = locationLegacy.objectIds.filter(
+    (id) => !inactiveRooms.some((row) => row.id === id)
+  );
+  const locationAsDepartments =
+    unresolvedLocationIds.length > 0
+      ? await prisma.department.findMany({
+          where: { id: { in: unresolvedLocationIds } },
+          select: { id: true, name: true }
+        })
+      : [];
+
+  const departmentMasters: AttendanceFilterOption[] = [
+    ...(departmentMaster.data ?? []),
+    ...inactiveDepartments.map((row) => ({ id: row.id, name: row.name }))
+  ];
+  const roomMasters: AttendanceFilterOption[] = [
+    ...(roomMaster.data ?? []),
+    ...inactiveRooms.map((row) => ({
+      id: row.id,
+      name: row.code ? `${row.number} (${row.code})` : row.number
+    })),
+    ...locationAsDepartments.map((row) => ({ id: row.id, name: row.name }))
+  ];
+  const categoryMasters: AttendanceFilterOption[] = [
+    ...(categoryMaster.data ?? []),
+    ...inactiveCategories.map((row) => ({ id: row.id, name: row.name }))
+  ];
+  const designationMasters: AttendanceFilterOption[] = [
+    ...(designationMaster.data ?? []),
+    ...inactiveDesignations.map((row) => ({ id: row.id, name: row.name }))
+  ];
 
   return {
     institutions: INSTITUTION_OPTIONS,
-    departments: departments.map(toOption),
-    rooms: rooms.map(toOption),
-    staffCategories: staffCategories.map(toOption),
-    designations: designations.map(toOption),
+    departments: mergeMasterWithLegacy(departmentMasters, [
+      ...departmentLegacy.objectIds,
+      ...departmentLegacy.labels
+    ]),
+    rooms: mergeMasterWithLegacy(roomMasters, [
+      ...locationLegacy.objectIds,
+      ...locationLegacy.labels
+    ]),
+    staffCategories: mergeMasterWithLegacy(categoryMasters, [
+      ...categoryLegacy.objectIds,
+      ...categoryLegacy.labels
+    ]),
+    designations: mergeMasterWithLegacy(designationMasters, [
+      ...designationLegacy.objectIds,
+      ...designationLegacy.labels
+    ]),
     staff: staffRows.map((s) => ({
       id: s.id,
       name: `${s.code} — ${s.name}`
     })),
-    shifts: shiftTypes.map((s) => ({
-      id: s.id,
-      name: s.chipLabel?.trim() || s.name
-    }))
+    shifts: shiftTypes.map((s) => {
+      const label = s.chipLabel?.trim() || s.name;
+      return {
+        id: s.id,
+        name: `${label} (${s.startTime}–${s.endTime})`
+      };
+    })
   };
 }
 
@@ -445,11 +563,24 @@ export async function getAttendanceSummaryRegister(
     const dayWhere: Record<string, unknown> = {
       date: { gte: fromUtc, lte: toUtc }
     };
+    const andFilters: Record<string, unknown>[] = [];
     if (params.department?.trim()) {
-      dayWhere.department = params.department.trim();
+      const deptRes = await getDepartmentOptions();
+      const deptFilter = orgFieldFilterOr(
+        'department',
+        params.department,
+        nameByIdFromOptions(deptRes.data ?? [])
+      );
+      if (deptFilter) andFilters.push(deptFilter);
     }
     if (params.room?.trim()) {
-      dayWhere.location = params.room.trim();
+      const roomRes = await getRoomOptions();
+      const roomFilter = orgFieldFilterOr(
+        'location',
+        params.room,
+        nameByIdFromOptions(roomRes.data ?? [])
+      );
+      if (roomFilter) andFilters.push(roomFilter);
     }
     if (params.staffId?.trim()) {
       dayWhere.staffId = params.staffId.trim();
@@ -458,6 +589,9 @@ export async function getAttendanceSummaryRegister(
     }
     if (params.shiftTypeId?.trim() && params.shiftTypeId !== '__all__') {
       dayWhere.shiftTypeId = params.shiftTypeId.trim();
+    }
+    if (andFilters.length) {
+      dayWhere.AND = andFilters;
     }
 
     const days = await prisma.attendanceDay.findMany({

@@ -83,34 +83,44 @@ function SectionCorrectionFiltersInner({
       >
         {({ values, setValue }) => (
           <div className="grid w-full gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            <CustomDatePickerField
-              id="correctionFromDate"
-              placeholder="From Date"
-              value={parseLocalDate(values.fromDate)}
-              onChange={(value) => setValue('fromDate', toLocalDateIso(value))}
-              onBlur={() => undefined}
-              required={false}
-              useFormikError={false}
-              styleClasses={{
-                parentDiv: 'grid grid-cols-1 gap-2 items-start',
-                labelClassName: 'text-xs uppercase text-muted-foreground',
-                inputClassName: 'w-full'
-              }}
-            />
-            <CustomDatePickerField
-              id="correctionToDate"
-              placeholder="To Date"
-              value={parseLocalDate(values.toDate)}
-              onChange={(value) => setValue('toDate', toLocalDateIso(value))}
-              onBlur={() => undefined}
-              required={false}
-              useFormikError={false}
-              styleClasses={{
-                parentDiv: 'grid grid-cols-1 gap-2 items-start',
-                labelClassName: 'text-xs uppercase text-muted-foreground',
-                inputClassName: 'w-full'
-              }}
-            />
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                From Date
+              </Label>
+              <CustomDatePickerField
+                id="correctionFromDate"
+                placeholder="From Date"
+                value={parseLocalDate(values.fromDate)}
+                onChange={(value) => setValue('fromDate', toLocalDateIso(value))}
+                onBlur={() => undefined}
+                required={false}
+                useFormikError={false}
+                styleClasses={{
+                  parentDiv: 'grid grid-cols-1 gap-2 items-start',
+                  labelClassName: 'sr-only',
+                  inputClassName: 'w-full'
+                }}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                To Date
+              </Label>
+              <CustomDatePickerField
+                id="correctionToDate"
+                placeholder="To Date"
+                value={parseLocalDate(values.toDate)}
+                onChange={(value) => setValue('toDate', toLocalDateIso(value))}
+                onBlur={() => undefined}
+                required={false}
+                useFormikError={false}
+                styleClasses={{
+                  parentDiv: 'grid grid-cols-1 gap-2 items-start',
+                  labelClassName: 'sr-only',
+                  inputClassName: 'w-full'
+                }}
+              />
+            </div>
             <div className="space-y-2">
               <Label
                 htmlFor="correction-staff-code"
@@ -129,55 +139,88 @@ function SectionCorrectionFiltersInner({
                 />
               </div>
             </div>
-            <Combobox
-              label="Select Staff"
-              options={filterOptions.staff}
-              value={values.staffId ?? ''}
-              defaultValue=""
-              onChange={(v) => setValue('staffId', v)}
-              clearable
-              triggerClassName='self-end'
-            />
-            <Combobox
-              label="Select Department"
-              options={filterOptions.departments}
-              value={values.department ?? ''}
-              defaultValue=""
-              onChange={(v) => setValue('department', v)}
-              clearable
-            />
-            <Combobox
-              label="Select Designation"
-              options={filterOptions.designations}
-              value={values.designation ?? ''}
-              defaultValue=""
-              onChange={(v) => setValue('designation', v)}
-              clearable
-            />
-            <Selector
-              label="Attendance Status"
-              options={filterOptions.attendanceStatuses}
-              value={values.attendanceStatus}
-              defaultValue="__all__"
-              onChange={(v) => setValue('attendanceStatus', v)}
-              className={{ trigger: 'w-full max-w-none' }}
-            />
-            <Selector
-              label="Corrected Status"
-              options={filterOptions.correctedStatuses}
-              value={values.correctedStatus}
-              defaultValue="__all__"
-              onChange={(v) => setValue('correctedStatus', v)}
-              className={{ trigger: 'w-full max-w-none' }}
-            />
-            <Combobox
-              label="Submitted By"
-              options={filterOptions.requesters}
-              value={values.requestedById ?? ''}
-              defaultValue=""
-              onChange={(v) => setValue('requestedById', v)}
-              clearable
-            />
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Select Staff
+              </Label>
+              <Combobox
+                label="Staff"
+                options={filterOptions.staff}
+                value={values.staffId ?? ''}
+                defaultValue=""
+                onChange={(v) => setValue('staffId', v)}
+                clearable
+                triggerClassName="w-full max-w-none"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Select Department
+              </Label>
+              <Combobox
+                label="Department"
+                options={filterOptions.departments}
+                value={values.department ?? ''}
+                defaultValue=""
+                onChange={(v) => setValue('department', v)}
+                clearable
+                triggerClassName="w-full max-w-none"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Select Designation
+              </Label>
+              <Combobox
+                label="Designation"
+                options={filterOptions.designations}
+                value={values.designation ?? ''}
+                defaultValue=""
+                onChange={(v) => setValue('designation', v)}
+                clearable
+                triggerClassName="w-full max-w-none"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Attendance Status
+              </Label>
+              <Selector
+                label="Attendance Status"
+                options={filterOptions.attendanceStatuses}
+                value={values.attendanceStatus}
+                defaultValue="__all__"
+                onChange={(v) => setValue('attendanceStatus', v)}
+                className={{ trigger: 'w-full max-w-none' }}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Corrected Status
+              </Label>
+              <Selector
+                label="Corrected Status"
+                options={filterOptions.correctedStatuses}
+                value={values.correctedStatus}
+                defaultValue="__all__"
+                onChange={(v) => setValue('correctedStatus', v)}
+                className={{ trigger: 'w-full max-w-none' }}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Submitted By
+              </Label>
+              <Combobox
+                label="Submitted By"
+                options={filterOptions.requesters}
+                value={values.requestedById ?? ''}
+                defaultValue=""
+                onChange={(v) => setValue('requestedById', v)}
+                clearable
+                triggerClassName="w-full max-w-none"
+              />
+            </div>
           </div>
         )}
       </FilterWrapper>

@@ -287,7 +287,11 @@ export default function AttendanceGuideWorkspace() {
             <code className="rounded bg-muted px-1 py-0.5">
               ATTENDANCE_DEVICE_API_KEY
             </code>
-            , not User Group permissions.
+            , not User Group permissions. Non-admin smoke:{' '}
+            <code className="rounded bg-muted px-1 py-0.5">
+              npm run smoke:attendance-permissions
+            </code>{' '}
+            (view-only cannot correct/confirm; editors can).
           </p>
           {!canViewGuide ? (
             <p className="text-sm text-amber-800 dark:text-amber-300">
@@ -426,6 +430,12 @@ export default function AttendanceGuideWorkspace() {
                   npm run smoke:attendance
                 </code>{' '}
                 (device code <span className="font-medium">DEV-LOCAL</span>).
+                Push adapter sample:{' '}
+                <code className="rounded bg-muted px-1 py-0.5 text-xs">
+                  npm run gateway:attendance-sample
+                </code>{' '}
+                — see{' '}
+                <span className="font-medium">docs/ATTENDANCE_DEVICE_GATEWAY.md</span>.
               </p>
             </div>
           </CardContent>

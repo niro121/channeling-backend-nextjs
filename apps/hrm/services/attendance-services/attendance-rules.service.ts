@@ -1,11 +1,11 @@
 import {
   colomboMinutesFromMidnight,
   parseHhMmToMinutes
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
 import {
   lateLevelFromMinutes,
   type LatenessLevel
-} from '@/lib/helpers/attendance-lateness.helper';
+} from '@/lib/helpers/attendance/attendance-lateness.helper';
 import type { AttendanceDayFlag, AttendanceDayStatus } from '@/types/attendance';
 
 export type PunchLike = {
@@ -172,7 +172,7 @@ export function classifyAttendanceDay(input: {
   };
 }
 
-export { lateLevelFromMinutes, type LatenessLevel } from '@/lib/helpers/attendance-lateness.helper';
+export { lateLevelFromMinutes, type LatenessLevel } from '@/lib/helpers/attendance/attendance-lateness.helper';
 
 /** Lateness of a first punch-in against the shift start (see attendance-lateness.helper). */
 export function latenessLevel(

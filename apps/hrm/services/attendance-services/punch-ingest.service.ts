@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
-import { normalizeFingerPrintRfid } from '@/lib/helpers/attendance-timezone.helper';
+import {
+  burstLookupRange,
+  getAttendanceBurstDebounceMs,
+  shouldSuppressBurstPunch
+} from '@/lib/helpers/attendance/attendance-burst-debounce.helper';
+import { normalizeFingerPrintRfid } from '@/lib/helpers/attendance/attendance-timezone.helper';
 import {
   getAttendanceDeviceByCode,
   touchAttendanceDeviceSeen
@@ -95,12 +100,16 @@ async function resolveStaffByRfid(rfid: string) {
 /**
  * Ingest a single punch from a device gateway.
  * Idempotent on (deviceId, externalPunchId).
+ * Device bursts: same device + RFID within ATTENDANCE_INGEST_BURST_DEBOUNCE_MS
+ * are suppressed (kept punch returned; no second row / day recompute).
  * Never writes RosterAllocation.attendance — that is HR Confirm to Duty Roster only (P5).
  */
 export async function ingestAttendancePunch(payload: unknown): Promise<{
   success: boolean;
   data?: AttendancePunchRecord;
   duplicate?: boolean;
+  /** True when a distinct externalPunchId was dropped as a near-duplicate burst. */
+  burstSuppressed?: boolean;
   dayId?: string | null;
   message?: string;
   error?: { message?: string; issues?: Record<string, string[]> };
@@ -152,6 +161,37 @@ export async function ingestAttendancePunch(payload: unknown): Promise<{
         data: toPunchRecord(existing),
         message: 'Duplicate punch ignored'
       };
+    }
+
+    // Burst debounce: one physical tap often emits several vendor event ids.
+    const burstWindowMs = getAttendanceBurstDebounceMs();
+    const burstRange = burstLookupRange(data.punchedAt, burstWindowMs);
+    if (burstRange && data.source === 'device') {
+      const recentBurst = await prisma.attendancePunch.findFirst({
+        where: {
+          deviceId: device.id,
+          rfid,
+          punchedAt: { gte: burstRange.from, lte: burstRange.to }
+        },
+        orderBy: { punchedAt: 'desc' }
+      });
+      if (
+        recentBurst &&
+        shouldSuppressBurstPunch({
+          source: data.source,
+          windowMs: burstWindowMs,
+          candidatePunchedAt: data.punchedAt,
+          recentPunchedAt: recentBurst.punchedAt
+        })
+      ) {
+        return {
+          success: true,
+          duplicate: true,
+          burstSuppressed: true,
+          data: toPunchRecord(recentBurst),
+          message: `Burst punch suppressed (within ${burstWindowMs}ms window)`
+        };
+      }
     }
 
     const staff = await resolveStaffByRfid(rfid);

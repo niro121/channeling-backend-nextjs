@@ -1,7 +1,7 @@
 import prisma from '@/lib/prisma';
 import {
   colomboCivilDayUtc
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
 import {
   approvedLeaveHitsCoverDuty,
   loadApprovedLeaveHitsByStaffInRange

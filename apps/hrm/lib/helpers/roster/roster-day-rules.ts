@@ -3,7 +3,7 @@
  * Shared by server services and the grid so both sides agree on the same outcome.
  */
 
-import { colomboCivilDayUtc } from '@/lib/helpers/attendance-timezone.helper';
+import { colomboCivilDayUtc } from '@/lib/helpers/attendance/attendance-timezone.helper';
 import type {
   AllocateRangeDayStatus,
   AllocateRangeMode

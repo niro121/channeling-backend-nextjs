@@ -11,7 +11,7 @@ import {
   getColomboWeekdayId,
   parseHhMmToMinutes,
   toColomboDateIso
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
 
 // Asia/Colombo is UTC+05:30 with no DST.
 describe('Colombo civil day', () => {

@@ -11,6 +11,7 @@ import {
   useCommonDataTableContext
 } from '@/components/common/common-data-table';
 import { usePermissions } from '@/components/hooks/use-permissions';
+import { buttonStyles } from '@/lib/utils/common-styles';
 import {
   bulkActivateAttendanceDevicesAction,
   bulkDeleteAttendanceDevicesAction
@@ -85,7 +86,7 @@ function RegisterToolbarLeft() {
           type="button"
           size="sm"
           variant="outline"
-          className="h-9 gap-1.5"
+          className={`gap-1.5 ${buttonStyles.saveAndClose}`}
           onClick={() => {
             void handleBulkActivate();
           }}

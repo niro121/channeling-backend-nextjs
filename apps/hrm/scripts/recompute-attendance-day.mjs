@@ -1,5 +1,5 @@
 /**
- * Recompute AttendanceDay for a Colombo civil date (Absent job / overnight posting).
+ * Recompute AttendanceDay for a roster day (date label = roster-day civil date).
  *
  * Usage (from apps/hrm, HRM server running):
  *   npm run recompute:attendance
