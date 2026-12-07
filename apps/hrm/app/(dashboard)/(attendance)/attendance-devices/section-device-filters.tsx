@@ -99,15 +99,16 @@ export default function SectionDeviceFilters({
           </div>
           <div className="space-y-2">
             <Label className="text-xs uppercase text-muted-foreground">
-              Status
+              Select Status
             </Label>
             <Combobox
-              label="Select Status"
+              label="Status"
               options={statusOptions}
               value={values.status}
               defaultValue=""
               onChange={(value) => onChange({ status: value })}
               clearable
+              triggerClassName="w-full max-w-none"
             />
           </div>
         </div>

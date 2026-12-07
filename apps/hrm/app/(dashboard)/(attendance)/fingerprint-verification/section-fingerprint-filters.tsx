@@ -6,6 +6,7 @@ import { format } from 'date-fns';
 import {
   Combobox,
   CustomDatePickerField,
+  Label,
   Tabs,
   TabsList,
   TabsTrigger
@@ -108,56 +109,78 @@ function SectionFingerprintFiltersInner({
         >
           {({ values, setValue }) => (
             <div className="grid w-full gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <CustomDatePickerField
-                id="fingerprintFromDate"
-                placeholder="From Date"
-                value={parseLocalDate(values.fromDate)}
-                onChange={(value) =>
-                  setValue('fromDate', toLocalDateIso(value))
-                }
-                onBlur={() => undefined}
-                required={false}
-                useFormikError={false}
-                styleClasses={{
-                  parentDiv: 'grid grid-cols-1 gap-2 items-start',
-                  labelClassName: 'text-xs uppercase text-muted-foreground',
-                  inputClassName: 'w-full'
-                }}
-              />
-              <CustomDatePickerField
-                id="fingerprintToDate"
-                placeholder="To Date"
-                value={parseLocalDate(values.toDate)}
-                onChange={(value) => setValue('toDate', toLocalDateIso(value))}
-                onBlur={() => undefined}
-                required={false}
-                useFormikError={false}
-                styleClasses={{
-                  parentDiv: 'grid grid-cols-1 gap-2 items-start',
-                  labelClassName: 'text-xs uppercase text-muted-foreground',
-                  inputClassName: 'w-full'
-                }}
-              />
+              <div className="space-y-2">
+                <Label className="text-xs uppercase text-muted-foreground">
+                  From Date
+                </Label>
+                <CustomDatePickerField
+                  id="fingerprintFromDate"
+                  placeholder="From Date"
+                  value={parseLocalDate(values.fromDate)}
+                  onChange={(value) =>
+                    setValue('fromDate', toLocalDateIso(value))
+                  }
+                  onBlur={() => undefined}
+                  required={false}
+                  useFormikError={false}
+                  styleClasses={{
+                    parentDiv: 'grid grid-cols-1 gap-2 items-start',
+                    labelClassName: 'sr-only',
+                    inputClassName: 'w-full'
+                  }}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs uppercase text-muted-foreground">
+                  To Date
+                </Label>
+                <CustomDatePickerField
+                  id="fingerprintToDate"
+                  placeholder="To Date"
+                  value={parseLocalDate(values.toDate)}
+                  onChange={(value) =>
+                    setValue('toDate', toLocalDateIso(value))
+                  }
+                  onBlur={() => undefined}
+                  required={false}
+                  useFormikError={false}
+                  styleClasses={{
+                    parentDiv: 'grid grid-cols-1 gap-2 items-start',
+                    labelClassName: 'sr-only',
+                    inputClassName: 'w-full'
+                  }}
+                />
+              </div>
               {mode === 'roster' ? (
-                <Combobox
-                  label="Select Roster"
-                  options={filterOptions.rosters}
-                  value={values.shiftRosterId ?? ''}
-                  defaultValue=""
-                  onChange={(v) => setValue('shiftRosterId', v)}
-                  clearable
-                  triggerClassName='self-end'
-                />
+                <div className="space-y-2">
+                  <Label className="text-xs uppercase text-muted-foreground">
+                    Select Roster
+                  </Label>
+                  <Combobox
+                    label="Roster"
+                    options={filterOptions.rosters}
+                    value={values.shiftRosterId ?? ''}
+                    defaultValue=""
+                    onChange={(v) => setValue('shiftRosterId', v)}
+                    clearable
+                    triggerClassName="w-full max-w-none"
+                  />
+                </div>
               ) : (
-                <Combobox
-                  label="Select Staff"
-                  options={filterOptions.staff}
-                  value={values.staffId ?? ''}
-                  defaultValue=""
-                  onChange={(v) => setValue('staffId', v)}
-                  clearable
-                  triggerClassName='self-end'
-                />
+                <div className="space-y-2">
+                  <Label className="text-xs uppercase text-muted-foreground">
+                    Select Staff
+                  </Label>
+                  <Combobox
+                    label="Staff"
+                    options={filterOptions.staff}
+                    value={values.staffId ?? ''}
+                    defaultValue=""
+                    onChange={(v) => setValue('staffId', v)}
+                    clearable
+                    triggerClassName="w-full max-w-none"
+                  />
+                </div>
               )}
             </div>
           )}
