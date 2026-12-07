@@ -6,6 +6,7 @@ import { logActivityNonBlocking } from '@/lib/activity-log';
 import { requirePermission } from '@/lib/server-permissions';
 import {
   getRfidAttendanceDashboard,
+  getRfidAttendanceExceptions,
   getRfidAttendancePunchesForExport
 } from '@/services/attendance-services/rfid-attendance.service';
 import type { RfidAttendanceFilters } from '@/types/attendance';
@@ -33,6 +34,34 @@ export async function getRfidAttendanceDashboardAction(
       data: null,
       errors: {
         message: error.message ?? 'Failed to load RFID attendance'
+      }
+    };
+  }
+}
+
+export async function getRfidAttendanceExceptionsAction(
+  filters: RfidAttendanceFilters = {}
+) {
+  try {
+    await requirePermission('attendance', 'view');
+    const result = await getRfidAttendanceExceptions(filters);
+    if (!result.success || !result.data) {
+      return {
+        isError: true,
+        data: null,
+        errors: {
+          message: result.error?.message ?? 'Failed to load exceptions'
+        }
+      };
+    }
+    return { isError: false, data: result.data, errors: {} };
+  } catch (error: any) {
+    console.error('getRfidAttendanceExceptionsAction error', error);
+    return {
+      isError: true,
+      data: null,
+      errors: {
+        message: error.message ?? 'Failed to load exceptions'
       }
     };
   }

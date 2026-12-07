@@ -9,6 +9,9 @@ import {
 import type {
   RfidAttendanceDashboard,
   RfidAttendanceFilters,
+  RfidExceptionKind,
+  RfidExceptionRow,
+  RfidExceptionsQueue,
   RfidLiveCheckInRow,
   RfidLiveStatusLabel,
   RfidPunchExportRow
@@ -122,7 +125,7 @@ export async function getRfidAttendanceDashboard(
       optionDays,
       activeReaders,
       recentDevicePunch,
-      unmatchedCount,
+      exceptionPunchCount,
       shiftTypes
     ] = await Promise.all([
       prisma.attendanceDay.findMany({
@@ -152,7 +155,7 @@ export async function getRfidAttendanceDashboard(
       }),
       prisma.attendancePunch.count({
         where: {
-          matchStatus: 'unmatched',
+          matchStatus: { in: ['unmatched', 'inactive_staff'] },
           punchedAt: {
             gte: civilDay,
             lt: new Date(civilDay.getTime() + 24 * 60 * 60 * 1000)
@@ -184,7 +187,7 @@ export async function getRfidAttendanceDashboard(
       days.filter(
         (d) =>
           d.flags.includes('exception') || d.status === 'not_rostered'
-      ).length + unmatchedCount;
+      ).length + exceptionPunchCount;
 
     let lateAfterLabel: string | null = null;
     const lateDay = days.find((d) => d.status === 'late' && d.shiftTypeId);
@@ -457,6 +460,161 @@ export async function getRfidAttendancePunchesForExport(
     return {
       success: false,
       error: { message: error.message || 'Failed to export punches' }
+    };
+  }
+}
+
+const EXCEPTION_KIND_LABELS: Record<RfidExceptionKind, string> = {
+  unmatched_rfid: 'Unmatched RFID',
+  inactive_staff: 'Inactive staff',
+  day_exception: 'Day exception',
+  not_rostered: 'Not rostered'
+};
+
+/**
+ * Ops queue for RFID Exceptions card: unmatched / inactive punches + flagged days.
+ */
+export async function getRfidAttendanceExceptions(
+  filters: RfidAttendanceFilters = {}
+): Promise<{
+  success: boolean;
+  data?: RfidExceptionsQueue;
+  error?: { message?: string };
+}> {
+  try {
+    const dateIso =
+      filters.date?.trim().slice(0, 10) || toColomboDateIso(new Date());
+    const civilDay = colomboDateIsoToUtc(dateIso);
+    const dayEnd = new Date(civilDay.getTime() + 24 * 60 * 60 * 1000);
+
+    const dayWhere: Record<string, unknown> = { date: civilDay };
+    if (filters.department?.trim()) {
+      dayWhere.department = filters.department.trim();
+    }
+    if (filters.location?.trim()) {
+      dayWhere.location = filters.location.trim();
+    }
+    if (filters.shiftTypeId?.trim() && filters.shiftTypeId !== '__all__') {
+      dayWhere.shiftTypeId = filters.shiftTypeId.trim();
+    }
+    if (filters.staffId?.trim()) {
+      dayWhere.staffId = filters.staffId.trim();
+    }
+
+    const punchWhere: Record<string, unknown> = {
+      matchStatus: { in: ['unmatched', 'inactive_staff'] },
+      punchedAt: { gte: civilDay, lt: dayEnd }
+    };
+    if (filters.staffId?.trim()) {
+      punchWhere.staffId = filters.staffId.trim();
+    }
+
+    const [punches, flaggedDays] = await Promise.all([
+      prisma.attendancePunch.findMany({
+        where: punchWhere,
+        orderBy: { punchedAt: 'desc' },
+        take: 300
+      }),
+      prisma.attendanceDay.findMany({
+        where: {
+          ...dayWhere,
+          OR: [
+            { status: 'not_rostered' },
+            { flags: { has: 'exception' } }
+          ]
+        },
+        orderBy: [{ firstInAt: 'desc' }, { staffName: 'asc' }],
+        take: 300
+      })
+    ]);
+
+    const rows: RfidExceptionRow[] = [];
+
+    for (const p of punches) {
+      const kind: RfidExceptionKind =
+        p.matchStatus === 'inactive_staff'
+          ? 'inactive_staff'
+          : 'unmatched_rfid';
+      const punchedAtIso = p.punchedAt.toISOString();
+      rows.push({
+        id: `punch:${p.id}`,
+        kind,
+        kindLabel: EXCEPTION_KIND_LABELS[kind],
+        timeLabel: formatTimeLabel(punchedAtIso),
+        punchedAt: punchedAtIso,
+        rfid: p.rfid,
+        deviceCode: p.deviceCode || null,
+        staffId: p.staffId,
+        staffCode: null,
+        staffName:
+          kind === 'unmatched_rfid' ? 'Unmatched' : 'Inactive staff',
+        department: null,
+        detail:
+          kind === 'unmatched_rfid'
+            ? `No active staff enrolled with RFID ${p.rfid}. Enroll on Staff → General, then punches rematch on next ingest.`
+            : `RFID ${p.rfid} matched an inactive staff record.`,
+        dayId: null,
+        punchId: p.id
+      });
+    }
+
+    for (const d of flaggedDays) {
+      const kind: RfidExceptionKind =
+        d.status === 'not_rostered' ? 'not_rostered' : 'day_exception';
+      const punchedAt =
+        d.firstInAt?.toISOString() ?? d.lastOutAt?.toISOString() ?? null;
+      rows.push({
+        id: `day:${d.id}`,
+        kind,
+        kindLabel: EXCEPTION_KIND_LABELS[kind],
+        timeLabel: formatTimeLabel(punchedAt),
+        punchedAt,
+        rfid: null,
+        deviceCode: null,
+        staffId: d.staffId,
+        staffCode: d.staffCode || null,
+        staffName: d.staffName || null,
+        department: d.department || null,
+        detail:
+          kind === 'not_rostered'
+            ? 'Punch / day exists without a planned duty for this date.'
+            : `Flagged day (${d.flags.join(', ') || 'exception'}). Review on Daily Attendance or Corrections.`,
+        dayId: d.id,
+        punchId: null
+      });
+    }
+
+    rows.sort((a, b) => {
+      const at = a.punchedAt ? new Date(a.punchedAt).getTime() : 0;
+      const bt = b.punchedAt ? new Date(b.punchedAt).getTime() : 0;
+      return bt - at;
+    });
+
+    const counts: Record<RfidExceptionKind, number> = {
+      unmatched_rfid: 0,
+      inactive_staff: 0,
+      day_exception: 0,
+      not_rostered: 0
+    };
+    for (const row of rows) {
+      counts[row.kind] += 1;
+    }
+
+    return {
+      success: true,
+      data: {
+        date: dateIso,
+        dateLabel: formatDateLabel(dateIso),
+        total: rows.length,
+        counts,
+        rows
+      }
+    };
+  } catch (error: any) {
+    console.error('getRfidAttendanceExceptions error:', error);
+    return {
+      success: false,
+      error: { message: error.message || 'Failed to load exceptions' }
     };
   }
 }
