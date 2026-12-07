@@ -85,34 +85,44 @@ function SectionLogFiltersInner({
       >
         {({ values, setValue }) => (
           <div className="grid w-full gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            <CustomDatePickerField
-              id="logFromDate"
-              placeholder="From Date"
-              value={parseLocalDate(values.fromDate)}
-              onChange={(value) => setValue('fromDate', toLocalDateIso(value))}
-              onBlur={() => undefined}
-              required={false}
-              useFormikError={false}
-              styleClasses={{
-                parentDiv: 'grid grid-cols-1 gap-2 items-start',
-                labelClassName: 'text-xs uppercase text-muted-foreground',
-                inputClassName: 'w-full'
-              }}
-            />
-            <CustomDatePickerField
-              id="logToDate"
-              placeholder="To Date"
-              value={parseLocalDate(values.toDate)}
-              onChange={(value) => setValue('toDate', toLocalDateIso(value))}
-              onBlur={() => undefined}
-              required={false}
-              useFormikError={false}
-              styleClasses={{
-                parentDiv: 'grid grid-cols-1 gap-2 items-start',
-                labelClassName: 'text-xs uppercase text-muted-foreground',
-                inputClassName: 'w-full'
-              }}
-            />
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                From Date
+              </Label>
+              <CustomDatePickerField
+                id="logFromDate"
+                placeholder="From Date"
+                value={parseLocalDate(values.fromDate)}
+                onChange={(value) => setValue('fromDate', toLocalDateIso(value))}
+                onBlur={() => undefined}
+                required={false}
+                useFormikError={false}
+                styleClasses={{
+                  parentDiv: 'grid grid-cols-1 gap-2 items-start',
+                  labelClassName: 'sr-only',
+                  inputClassName: 'w-full'
+                }}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                To Date
+              </Label>
+              <CustomDatePickerField
+                id="logToDate"
+                placeholder="To Date"
+                value={parseLocalDate(values.toDate)}
+                onChange={(value) => setValue('toDate', toLocalDateIso(value))}
+                onBlur={() => undefined}
+                required={false}
+                useFormikError={false}
+                styleClasses={{
+                  parentDiv: 'grid grid-cols-1 gap-2 items-start',
+                  labelClassName: 'sr-only',
+                  inputClassName: 'w-full'
+                }}
+              />
+            </div>
             <div className="space-y-2">
               <Label
                 htmlFor="log-staff-search"
@@ -131,48 +141,73 @@ function SectionLogFiltersInner({
                 />
               </div>
             </div>
-            <Combobox
-              label="Select Department"
-              options={filterOptions.departments}
-              value={values.department ?? ''}
-              defaultValue=""
-              onChange={(v) => setValue('department', v)}
-              clearable
-              triggerClassName="w-full max-w-none self-end"
-            />
-            <Selector
-              label="Select Action Type"
-              options={withAll(filterOptions.actionTypes)}
-              value={values.actionType}
-              defaultValue="__all__"
-              onChange={(v) => setValue('actionType', v)}
-              className={{ trigger: 'w-full max-w-none self-end' }}
-            />
-            <Selector
-              label="Select Attendance Status"
-              options={withAll(filterOptions.attendanceStatuses)}
-              value={values.attendanceStatus}
-              defaultValue="__all__"
-              onChange={(v) => setValue('attendanceStatus', v)}
-              className={{ trigger: 'w-full max-w-none self-end' }}
-            />
-            <Selector
-              label="Select Source"
-              options={withAll(filterOptions.sources)}
-              value={values.source}
-              defaultValue="__all__"
-              onChange={(v) => setValue('source', v)}
-              className={{ trigger: 'w-full max-w-none self-end' }}
-            />
-            <Combobox
-              label="Select User"
-              options={filterOptions.users}
-              value={values.performedById ?? ''}
-              defaultValue=""
-              onChange={(v) => setValue('performedById', v)}
-              clearable
-              triggerClassName="w-full max-w-none self-end"
-            />
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Select Department
+              </Label>
+              <Combobox
+                label="Department"
+                options={filterOptions.departments}
+                value={values.department ?? ''}
+                defaultValue=""
+                onChange={(v) => setValue('department', v)}
+                clearable
+                triggerClassName="w-full max-w-none"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Select Action Type
+              </Label>
+              <Selector
+                label="Action Type"
+                options={withAll(filterOptions.actionTypes)}
+                value={values.actionType}
+                defaultValue="__all__"
+                onChange={(v) => setValue('actionType', v)}
+                className={{ trigger: 'w-full max-w-none' }}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Select Attendance Status
+              </Label>
+              <Selector
+                label="Attendance Status"
+                options={withAll(filterOptions.attendanceStatuses)}
+                value={values.attendanceStatus}
+                defaultValue="__all__"
+                onChange={(v) => setValue('attendanceStatus', v)}
+                className={{ trigger: 'w-full max-w-none' }}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Select Source
+              </Label>
+              <Selector
+                label="Source"
+                options={withAll(filterOptions.sources)}
+                value={values.source}
+                defaultValue="__all__"
+                onChange={(v) => setValue('source', v)}
+                className={{ trigger: 'w-full max-w-none' }}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Select User
+              </Label>
+              <Combobox
+                label="User"
+                options={filterOptions.users}
+                value={values.performedById ?? ''}
+                defaultValue=""
+                onChange={(v) => setValue('performedById', v)}
+                clearable
+                triggerClassName="w-full max-w-none"
+              />
+            </div>
           </div>
         )}
       </FilterWrapper>

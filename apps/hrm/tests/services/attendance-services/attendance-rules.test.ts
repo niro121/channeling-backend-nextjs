@@ -4,7 +4,7 @@ import {
   latenessLevel,
   type ShiftRuleInput
 } from '@/services/attendance-services/attendance-rules.service';
-import { lateLevelFromMinutes } from '@/lib/helpers/attendance-lateness.helper';
+import { lateLevelFromMinutes } from '@/lib/helpers/attendance/attendance-lateness.helper';
 
 // Asia/Colombo is UTC+05:30 with no DST. Helper: Colombo wall time on 2026-12-01 -> instant.
 function colombo(hhmm: string): Date {

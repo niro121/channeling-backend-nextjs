@@ -2,7 +2,7 @@ import { eachDayOfInterval, format, startOfDay } from 'date-fns';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import type { AuditUser } from '@/lib/audit-user';
-import { assignmentEffectiveToLowerBound, colomboCivilDayUtc } from '@/lib/helpers/attendance-timezone.helper';
+import { assignmentEffectiveToLowerBound, colomboCivilDayUtc } from '@/lib/helpers/attendance/attendance-timezone.helper';
 import {
   decideFillDay,
   isWeeklyOffOnCivilDay

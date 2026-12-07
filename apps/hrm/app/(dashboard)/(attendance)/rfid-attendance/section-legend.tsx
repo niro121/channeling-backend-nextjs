@@ -4,6 +4,11 @@ const LEGEND = [
   { label: 'Late (Major)', hint: 'After the late threshold', className: 'bg-orange-800' },
   { label: 'Absent', hint: 'No punch recorded', className: 'bg-rose-500' },
   { label: 'Leave', hint: 'Approved leave', className: 'bg-sky-500' },
+  {
+    label: 'Exceptions',
+    hint: 'Unmatched RFID, inactive staff, flagged days — click the Exceptions card',
+    className: 'bg-amber-500'
+  },
   { label: 'OT', hint: 'Overtime hours (later)', className: 'bg-slate-400' }
 ] as const;
 

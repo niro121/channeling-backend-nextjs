@@ -14,7 +14,7 @@ import {
   colomboWallTimeToUtc,
   parseHhMmToMinutes,
   toColomboDateIso
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
 import { computeLeaveApplicationDays } from '@/lib/helpers/leave-application-days.helper';
 import { syncRosterLeaveFlagsSafely } from '@/services/roster-services/roster-leave-sync.service';
 import { resolveAuthUsers } from '@/lib/helpers/resolve-auth-users.helper';

@@ -5,9 +5,13 @@ import {
   colomboCivilDayUtc,
   getColomboWeekdayId,
   toColomboDateIso
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
 import { isDutyInsideStandingWindow } from '@/lib/helpers/roster/roster-day-rules';
-import { rosterDayOfStart } from '@/lib/helpers/timeframe-policy.helper';
+import {
+  rosterDayOfStart,
+  type TimeframeSettings
+} from '@/lib/helpers/timeframe-policy/timeframe-policy.helper';
+import { getActiveTimeframeSettings } from '@/lib/helpers/timeframe-policy/timeframe-policy-store.helper';
 import { SHIFT_ASSIGNMENT_WEEKLY_OFF_DAYS } from '@/types/roster';
 
 export type WeeklyOffSoftWarnHit = {
@@ -103,10 +107,14 @@ export async function findCoveringStandingAssignments(input: {
     }));
 }
 
-function rosterDayFor(date: Date, startTime?: string | null): Date {
+function rosterDayFor(
+  date: Date,
+  startTime?: string | null,
+  settings?: TimeframeSettings
+): Date {
   const civil = colomboCivilDayUtc(date);
   if (!startTime) return civil;
-  return rosterDayOfStart(civil, startTime) ?? civil;
+  return rosterDayOfStart(civil, startTime, settings) ?? civil;
 }
 
 /**
@@ -124,7 +132,8 @@ export async function assertWeeklyOffSoftWarn(input: {
     return { ok: true, hits: [] };
   }
 
-  const rosterDay = rosterDayFor(input.date, input.startTime);
+  const settings = await getActiveTimeframeSettings();
+  const rosterDay = rosterDayFor(input.date, input.startTime, settings);
   const weekdayId = getColomboWeekdayId(rosterDay);
   const covering = await findCoveringStandingAssignments({
     staffId: input.staffId,

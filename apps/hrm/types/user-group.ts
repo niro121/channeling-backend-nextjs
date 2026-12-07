@@ -89,7 +89,8 @@ export const RESOURCES: HrmPermissionResource[] = [
     group: 'HR Administration'
   },
   { id: 'salary-cycles', name: 'Salary Cycle', group: 'HR Administration' },
-  { id: 'organizations', name: 'Organization', group: 'Organization' }
+  { id: 'organizations', name: 'Organization', group: 'Organization' },
+  { id: 'settings', name: 'Settings', group: 'Settings' }
 ];
 
 /** Consecutive modules that share a sidebar group, in sidebar order. */

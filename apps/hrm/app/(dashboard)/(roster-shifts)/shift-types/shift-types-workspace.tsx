@@ -2,6 +2,7 @@
 
 import { CommonManagerHeader } from '@/components/common/common-manager-header';
 import type { ShiftTypeRecord, ShiftTypeSummary } from '@/types/roster';
+import type { TimeframeSettings } from '@/lib/helpers/timeframe-policy/timeframe-policy.helper';
 import { ShiftTypesHeaderActions } from './header-actions';
 import SectionShiftTypeFilters, {
   type ShiftTypeFilterValues
@@ -21,6 +22,7 @@ type ShiftTypesWorkspaceProps = {
   page?: string;
   filters: ShiftTypeFilterValues;
   summary: ShiftTypeSummary;
+  timeframeSettings: TimeframeSettings;
   onExport: () => Promise<{
     success: boolean;
     message?: string;
@@ -34,6 +36,7 @@ function ShiftTypesWorkspaceInner({
   page,
   filters,
   summary,
+  timeframeSettings,
   onExport
 }: ShiftTypesWorkspaceProps) {
   const { formSheet, historyRecord, closeFormSheet, closeHistorySheet } =
@@ -63,6 +66,7 @@ function ShiftTypesWorkspaceInner({
           open
           mode={formSheet.mode}
           record={formSheet.record}
+          timeframeSettings={timeframeSettings}
           onOpenChange={(next) => {
             if (!next) closeFormSheet();
           }}

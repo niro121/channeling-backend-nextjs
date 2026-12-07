@@ -13,7 +13,8 @@ import {
   minRestShortfallMinutes,
   neighborCivilDates,
   type DutyWindow
-} from '@/lib/helpers/timeframe-policy.helper';
+} from '@/lib/helpers/timeframe-policy/timeframe-policy.helper';
+import { getActiveTimeframeSettings } from '@/lib/helpers/timeframe-policy/timeframe-policy-store.helper';
 
 export type DutyConflictResult =
   | { ok: true; window: DutyWindow }
@@ -30,11 +31,15 @@ export async function assertDutyTimeRules(input: {
   endTime: string;
   excludeAllocationId?: string | null;
 }): Promise<DutyConflictResult> {
-  const explained = explainDutyWindow({
-    civilDateUtc: input.civilDate,
-    startTime: input.startTime,
-    endTime: input.endTime
-  });
+  const settings = await getActiveTimeframeSettings();
+  const explained = explainDutyWindow(
+    {
+      civilDateUtc: input.civilDate,
+      startTime: input.startTime,
+      endTime: input.endTime
+    },
+    settings
+  );
   if (!explained.ok) return explained;
 
   const others = await prisma.rosterAllocation.findMany({
@@ -52,11 +57,14 @@ export async function assertDutyTimeRules(input: {
   });
 
   for (const row of others) {
-    const other = buildDutyWindow({
-      civilDateUtc: row.date,
-      startTime: row.shiftType.startTime,
-      endTime: row.shiftType.endTime
-    });
+    const other = buildDutyWindow(
+      {
+        civilDateUtc: row.date,
+        startTime: row.shiftType.startTime,
+        endTime: row.shiftType.endTime
+      },
+      settings
+    );
     if (!other) continue;
 
     if (dutyWindowsOverlap(explained.window, other)) {
@@ -69,8 +77,8 @@ export async function assertDutyTimeRules(input: {
     }
 
     const shortfall = Math.max(
-      minRestShortfallMinutes(other.end, explained.window.start),
-      minRestShortfallMinutes(explained.window.end, other.start)
+      minRestShortfallMinutes(other.end, explained.window.start, settings),
+      minRestShortfallMinutes(explained.window.end, other.start, settings)
     );
     if (shortfall > 0) {
       return {

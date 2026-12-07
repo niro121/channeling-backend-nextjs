@@ -10,7 +10,8 @@ import {
   calcTotalWorkingHours,
   normalizeShiftTime
 } from '@/lib/helpers/roster/shift-duration.helper';
-import { explainShiftTypeWindow } from '@/lib/helpers/timeframe-policy.helper';
+import { explainShiftTypeWindow } from '@/lib/helpers/timeframe-policy/timeframe-policy.helper';
+import { getActiveTimeframeSettings } from '@/lib/helpers/timeframe-policy/timeframe-policy-store.helper';
 import {
   HOLIDAY_MODES,
   type HolidayMode,
@@ -528,6 +529,21 @@ export async function createShiftType(
     }
 
     const data = parsed.data;
+    const settings = await getActiveTimeframeSettings();
+    const activeWindowCheck = explainShiftTypeWindow(
+      data.startTime,
+      data.endTime,
+      settings
+    );
+    if (!activeWindowCheck.ok) {
+      return {
+        success: false,
+        error: {
+          message: activeWindowCheck.message,
+          issues: { endTime: [activeWindowCheck.message] }
+        }
+      };
+    }
     const holidayFlags = resolveHolidayFlags(data);
     const auditUser = toAuditUser(user);
     const generated = await generateRecordCode(SHIFT_TYPE_CODE_PREFIX);
@@ -619,7 +635,8 @@ export async function updateShiftType(
 
     const startTime = data.startTime ?? existing.startTime;
     const endTime = data.endTime ?? existing.endTime;
-    const windowCheck = explainShiftTypeWindow(startTime, endTime);
+    const settings = await getActiveTimeframeSettings();
+    const windowCheck = explainShiftTypeWindow(startTime, endTime, settings);
     if (!windowCheck.ok) {
       return {
         success: false,

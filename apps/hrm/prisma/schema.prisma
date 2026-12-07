@@ -2048,6 +2048,54 @@ model ApiClient {
 }
 
 /* ---------------------------------
+HRM SETTINGS
+--------------------------------- */
+
+// TIMEFRAME POLICY (Settings)
+/// Singleton hospital date-time rules. Code defaults apply until the first save.
+model HrmTimeframePolicy {
+  id                    String   @id @default(auto()) @map("_id") @db.ObjectId
+  key                   String   @unique @default("default") // singleton key
+  /// Asia/Colombo minutes from midnight when the roster day starts (default 420 = 07:00).
+  rosterDayStartMinutes Int      @default(420)
+  /// Least gap between duties in minutes. 0 = check off.
+  minRestMinutes        Int      @default(0)
+  /// Fixed for v1; stored so a future change is explicit.
+  timezone              String   @default("Asia/Colombo")
+  /// Fixed for v1: duty belongs to the roster day its start falls in.
+  attributionRule       String   @default("shift_start")
+  /// Optional date from which the current values apply (informational in v1).
+  effectiveFrom         DateTime?
+  /// Last required change reason (also stored on each history row).
+  lastChangeReason      String?
+
+  changes HrmTimeframePolicyChange[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+}
+
+/// Mandatory before → after audit for timeframe policy edits (always written).
+model HrmTimeframePolicyChange {
+  id           String @id @default(auto()) @map("_id") @db.ObjectId
+  policyId     String @db.ObjectId
+  policy       HrmTimeframePolicy @relation(fields: [policyId], references: [id])
+  /// Snapshot of policy fields before the change.
+  before       Json
+  /// Snapshot of policy fields after the change.
+  after        Json
+  changeReason String
+  createdAt    DateTime @default(now())
+  createdBy    String?  @db.ObjectId
+
+  @@index([policyId, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+}
+
+
+/* ---------------------------------
 SEQUENCE TABLE
 --------------------------------- */
 model Sequence {

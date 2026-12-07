@@ -3,6 +3,7 @@
 import { Plus } from 'lucide-react';
 import { Button } from '@archmage/ui';
 import { usePermissions } from '@/components/hooks/use-permissions';
+import { buttonStyles } from '@/lib/utils/common-styles';
 import { useAttendanceDevicesUi } from './attendance-devices-ui-context';
 
 export function AttendanceDevicesHeaderActions() {
@@ -14,7 +15,7 @@ export function AttendanceDevicesHeaderActions() {
     <Button
       type="button"
       size="sm"
-      className="h-9 gap-1.5"
+      className={`gap-1.5 ${buttonStyles.save}`}
       onClick={openAdd}
     >
       <Plus className="h-4 w-4" />

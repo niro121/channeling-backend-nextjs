@@ -1,10 +1,14 @@
+'use client';
+
 import type { ReactNode } from 'react';
 import { Fingerprint } from 'lucide-react';
 import { Card, CardContent } from '@archmage/ui';
+import { cn } from '@/lib/utils';
 import type { RfidAttendanceSummary } from '@/types/attendance';
 
 type SectionRfidSummaryProps = {
   summary: RfidAttendanceSummary;
+  onOpenExceptions?: () => void;
 };
 
 function formatCount(n: number): string {
@@ -16,12 +20,17 @@ function formatPct(n: number | null): string | null {
   return `${n}%`;
 }
 
-export default function SectionRfidSummary({ summary }: SectionRfidSummaryProps) {
+export default function SectionRfidSummary({
+  summary,
+  onOpenExceptions
+}: SectionRfidSummaryProps) {
   const cards: {
     label: string;
     value: string;
     hint?: string | null;
     icon?: ReactNode;
+    onClick?: () => void;
+    interactiveHint?: string;
   }[] = [
     {
       label: 'Today Present',
@@ -47,17 +56,20 @@ export default function SectionRfidSummary({ summary }: SectionRfidSummaryProps)
     {
       label: 'Exceptions',
       value: formatCount(summary.exceptions),
-      hint: summary.exceptions > 0 ? 'Flagged' : null
+      hint:
+        summary.exceptions > 0
+          ? 'Click to review unmatched RFID & flagged days'
+          : 'No exceptions',
+      onClick: onOpenExceptions,
+      interactiveHint: 'Open exceptions queue'
     }
   ];
 
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-      {cards.map((item) => (
-        <Card
-          key={item.label}
-          className="rounded-lg border border-border shadow-sm"
-        >
+      {cards.map((item) => {
+        const interactive = Boolean(item.onClick);
+        const content = (
           <CardContent className="px-4 py-4">
             <div className="flex items-start justify-between gap-2">
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -72,8 +84,39 @@ export default function SectionRfidSummary({ summary }: SectionRfidSummaryProps)
               <p className="mt-0.5 text-xs text-muted-foreground">{item.hint}</p>
             ) : null}
           </CardContent>
-        </Card>
-      ))}
+        );
+
+        if (interactive) {
+          return (
+            <button
+              key={item.label}
+              type="button"
+              onClick={item.onClick}
+              title={item.interactiveHint}
+              className="rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Card
+                className={cn(
+                  'rounded-lg border border-border shadow-sm transition-colors',
+                  'hover:border-amber-300 hover:bg-amber-50/40',
+                  summary.exceptions > 0 && 'border-amber-200'
+                )}
+              >
+                {content}
+              </Card>
+            </button>
+          );
+        }
+
+        return (
+          <Card
+            key={item.label}
+            className="rounded-lg border border-border shadow-sm"
+          >
+            {content}
+          </Card>
+        );
+      })}
     </div>
   );
 }

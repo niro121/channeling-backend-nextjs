@@ -10,6 +10,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "smoke:attendance": "node scripts/smoke-attendance-ingest.mjs",
+    "smoke:attendance-permissions": "node scripts/smoke-attendance-permissions.mjs",
+    "gateway:attendance-sample": "node scripts/attendance-gateway/push-sample.mjs",
     "recompute:attendance": "node scripts/recompute-attendance-day.mjs"
   },
   "dependencies": {
