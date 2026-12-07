@@ -4,8 +4,8 @@ Guidance for building the **Staff Attendance** module group in `apps/hrm`.
 Use with `HRM_DEVELOPMENT_GUIDELINES.md` (layered architecture) and `PERMISSION_FLOW.md` (Auth User Group grants).
 Roster attendance enum remains on Duty Roster — see `ROSTER_SHIFTS_MANAGER_GUIDE.md` (no auto-overwrite from RFID until HR confirms).
 
-**Status:** P0–P3 done; **P4 Corrections + Daily Attendance + Fingerprint Verification + Devices** shipped. Remaining P4: punch export from RFID live page.  
-**Build path:** Schema / identity → Device ingest API → Day recompute → UI (RFID Attendance) → Corrections / Export → Optional Duty Roster confirm sync.  
+**Status:** P0–P4 done (including RFID punch export); **P5 Confirm to Duty Roster** shipped. Remaining P5: ingest rate limit, burst debounce, exceptions drill-down, non-admin permission smoke. Device gateway sample: `docs/ATTENDANCE_DEVICE_GATEWAY.md` + `scripts/attendance-gateway/`.  
+**Build path:** Schema / identity → Device ingest API → Day recompute → UI (RFID Attendance) → Corrections / Export → Confirm to Duty Roster → ingest hardening.  
 Pages must not call Prisma. No business rules in components. Device traffic uses **REST API routes**, not Server Actions.
 
 **UI gate:** Additional RFID Attendance mocks welcome for polish; primary live dashboard mock is in use for P3.
@@ -253,7 +253,8 @@ Configure the gateway so that every successful tap is translated into the **inge
 - Retries / queueing if HRM is briefly down
 - Not posting the same `externalPunchId` twice for the same device (HRM also idempotently ignores duplicates)
 
-**Local / smoke without hardware:** use code `DEV-LOCAL` (auto-seeded on ingest) + `npm run smoke:attendance` (§13).
+**Local / smoke without hardware:** use code `DEV-LOCAL` (auto-seeded on ingest) + `npm run smoke:attendance` (§13).  
+**Push adapter sample:** `docs/ATTENDANCE_DEVICE_GATEWAY.md` + `npm run gateway:attendance-sample` (maps a neutral vendor event → ingest DTO with retries).
 
 #### D. Enroll staff identity
 
@@ -408,7 +409,7 @@ apps/hrm/
     fingerprint-verification.actions.ts
     device.actions.ts
     attendance-confirm-roster.actions.ts  # P5
-    attendance-export.actions.ts          # P4 remaining
+    # RFID punch export: rfid-attendance.actions / getRfidAttendancePunchesForExport
 
   services/attendance-services/
     device.service.ts
@@ -420,7 +421,9 @@ apps/hrm/
     daily-attendance.service.ts
     fingerprint-verification.service.ts
     attendance-confirm-roster.service.ts  # P5
-    attendance-export.service.ts          # P4 remaining
+
+  scripts/attendance-gateway/             # Push adapter sample (P5)
+  docs/ATTENDANCE_DEVICE_GATEWAY.md
 
   app/(dashboard)/(attendance)/
     attendance/                           # Module guidance hub (/attendance)
@@ -553,7 +556,7 @@ Use these checkboxes while building. Mark items done in PRs / when closing a pha
 - [x] Map day status → `RosterAllocation.attendance` (`present` \| `late` \| `absent`); skip missing_punch / leave / off
 - [x] Set `confirmedToRosterAt`; activity log
 - [x] Guard: do not auto-sync on ingest (punch ingest + day recompute never write duty attendance)
-- [ ] Device gateway sample / README for push adapter (vendor-agnostic DTO)
+- [x] Device gateway sample / README for push adapter (vendor-agnostic DTO) — `docs/ATTENDANCE_DEVICE_GATEWAY.md` + `scripts/attendance-gateway/` (`npm run gateway:attendance-sample`)
 - [ ] Rate limit + basic abuse protection on ingest
 - [ ] Unmatched RFID ops queue / Exceptions drill-down
 - [ ] Duplicate-burst suppression / debounce window
@@ -653,7 +656,8 @@ curl -s -X POST http://localhost:3001/api/attendance/punches \
 
 ## Related docs
 
+- `ATTENDANCE_DEVICE_GATEWAY.md` — push gateway contract, mapping, sample (`npm run gateway:attendance-sample`)  
 - `HRM_DEVELOPMENT_GUIDELINES.md` — layered architecture, planned `/attendance` resource  
 - `PERMISSION_FLOW.md` — `/attendance` → `attendance`  
-- `ROSTER_SHIFTS_MANAGER_GUIDE.md` — duty attendance enum; RFID deferred in roster v1  
+- `ROSTER_SHIFTS_MANAGER_GUIDE.md` — duty attendance enum; Confirm path from Daily Attendance  
 - Staff enrollment UI: `app/(dashboard)/staff/form-general.tsx` (`fingerPrintRfid` text field; scan-to-capture deferred — §4.3)

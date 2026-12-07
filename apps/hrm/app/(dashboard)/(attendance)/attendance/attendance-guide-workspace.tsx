@@ -426,6 +426,12 @@ export default function AttendanceGuideWorkspace() {
                   npm run smoke:attendance
                 </code>{' '}
                 (device code <span className="font-medium">DEV-LOCAL</span>).
+                Push adapter sample:{' '}
+                <code className="rounded bg-muted px-1 py-0.5 text-xs">
+                  npm run gateway:attendance-sample
+                </code>{' '}
+                — see{' '}
+                <span className="font-medium">docs/ATTENDANCE_DEVICE_GATEWAY.md</span>.
               </p>
             </div>
           </CardContent>
