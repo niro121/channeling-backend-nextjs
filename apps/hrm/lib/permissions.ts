@@ -103,6 +103,7 @@ export const ROUTE_TO_RESOURCE: Record<string, string> = {
   // Performance
   '/performance-evaluations': 'performance',
   '/probation-reviews': 'performance',
+  '/confirmation-reviews': 'performance',
   '/promotions': 'performance',
   // Reports
   '/reports': 'reports',

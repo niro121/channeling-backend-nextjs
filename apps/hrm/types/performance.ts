@@ -438,3 +438,188 @@ export const MOCK_PROMOTIONS: PromotionRecord[] = [
     approvalStatus: 'effective'
   }
 ];
+
+/* -----------------------------------------------------------------------------
+ * Confirmation Reviews
+ * -------------------------------------------------------------------------- */
+
+export const CONFIRMATION_REVIEW_STATUSES = [
+  'draft',
+  'pending_review',
+  'approved',
+  'completed',
+  'pending_approval',
+  'overdue'
+] as const;
+
+export type ConfirmationReviewStatus =
+  (typeof CONFIRMATION_REVIEW_STATUSES)[number];
+
+export const CONFIRMATION_REVIEW_STATUS_LABELS: Record<
+  ConfirmationReviewStatus,
+  string
+> = {
+  draft: 'Draft',
+  pending_review: 'Pending Review',
+  approved: 'Approved',
+  completed: 'Completed',
+  pending_approval: 'Pending Approval',
+  overdue: 'Overdue'
+};
+
+export const CONFIRMATION_RECOMMENDATIONS = [
+  'confirm_employment',
+  'extend_probation',
+  'not_confirm'
+] as const;
+
+export type ConfirmationRecommendation =
+  (typeof CONFIRMATION_RECOMMENDATIONS)[number];
+
+export const CONFIRMATION_RECOMMENDATION_LABELS: Record<
+  ConfirmationRecommendation,
+  string
+> = {
+  confirm_employment: 'Confirm Employment',
+  extend_probation: 'Extend Probation',
+  not_confirm: 'Not Recommended for Confirmation'
+};
+
+export type ConfirmationReviewRecord = {
+  id: string;
+  staffCode: string;
+  staffName: string;
+  institution: string;
+  department: string;
+  designation: string;
+  /** yyyy-MM-dd */
+  joiningDate: string;
+  /** yyyy-MM-dd */
+  probationEndDate: string;
+  /** yyyy-MM-dd */
+  reviewDueDate: string;
+  reviewer: string;
+  /** yyyy-MM-dd — empty when not yet reviewed */
+  reviewDate: string;
+  recommendation: ConfirmationRecommendation | '';
+  confirmationStatus: ConfirmationReviewStatus;
+};
+
+export type ConfirmationReviewSummary = {
+  confirmationReviewsDue: number;
+  pendingReviews: number;
+  pendingApproval: number;
+  confirmedStaff: number;
+};
+
+export type ConfirmationReviewFilters = {
+  staffName?: string;
+  staffCode?: string;
+  institution?: string;
+  department?: string;
+  designation?: string;
+  joiningDate?: string;
+  probationEndDate?: string;
+  confirmationDueDate?: string;
+  reviewStatus?: string;
+};
+
+export const MOCK_CONFIRMATION_SUMMARY: ConfirmationReviewSummary = {
+  confirmationReviewsDue: 2,
+  pendingReviews: 1,
+  pendingApproval: 1,
+  confirmedStaff: 0
+};
+
+export const MOCK_CONFIRMATION_REVIEWS: ConfirmationReviewRecord[] = [
+  {
+    id: 'conf-1',
+    staffCode: 'RHM-N-201',
+    staffName: 'A. Kumara',
+    institution: 'Ruhunu Hospital',
+    department: 'Nursing · Trainee',
+    designation: 'Trainee Nurse',
+    joiningDate: '2024-11-15',
+    probationEndDate: '2026-10-31',
+    reviewDueDate: '2026-10-25',
+    reviewer: 'N. Silva',
+    reviewDate: '2026-10-20',
+    recommendation: 'confirm_employment',
+    confirmationStatus: 'draft'
+  },
+  {
+    id: 'conf-2',
+    staffCode: 'RHM-L-088',
+    staffName: 'I. Rathnayake',
+    institution: 'Ruhunu Hospital',
+    department: 'Laboratory',
+    designation: 'Lab Assistant',
+    joiningDate: '2023-08-08',
+    probationEndDate: '2026-10-31',
+    reviewDueDate: '2026-10-25',
+    reviewer: 'N. Silva',
+    reviewDate: '2026-10-20',
+    recommendation: 'confirm_employment',
+    confirmationStatus: 'pending_review'
+  },
+  {
+    id: 'conf-3',
+    staffCode: 'RHM-A-034',
+    staffName: 'K. Jayasuriya',
+    institution: 'Ruhunu Hospital',
+    department: 'OPD Reception',
+    designation: 'Clerk',
+    joiningDate: '2022-06-22',
+    probationEndDate: '2026-10-31',
+    reviewDueDate: '2026-10-25',
+    reviewer: 'N. Silva',
+    reviewDate: '2026-10-20',
+    recommendation: 'confirm_employment',
+    confirmationStatus: 'approved'
+  },
+  {
+    id: 'conf-4',
+    staffCode: 'RHM-L-072',
+    staffName: 'M. Perera',
+    institution: 'Ruhunu Hospital',
+    department: 'Laboratory',
+    designation: 'Technician',
+    joiningDate: '2016-09-17',
+    probationEndDate: '2026-10-31',
+    reviewDueDate: '2026-10-25',
+    reviewer: 'N. Silva',
+    reviewDate: '2026-10-20',
+    recommendation: 'confirm_employment',
+    confirmationStatus: 'completed'
+  },
+  {
+    id: 'conf-5',
+    staffCode: 'RHM-N-118',
+    staffName: 'N. Fernando',
+    institution: 'Ruhunu Hospital',
+    department: 'Nursing · Ward 3',
+    designation: 'Nursing Officer',
+    joiningDate: '2019-03-04',
+    probationEndDate: '2026-10-31',
+    reviewDueDate: '2026-10-25',
+    reviewer: 'N. Silva',
+    reviewDate: '2026-10-20',
+    recommendation: 'confirm_employment',
+    confirmationStatus: 'pending_approval'
+  },
+  {
+    id: 'conf-6',
+    staffCode: 'RHM-E-045',
+    staffName: 'S. Wijesinghe',
+    institution: 'Ruhunu Hospital',
+    department: 'Emergency',
+    designation: 'Medical Officer',
+    joiningDate: '2023-02-01',
+    probationEndDate: '2026-10-31',
+    reviewDueDate: '2026-10-01',
+    reviewer: 'N. Silva',
+    reviewDate: '',
+    recommendation: '',
+    confirmationStatus: 'overdue'
+  }
+];
