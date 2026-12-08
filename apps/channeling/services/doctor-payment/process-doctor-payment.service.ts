@@ -24,9 +24,9 @@ import { parseSlipDateInput } from "@/lib/slip-date";
 import { isFutureDoctorPaymentSession } from "@/lib/doctor-payment-session-day";
 import { resolveDoctorPaymentSplit } from "@/services/doctor-payment/split-doctor-payment.service";
 import {
-  isDoctorPaymentHiddenSessionEnabled,
   logHiddenSessionMoves,
   moveNonWhtBookingsToHiddenSession,
+  shouldMoveBookingsOnDoctorPayment,
   type HiddenSessionMoveLog,
 } from "@/services/doctor-payment/move-bookings-to-hidden-session";
 
@@ -329,7 +329,10 @@ export async function processDoctorPaymentService(
         },
       });
 
-      if (isDoctorPaymentHiddenSessionEnabled() && moveToHiddenBookingIds.length > 0) {
+      if (
+        moveToHiddenBookingIds.length > 0 &&
+        (await shouldMoveBookingsOnDoctorPayment(doctorId, tx))
+      ) {
         hiddenMoveLogs = await moveNonWhtBookingsToHiddenSession(tx, {
           bookingIds: moveToHiddenBookingIds,
           doctorId,

@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client"
 import moment from "moment"
 import { logActivityNonBlocking } from "@/lib/activity-log"
+import prisma from "@/lib/prisma"
 
 /** Not a DoctorSession id. Session.doctorSessionId is a required string, not a relation. */
 export const HIDDEN_SESSION_DOCTOR_SESSION_ID = "hidden-wht"
@@ -8,11 +9,28 @@ export const HIDDEN_SESSION_DOCTOR_SESSION_ID = "hidden-wht"
 /**
  * Doctor payment moves non-WHT bookings onto a hidden session unless
  * DOCTOR_PAYMENT_HIDDEN_SESSION is 0, false, no, or off. Unset keeps the move on.
+ * A doctor can still turn the move off when the env is on.
  */
 export function isDoctorPaymentHiddenSessionEnabled(): boolean {
   const raw = process.env.DOCTOR_PAYMENT_HIDDEN_SESSION?.trim()
   if (!raw) return true
   return !/^(0|false|no|off)$/i.test(raw)
+}
+
+/**
+ * True only when the env is on and this doctor has not turned the move off.
+ * A missing doctor flag counts as on, so doctors saved before the switch keep the move.
+ */
+export async function shouldMoveBookingsOnDoctorPayment(
+  doctorId: string,
+  db: Prisma.TransactionClient | typeof prisma = prisma
+): Promise<boolean> {
+  if (!isDoctorPaymentHiddenSessionEnabled()) return false
+  const doctor = await db.doctor.findUnique({
+    where: { id: doctorId },
+    select: { moveBookingsOnPayment: true },
+  })
+  return doctor?.moveBookingsOnPayment !== false
 }
 
 /** Older sessions have no hidden field. Only an explicit true is hidden. */
