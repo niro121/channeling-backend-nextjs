@@ -49,6 +49,10 @@ function confirmationFields(doctor: Doctor): Field[] {
     { label: "Registration no.", value: dash(doctor.registrationNumber) },
     { label: "TIN number", value: dash(doctor.tinNumber) },
     { label: "WHT percentage", value: `${Number(doctor.whtPercentage ?? 0)}%` },
+    {
+      label: "Move bookings on payment",
+      value: doctor.moveBookingsOnPayment === false ? "Off" : "On",
+    },
     { label: "Qualification", value: dash(doctor.qualification), full: true },
     { label: "Referral charge", value: formatLKR(Number(doctor.referralCharge ?? 0)) },
     { label: "Session no. prefix", value: dash(doctor.sessionNoPrefix) },

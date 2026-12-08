@@ -52,6 +52,7 @@ const doctorSchema = z.object({
     .number()
     .min(0, 'Must be 0 or greater')
     .max(100, 'Must be 100 or less'),
+  moveBookingsOnPayment: z.boolean(),
   qualification: z.string().trim().optional().nullable(),
   referralCharge: z.number().min(0, 'Must be 0 or greater'),
   sessionNoPrefix: z.string().optional().nullable(),
@@ -272,6 +273,7 @@ export const createDoctorService = async (
         nic: data.nic?.trim() || null,
         qualification: data.qualification ?? '',
         whtPercentage: data.whtPercentage,
+        moveBookingsOnPayment: data.moveBookingsOnPayment,
         referralCharge: data.referralCharge,
         sessionNoPrefix: data.sessionNoPrefix ?? null,
         status: data.status,
@@ -421,6 +423,9 @@ export const updateOneDoctorService = async (
         nic: data.nic?.trim() || null,
         qualification: data.qualification ?? '',
         ...(data.whtPercentage !== undefined && { whtPercentage: data.whtPercentage }),
+        ...(data.moveBookingsOnPayment !== undefined && {
+          moveBookingsOnPayment: data.moveBookingsOnPayment,
+        }),
         referralCharge: data.referralCharge,
         sessionNoPrefix: data.sessionNoPrefix ?? null,
         status: data.status,

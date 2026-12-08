@@ -18,6 +18,7 @@ import { formatLKR } from '@/lib/format-money';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { ErrorMessage } from 'formik';
+import { CustomSwitch } from '@/components/common/custom-switch';
 
 type DoctorFormProps = {
   doctor: Doctor | null;
@@ -92,6 +93,7 @@ export default function DoctorForm({
     tinNumber: doctor?.tinNumber ?? '',
     nic: doctor?.nic ?? '',
     whtPercentage: doctor?.whtPercentage ?? 0,
+    moveBookingsOnPayment: doctor?.moveBookingsOnPayment !== false,
     qualification: doctor?.qualification ?? '',
     referralCharge: doctor?.referralCharge ?? 0,
     sessionNoPrefix: doctor?.sessionNoPrefix ?? '',
@@ -129,6 +131,7 @@ export default function DoctorForm({
       .min(0, 'Must be 0 or greater')
       .max(100, 'Must be 100 or less')
       .required('This field is mandatory'),
+    moveBookingsOnPayment: Yup.boolean().required(),
     qualification: Yup.string().trim().nullable().optional(),
     referralCharge: Yup.number().min(0, 'Must be 0 or greater').nullable().optional(),
     status: Yup.number()
@@ -507,6 +510,23 @@ export default function DoctorForm({
                     component="div"
                     className="invalid-feedback text-red-600 text-sm whitespace-pre-wrap pt-1 sm:pt-0"
                   />
+                </div>
+              </div>
+
+              <div className={styleClasses.parentDiv}>
+                <Label htmlFor="moveBookingsOnPayment" className={styleClasses.labelClassName}>
+                  Move bookings on payment
+                </Label>
+                <div className={styleClasses.inputClassName}>
+                  <CustomSwitch
+                    id="moveBookingsOnPayment"
+                    checked={formik.values.moveBookingsOnPayment}
+                    onChange={(checked) => formik.setFieldValue('moveBookingsOnPayment', checked)}
+                  />
+                  <p className="text-sm text-muted-foreground pt-1">
+                    When this is off, this doctor&apos;s payments leave bookings on their session and
+                    print the earlier slip. A server setting can still turn the move off for every doctor.
+                  </p>
                 </div>
               </div>
 
