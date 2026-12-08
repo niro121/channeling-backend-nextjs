@@ -681,6 +681,8 @@ export default function DoctorSessionForm({
                             touched={formik.touched.applyTo}
                             captionLayout="dropdown"
                             disablePast
+                            fromYear={new Date().getFullYear()}
+                            toYear={new Date().getFullYear() + 10}
                           />
                         </div>
                       </div>
