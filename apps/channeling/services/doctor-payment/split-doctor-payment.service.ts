@@ -3,9 +3,9 @@ import prisma from "@/lib/prisma"
 import { logActivityNonBlocking } from "@/lib/activity-log"
 import { planDoctorPaymentWhtSplit, type WhtSplitBooking } from "@/lib/doctor-payment-wht-split"
 import {
-  isDoctorPaymentHiddenSessionEnabled,
   logHiddenSessionMoves,
   moveNonWhtBookingsToHiddenSession,
+  shouldMoveBookingsOnDoctorPayment,
 } from "@/services/doctor-payment/move-bookings-to-hidden-session"
 import {
   createReceiptWithoutBooking,
@@ -95,8 +95,8 @@ export type DoctorPaymentSplitDecision =
  * Tick on: one receipt with WHT on the full amount. Bookings stay where they are.
  * Tick off: split by the doctor's WHT percentage.
  * A percentage of 0, or a share below one whole booking, is one receipt without WHT
- * and every selected booking moves to the hidden session when
- * DOCTOR_PAYMENT_HIDDEN_SESSION is on (the default).
+ * and every selected booking moves to the hidden session when the env is on
+ * and this doctor's move-on-payment switch is on.
  */
 export async function resolveDoctorPaymentSplit(args: {
   input: ProcessDoctorPaymentInput
@@ -284,7 +284,7 @@ async function executeSplitDoctorPayment(args: {
         },
       })
 
-      const moveLogs = isDoctorPaymentHiddenSessionEnabled()
+      const moveLogs = (await shouldMoveBookingsOnDoctorPayment(input.doctorId, tx))
         ? await moveNonWhtBookingsToHiddenSession(tx, {
             bookingIds: restRows.map((row) => row.id),
             doctorId: input.doctorId,
