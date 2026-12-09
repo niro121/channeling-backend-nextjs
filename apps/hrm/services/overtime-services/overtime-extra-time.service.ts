@@ -13,12 +13,14 @@ import {
   type ExtraTimePayload,
   type ExtraTimeRecord,
   type ExtraTimeTimeType,
-  type GetExtraTimeParams
+  type GetExtraTimeParams,
+  type OvertimeDecisionPayload
 } from '@/types/overtime';
 import {
   computeOvertimeHours,
   formatOvertimeDateTime,
   isOvertimePending,
+  parseOvertimeDecisionPayload,
   resolveApproverName,
   staffRosterSnapshot
 } from './overtime-shared';
@@ -567,6 +569,91 @@ export async function deleteExtraTimeRecord(id: string): Promise<{
     return {
       success: false,
       error: { message: error.message || 'Failed to delete extra time form' }
+    };
+  }
+}
+
+export async function decideExtraTimeRecord(
+  id: string,
+  payload: OvertimeDecisionPayload,
+  user?: AuditUser
+): Promise<{
+  success: boolean;
+  data?: ExtraTimeRecord;
+  message?: string;
+  error?: { message?: string; issues?: Record<string, string[]> };
+}> {
+  try {
+    if (!id) {
+      return { success: false, error: { message: 'Invalid extra time ID' } };
+    }
+
+    const parsed = parseOvertimeDecisionPayload(payload);
+    if (!parsed.success) {
+      return { success: false, error: parsed.error };
+    }
+
+    const auditUser = toAuditUser(user);
+    if (!auditUser?.id) {
+      return {
+        success: false,
+        error: { message: 'Approver identity is required' }
+      };
+    }
+
+    const existing = await prisma.overtimeExtraTime.findUnique({
+      where: { id },
+      select: { id: true, status: true }
+    });
+    if (!existing) {
+      return { success: false, error: { message: 'Extra time form not found' } };
+    }
+    if (!isOvertimePending(existing.status)) {
+      return {
+        success: false,
+        error: {
+          message: `Cannot ${parsed.data.decision} a form with status "${existing.status}"`
+        }
+      };
+    }
+
+    const decisionApproverId = parsed.data.approverId || auditUser.id;
+    const approverName =
+      (await resolveApproverName(decisionApproverId)) ||
+      auditUser.name ||
+      null;
+
+    const record = await prisma.overtimeExtraTime.update({
+      where: { id },
+      data: {
+        status: parsed.data.nextStatus,
+        approverId: decisionApproverId,
+        approverName,
+        approvedAt: new Date(),
+        decisionComment: parsed.data.decisionComment,
+        updatedBy: auditUser.id
+      },
+      include: extraTimeInclude
+    });
+
+    const [withUsers] = await resolveAuthUsers([record]);
+    const verb =
+      parsed.data.decision === 'approve'
+        ? 'approved'
+        : parsed.data.decision === 'reject'
+          ? 'rejected'
+          : 'cancelled';
+
+    return {
+      success: true,
+      data: mapExtraTimeRecord(withUsers),
+      message: `Extra time form ${verb} successfully`
+    };
+  } catch (error: any) {
+    console.error('decideExtraTimeRecord error:', error);
+    return {
+      success: false,
+      error: { message: error.message || 'Failed to update overtime decision' }
     };
   }
 }

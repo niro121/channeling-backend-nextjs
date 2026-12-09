@@ -4,7 +4,7 @@ Guidance for building overtime (OT) features in `apps/hrm`.
 Use with `HRM_DEVELOPMENT_GUIDELINES.md` (layered architecture) and `PERMISSION_FLOW.md` (Auth User Group grants).
 Leave is the reference module — see `LEAVE_MANAGER_GUIDE.md`.
 
-**Status:** UI accepted. Extra Time CRUD live. **Structure lock (schema + shared contracts) applied 9 Dec 2026.**
+**Status:** UI accepted. Extra Time CRUD + Process Staff Shift live. **OT Requests hub + Extra Time approve/reject live (Phase 2).**
 **Build path:** UI first (done), then **Types/Zod → Service → Actions → wire UI**.
 Pages must not call Prisma. No business rules in components.
 
@@ -69,7 +69,7 @@ Key files under `app/(dashboard)/(overtime)/overtime-requests/`:
 | `section-ot-summary.tsx` | Four count cards |
 | `section-ot-requests.tsx` | `CommonDataTable` shell |
 | `columns.tsx` | Staff, Department, Date, Hours, Reason, Status, Actions |
-| `record-actions.tsx` | Circular reject / approve (toast only in Phase 0) |
+| `record-actions.tsx` | Circular reject / approve (Extra Time live; other types Phase 3) |
 | `sample-data.ts` | Mock rows and summary totals |
 
 ### 2.1 Header
@@ -309,12 +309,11 @@ Checklist (same as leave):
 
 ```
 Phase 0: Static UI (accepted)
-  → Phase 1: Four collections + types
-    → Phase 2: CRUD — Extra Time first, then Day Off / PH, Extra Shift Normal, OT Requests
-      → Phase 3: Approve / reject / cancel on all four
-        → Phase 4: Live summary cards (hours only; cost stays placeholder)
-          → Phase 5: Hardening
-            → Phase 6: Roster / rates / attendance (later)
+  → Phase 1: Structure lock + Extra Time CRUD + Process Staff Shift (live)
+    → Phase 2: OT Requests hub + Extra Time approve/reject (done)
+      → Phase 3: Day Off / PH + Extra Shift Normal CRUD + hub union
+        → Phase 4: Hardening (filters, pagination, smoke)
+          → Phase 5: Rates / Finger Print / attendance (later)
 ```
 
 Inside each dynamic phase, keep Staff / Leave layering:
@@ -389,74 +388,53 @@ Staff 1──* OvertimeExtraShiftNormal
 
 ---
 
-### Phase 2 — CRUD (one module at a time)
+### Phase 2 — OT Requests hub + Extra Time approval ✅
 
-**Order:** Extra Time → Day Off / PH → Extra Shift Normal → OT Requests.
+**Goal:** Live hub over Extra Time; approve / reject / cancel with decision comment. Day Off / Extra Shift stay sample until Phase 3.
 
 | Layer | Work |
 |-------|------|
-| Service | list (paged), get, create, update, delete; default `status = pending` |
-| Actions | `requirePermission('overtime-requests', …)`; strip client audit / status / formNumber |
-| UI | Replace `sample-data` list with actions; Save / Delete / export call the server |
-| Delete | Hard-delete (like leave). `deleteComment` goes on the activity log only |
+| Extra Time service | `decideExtraTimeRecord` (`approve` / `reject` / `cancel`); reject non-pending |
+| Hub service | Union list + summary from Extra Time first (`getOvertimeHubItems` / `getOvertimeHubSummary`) |
+| Actions | Hub read + Extra Time decide; revalidate Extra Time + hub paths |
+| UI | OT Requests off real data; circular approve/reject via `CustomContentAlertDialog` |
+| Cleanup | Remove Extra Time + unused OT Requests `sample-data.ts` |
 
 | Done when |
 |-----------|
-| [x] Extra Time save appears in the register as `pending` (`AET-n`) |
-| [x] Extra Time edit loads the form; delete removes the row |
-| [ ] Day Off / PH + Extra Shift Normal + OT Requests persist (same pipeline) |
-| [ ] No approve side effects yet |
+| [x] Pending Extra Time rows appear on OT Requests |
+| [x] Approve / reject updates status + decisionComment; double-decide rejected |
+| [x] Summary cards: pending / approved (month) / total hours live; cost stays `—` |
+| [x] Extra Time create/update/delete/decide revalidate `/overtime-requests` |
 
 ---
 
-### Phase 3 — Approval workflow
+### Phase 3 — Day Off / PH + Extra Shift Normal CRUD + hub
 
-**Goal:** Status transitions on all four collections (no entitlement math).
-
-| Layer | Work |
-|-------|------|
-| Service | `approve` / `reject` / `cancel` in transactions; reject double-approve |
-| Actions | Permission + activity log per transition |
-| UI | Dashboard circular buttons + form “Approval workflow”; `router.refresh()` |
+**Order:** Day Off / PH → Extra Shift Normal; fold both into the hub union + decide APIs.
 
 | Done when |
 |-----------|
-| [ ] Pending → approved / rejected on each collection |
+| [ ] Both form modules persist (same Extra Time pipeline) |
+| [ ] Hub lists all three form types; approve/reject works per type |
 | [ ] Invalid double-approve rejected safely |
-| [ ] Reject does not invent cost |
 
 ---
 
-### Phase 4 — Live summary cards
-
-**Goal:** Replace sample counts. Cost stays placeholder.
-
-| Card | Query |
-|------|--------|
-| Pending | count `status = pending` on `OvertimeRequest` (dashboard collection) |
-| Approved (month) | approved in current calendar month |
-| Total OT Hours | sum stored `hours` of approved OT Requests |
-| OT Cost | keep sample / `—` until a rate rule exists |
-
----
-
-### Phase 5 — Hardening
+### Phase 4 — Hardening
 
 | Work |
 |------|
-| [ ] Server-side pagination on form registers (`page` / `limit` like leave) |
-| [ ] Dashboard filters (department / status / date range) |
+| [ ] Server-side pagination / filters on hub + form registers |
 | [ ] View vs add/edit/delete matrix |
-| [ ] Smoke: Extra Time create → list → edit → delete |
-| [ ] Smoke (after Phase 3): create → approve → cards update |
+| [ ] Smoke: Extra Time create → hub approve → cards update |
 
 ---
 
-### Phase 6 — Later (do not block v1 persist)
+### Phase 5 — Later (do not block v1)
 
 | Item | Notes |
 |------|--------|
-| Roster-backed Process Staff Shift | Keep toast/sample until roster service exists — see `ROSTER_SHIFTS_MANAGER_GUIDE.md` Phase 8 |
 | OT types / rates | Required before trustworthy OT Cost |
 | Finger Print / Print / Analysis | Links stay toast-only |
 | Attendance overlap | Later |
@@ -495,9 +473,9 @@ Staff 1──* OvertimeExtraShiftNormal
 3. Permission changes need re-login (JWT snapshot).
 4. Approver is **Auth User.id**; resolve names like Staff / Leave.
 5. Do not invent OT cost until a rate rule exists.
-6. Keep approve/reject as no-ops until Phase 3.
+6. Day Off / Extra Shift approve stays UI-only until Phase 3 persists those modules.
 7. Do not merge the four screens into one `kind` collection.
-8. Process Staff Shift must not call a fake roster API — sample fill only.
+8. Process Staff Shift fills from published/amended `RosterAllocation` only — never invent roster rows.
 
 ---
 

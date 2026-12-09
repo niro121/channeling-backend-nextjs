@@ -123,6 +123,27 @@ export type OvertimeHubItem = {
   updatedAt: string;
 };
 
+export type OvertimeHubSummary = {
+  pending: number;
+  approvedMonth: number;
+  totalHours: number;
+  /** Placeholder until payroll rates exist. */
+  costLabel: string;
+};
+
+export type GetOvertimeHubParams = {
+  status?: OvertimeStatus | 'all' | string;
+  page?: string;
+  limit?: string;
+};
+
+export const OVERTIME_FORM_KIND_LABELS: Record<OvertimeFormKind, string> = {
+  extra_time: 'Extra Time',
+  day_off_ph: 'Day Off / PH',
+  extra_shift_normal: 'Extra Shift',
+  generic_request: 'OT Request'
+};
+
 export type ExtraTimeRecord = {
   id: string;
   formNumber: string;

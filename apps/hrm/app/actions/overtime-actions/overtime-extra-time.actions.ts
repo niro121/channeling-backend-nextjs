@@ -7,13 +7,18 @@ import { requirePermission } from '@/lib/server-permissions';
 import { getOvertimeFormOptions } from '@/services/overtime-services/overtime-shared';
 import {
   createExtraTimeRecord,
+  decideExtraTimeRecord,
   deleteExtraTimeRecord,
   getExtraTimeRecords,
   getExtraTimeRecordsForExport,
   updateExtraTimeRecord
 } from '@/services/overtime-services/overtime-extra-time.service';
 import { processStaffShiftForOvertime } from '@/services/overtime-services/overtime-process-staff-shift.service';
-import type { ExtraTimePayload, GetExtraTimeParams } from '@/types/overtime';
+import type {
+  ExtraTimePayload,
+  GetExtraTimeParams,
+  OvertimeDecisionPayload
+} from '@/types/overtime';
 
 function stripAuditFields<T extends Record<string, unknown>>(data: T): T {
   const payload = { ...data };
@@ -163,6 +168,7 @@ export async function createExtraTimeAction(data: ExtraTimePayload) {
     }
 
     revalidatePath('/overtime-extra-time');
+    revalidatePath('/overtime-requests');
     return {
       isError: false,
       data: { saved: true, id: result.data?.id },
@@ -216,6 +222,7 @@ export async function updateExtraTimeAction(
     }
 
     revalidatePath('/overtime-extra-time');
+    revalidatePath('/overtime-requests');
     return {
       isError: false,
       data: { saved: true, id },
@@ -261,6 +268,7 @@ export async function deleteExtraTimeAction(
     }
 
     revalidatePath('/overtime-extra-time');
+    revalidatePath('/overtime-requests');
     return { isError: false, data: {}, errors: {} };
   } catch (error: any) {
     console.error('deleteExtraTimeAction error:', error);
@@ -306,6 +314,58 @@ export async function getExtraTimeExport(
           : 'Error getting data. Please try again later',
       data: [],
       totalRecords: 0
+    };
+  }
+}
+
+export async function decideExtraTimeAction(
+  id: string,
+  payload: OvertimeDecisionPayload
+) {
+  await requirePermission('overtime-requests', 'edit');
+
+  try {
+    const auditUser = await getAuditUser();
+    const result = await decideExtraTimeRecord(id, payload, auditUser);
+    if (!result.success) {
+      return {
+        isError: true,
+        data: null,
+        errors: {
+          message: result.error?.message ?? 'Failed to update overtime decision',
+          ...(result.error?.issues ?? {})
+        }
+      };
+    }
+
+    if (auditUser?.id) {
+      logActivityNonBlocking({
+        userId: auditUser.id,
+        action: `overtime.extra-time.${payload.decision}`,
+        entityType: 'OvertimeExtraTime',
+        entityId: id,
+        metadata: {
+          decision: payload.decision,
+          decisionComment: payload.decisionComment ?? null
+        },
+        importance: 'high'
+      });
+    }
+
+    revalidatePath('/overtime-extra-time');
+    revalidatePath('/overtime-requests');
+    return { isError: false, data: result.data, errors: {} };
+  } catch (error: unknown) {
+    console.error('decideExtraTimeAction error:', error);
+    return {
+      isError: true,
+      data: null,
+      errors: {
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Failed to update overtime decision'
+      }
     };
   }
 }
