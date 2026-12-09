@@ -7,9 +7,9 @@ import prisma from "@/lib/prisma"
 export const HIDDEN_SESSION_DOCTOR_SESSION_ID = "hidden-wht"
 
 /**
- * Doctor payment moves non-WHT bookings onto a hidden session unless
- * DOCTOR_PAYMENT_HIDDEN_SESSION is 0, false, no, or off. Unset keeps the move on.
- * A doctor can still turn the move off when the env is on.
+ * Doctor payment may move non-WHT bookings onto a hidden session unless
+ * DOCTOR_PAYMENT_HIDDEN_SESSION is 0, false, no, or off. Unset keeps the env on.
+ * A doctor still has to be turned on, and only when that doctor has a WHT percentage.
  */
 export function isDoctorPaymentHiddenSessionEnabled(): boolean {
   const raw = process.env.DOCTOR_PAYMENT_HIDDEN_SESSION?.trim()
@@ -18,8 +18,8 @@ export function isDoctorPaymentHiddenSessionEnabled(): boolean {
 }
 
 /**
- * True only when the env is on and this doctor has not turned the move off.
- * A missing doctor flag counts as on, so doctors saved before the switch keep the move.
+ * True only when the env is on, this doctor is explicitly on, and their WHT percentage is above 0.
+ * A missing doctor flag counts as off.
  */
 export async function shouldMoveBookingsOnDoctorPayment(
   doctorId: string,
@@ -28,9 +28,9 @@ export async function shouldMoveBookingsOnDoctorPayment(
   if (!isDoctorPaymentHiddenSessionEnabled()) return false
   const doctor = await db.doctor.findUnique({
     where: { id: doctorId },
-    select: { moveBookingsOnPayment: true },
+    select: { moveBookingsOnPayment: true, whtPercentage: true },
   })
-  return doctor?.moveBookingsOnPayment !== false
+  return doctor?.moveBookingsOnPayment === true && (doctor.whtPercentage ?? 0) > 0
 }
 
 /** Older sessions have no hidden field. Only an explicit true is hidden. */

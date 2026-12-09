@@ -116,6 +116,14 @@ async function isDoctorRegistrationNumberTaken(
 
 type doctorInput = z.infer<typeof doctorSchema>;
 
+/** The move stays off unless this doctor has a WHT percentage and the switch is explicitly on. */
+function moveBookingsOnPaymentForSave(
+  whtPercentage: number | null | undefined,
+  enabled: boolean | null | undefined
+): boolean {
+  return (whtPercentage ?? 0) > 0 && enabled === true;
+}
+
 // ==== DOCTOR: LAST CODE ==== //
 export const lastDoctorCode = async (): Promise<{
   success: boolean;
@@ -273,7 +281,10 @@ export const createDoctorService = async (
         nic: data.nic?.trim() || null,
         qualification: data.qualification ?? '',
         whtPercentage: data.whtPercentage,
-        moveBookingsOnPayment: data.moveBookingsOnPayment,
+        moveBookingsOnPayment: moveBookingsOnPaymentForSave(
+          data.whtPercentage,
+          data.moveBookingsOnPayment
+        ),
         referralCharge: data.referralCharge,
         sessionNoPrefix: data.sessionNoPrefix ?? null,
         status: data.status,
@@ -401,6 +412,25 @@ export const updateOneDoctorService = async (
 
     const userRelation = user?.id ? { connect: { id: user.id } } : undefined;
 
+    let moveBookingsOnPayment = data.moveBookingsOnPayment;
+    if (
+      data.moveBookingsOnPayment !== undefined ||
+      (data.whtPercentage !== undefined && data.whtPercentage <= 0)
+    ) {
+      let whtPercentage = data.whtPercentage;
+      if (whtPercentage === undefined) {
+        const existing = await prisma.doctor.findUnique({
+          where: { id },
+          select: { whtPercentage: true },
+        });
+        whtPercentage = existing?.whtPercentage ?? 0;
+      }
+      moveBookingsOnPayment = moveBookingsOnPaymentForSave(
+        whtPercentage,
+        data.moveBookingsOnPayment
+      );
+    }
+
     const mobileValue =
       data.mobile !== undefined
         ? (normalizeMobile(data.mobile) || null)
@@ -423,8 +453,8 @@ export const updateOneDoctorService = async (
         nic: data.nic?.trim() || null,
         qualification: data.qualification ?? '',
         ...(data.whtPercentage !== undefined && { whtPercentage: data.whtPercentage }),
-        ...(data.moveBookingsOnPayment !== undefined && {
-          moveBookingsOnPayment: data.moveBookingsOnPayment,
+        ...(moveBookingsOnPayment !== undefined && {
+          moveBookingsOnPayment,
         }),
         referralCharge: data.referralCharge,
         sessionNoPrefix: data.sessionNoPrefix ?? null,

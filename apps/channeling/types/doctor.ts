@@ -17,7 +17,7 @@ export type Doctor = {
   tinNumber: string | null;
   /** Percent of bookings paid with WHT when the payment is not full WHT. */
   whtPercentage?: number;
-  /** When false, doctor payment does not move bookings onto the hidden session. Missing means on. */
+  /** Explicit true moves bookings on payment. Missing means off. */
   moveBookingsOnPayment?: boolean;
   nic: string | null;
   qualification: string;
