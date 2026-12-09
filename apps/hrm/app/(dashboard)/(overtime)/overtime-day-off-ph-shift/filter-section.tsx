@@ -2,11 +2,11 @@
 
 import { Combobox, DateRangePicker } from '@archmage/ui';
 import { FilterWrapper } from '@/app/(dashboard)/filter-wrapper';
-import type { ExtraShiftFilterOption, ExtraShiftListFilters } from './sample-data';
+import type { OvertimeFilterOption, OvertimeListFilters } from '@/types/overtime';
 
-type ExtraShiftFilterSectionProps = ExtraShiftListFilters & {
-  staffOptions: ExtraShiftFilterOption[];
-  approverOptions: ExtraShiftFilterOption[];
+type ExtraShiftFilterSectionProps = OvertimeListFilters & {
+  staffOptions: OvertimeFilterOption[];
+  approverOptions: OvertimeFilterOption[];
 };
 
 export default function ExtraShiftFilterSection({

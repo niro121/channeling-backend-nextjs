@@ -8,7 +8,7 @@ import {
   DialogTitle
 } from '@archmage/ui';
 import { formatDateTime } from '@/lib/utils/date';
-import type { ExtraShiftNormalRecord } from './sample-data';
+import type { ExtraShiftNormalRecord } from '@/types/overtime';
 
 type ExtraShiftNormalViewDialogProps = {
   open: boolean;

@@ -14,18 +14,14 @@ import {
   DataTableExportFeature
 } from '@/components/common/common-data-table';
 import ExtraShiftFilterSection from './filter-section';
-import type {
-  ExtraShiftFilterOption,
-  ExtraShiftListFilters,
-  ExtraShiftRecord
-} from './sample-data';
+import type { DayOffPhRecord, OvertimeFilterOption, OvertimeListFilters } from '@/types/overtime';
 
 type SectionExtraShiftListProps = {
-  records: ExtraShiftRecord[];
-  columns: ColumnDef<ExtraShiftRecord>[];
-  staffOptions: ExtraShiftFilterOption[];
-  approverOptions: ExtraShiftFilterOption[];
-  filters: ExtraShiftListFilters;
+  records: DayOffPhRecord[];
+  columns: ColumnDef<DayOffPhRecord>[];
+  staffOptions: OvertimeFilterOption[];
+  approverOptions: OvertimeFilterOption[];
+  filters: OvertimeListFilters;
   onExport: () => Promise<{
     success: boolean;
     message?: string;

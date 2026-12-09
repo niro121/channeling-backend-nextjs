@@ -1,9 +1,10 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Formik, Form, type FormikHelpers } from 'formik';
 import * as Yup from 'yup';
-import { CirclePlay, RotateCcw, SaveIcon, Trash2 } from 'lucide-react';
+import { CirclePlay, Loader2, RotateCcw, SaveIcon, Trash2 } from 'lucide-react';
 import {
   Button,
   Card,
@@ -22,33 +23,48 @@ import { usePermissions } from '@/components/hooks/use-permissions';
 import { formatAuditLine } from '@/lib/helpers/format-audit-line.helper';
 import {
   CustomDateTimePartsField,
-  clampDateTimeParts,
   emptyDateTimeParts,
   parseDateTimeParts,
   type DateTimeParts
 } from '@/components/custom/custom-datetime-parts';
 import {
-  type ExtraShiftFilterOption,
-  type ExtraShiftRecord,
-  type ExtraShiftType
-} from './sample-data';
+  createDayOffPhAction,
+  deleteDayOffPhAction,
+  updateDayOffPhAction
+} from '@/app/actions/overtime-actions/overtime-day-off-ph.actions';
+import { processStaffShiftAction } from '@/app/actions/overtime-actions/overtime-extra-time.actions';
+import { dayOffPhFormValuesToPayload } from '@/lib/mappers/overtime-day-off-ph-form.mapper';
+import {
+  civilIsoPlusDays,
+  isOvernightShiftTimes,
+  partsFromCivilAndHhMm
+} from '@/lib/helpers/overtime/process-staff-shift-form.helper';
+import type {
+  DayOffPhRecord,
+  DayOffPhType,
+  OvertimeFilterOption
+} from '@/types/overtime';
 
 export type ExtraShiftFormValues = {
   formNumber: string;
   staffId: string;
   shiftDate: Date | null;
-  shiftType: ExtraShiftType | '';
+  shiftType: DayOffPhType | '';
   fromParts: DateTimeParts;
   toParts: DateTimeParts;
   approverId: string;
   approvedDate: Date | null;
   deleteComment: string;
+  rosterAllocationId: string;
+  holidayId: string;
+  shiftStart: string;
+  shiftEnd: string;
 };
 
 type FormExtraShiftProps = {
-  staffOptions: ExtraShiftFilterOption[];
-  approverOptions: ExtraShiftFilterOption[];
-  selectedRecord?: ExtraShiftRecord | null;
+  staffOptions: OvertimeFilterOption[];
+  approverOptions: OvertimeFilterOption[];
+  selectedRecord?: DayOffPhRecord | null;
   onClearSelection?: () => void;
 };
 
@@ -72,7 +88,11 @@ const emptyValues: ExtraShiftFormValues = {
   toParts: { ...emptyDateTimeParts },
   approverId: '',
   approvedDate: null,
-  deleteComment: ''
+  deleteComment: '',
+  rosterAllocationId: '',
+  holidayId: '',
+  shiftStart: '',
+  shiftEnd: ''
 };
 
 const validationSchema = Yup.object({
@@ -82,22 +102,33 @@ const validationSchema = Yup.object({
   deleteComment: Yup.string().optional()
 });
 
-function recordToFormValues(record: ExtraShiftRecord): ExtraShiftFormValues {
-  const shiftDate = record.fromAt ? new Date(record.fromAt.replace(' ', 'T')) : null;
-  const approvedDate = record.approvedAt
-    ? new Date(record.approvedAt.replace(' ', 'T'))
+function recordToFormValues(record: DayOffPhRecord): ExtraShiftFormValues {
+  const shiftDate = record.fromAt
+    ? new Date(record.fromAt.replace(' ', 'T'))
     : null;
+  const approvedDate = record.approvedDate
+    ? new Date(record.approvedDate.replace(' ', 'T'))
+    : record.approvedAt
+      ? new Date(record.approvedAt.replace(' ', 'T'))
+      : null;
   return {
     formNumber: record.formNumber,
     staffId: record.staffId,
-    shiftDate: shiftDate && !Number.isNaN(shiftDate.getTime()) ? shiftDate : null,
-    shiftType: record.shiftType,
+    shiftDate:
+      shiftDate && !Number.isNaN(shiftDate.getTime()) ? shiftDate : null,
+    shiftType: record.shiftType === 'PH' ? 'PH' : 'DO',
     fromParts: parseDateTimeParts(record.fromAt),
     toParts: parseDateTimeParts(record.toAt),
     approverId: record.approverId,
     approvedDate:
-      approvedDate && !Number.isNaN(approvedDate.getTime()) ? approvedDate : null,
-    deleteComment: ''
+      approvedDate && !Number.isNaN(approvedDate.getTime())
+        ? approvedDate
+        : null,
+    deleteComment: '',
+    rosterAllocationId: record.rosterAllocationId ?? '',
+    holidayId: record.holidayId ?? '',
+    shiftStart: record.shiftStart ?? '',
+    shiftEnd: record.shiftEnd ?? ''
   };
 }
 
@@ -108,8 +139,11 @@ export default function FormExtraShift({
   onClearSelection
 }: FormExtraShiftProps) {
   const { toast } = useToast();
+  const router = useRouter();
   const { has } = usePermissions();
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [processingShift, setProcessingShift] = useState(false);
   const canSave =
     has('overtime-requests', 'add') || has('overtime-requests', 'edit');
   const canDelete = has('overtime-requests', 'delete');
@@ -120,17 +154,124 @@ export default function FormExtraShift({
     [selectedRecord]
   );
 
-  const handleSubmit = (
-    _values: ExtraShiftFormValues,
-    { resetForm }: FormikHelpers<ExtraShiftFormValues>
+  const handleSubmit = async (
+    values: ExtraShiftFormValues,
+    { resetForm, setErrors, setTouched }: FormikHelpers<ExtraShiftFormValues>
   ) => {
-    toast({
-      title: 'Not saved',
-      description: 'Day Off / PH shift forms will be persisted in the CRUD phase.'
+    const mapped = dayOffPhFormValuesToPayload(values, {
+      rosterAllocationId: values.rosterAllocationId || null,
+      holidayId: values.holidayId || null,
+      shiftStart: values.shiftStart || null,
+      shiftEnd: values.shiftEnd || null
     });
-    if (!isEdit) {
+    if ('error' in mapped) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: mapped.error
+      });
+      return;
+    }
+
+    try {
+      setLoading(true);
+      const respond =
+        isEdit && selectedRecord?.id
+          ? await updateDayOffPhAction(selectedRecord.id, mapped)
+          : await createDayOffPhAction(mapped);
+
+      if (respond?.isError) {
+        const errorMap = respond.errors as Record<
+          string,
+          string | string[] | undefined
+        >;
+        const fieldErrors: Record<string, string> = {};
+        Object.keys(errorMap ?? {}).forEach((key) => {
+          if (key === 'message') return;
+          const err = errorMap[key];
+          const msg = Array.isArray(err) ? err[0] : err;
+          if (msg) fieldErrors[key] = msg;
+        });
+        if (Object.keys(fieldErrors).length > 0) {
+          setErrors(fieldErrors);
+          setTouched(
+            Object.keys(fieldErrors).reduce(
+              (acc, key) => ({ ...acc, [key]: true }),
+              {} as Record<string, boolean>
+            )
+          );
+        }
+        toast({
+          variant: 'destructive',
+          title: 'Error',
+          description:
+            (errorMap?.message as string) ??
+            'Day Off / PH shift save unsuccessful.'
+        });
+        return;
+      }
+
+      toast({
+        variant: 'success',
+        title: 'Success',
+        description: isEdit
+          ? 'Day Off / PH shift form updated.'
+          : 'Day Off / PH shift form created.'
+      });
       resetForm({ values: emptyValues });
       onClearSelection?.();
+      router.refresh();
+    } catch (error: unknown) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description:
+          error instanceof Error
+            ? error.message
+            : 'Day Off / PH shift save unsuccessful.'
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDelete = async (deleteComment: string) => {
+    if (!selectedRecord?.id) return;
+    try {
+      setLoading(true);
+      const result = await deleteDayOffPhAction(
+        selectedRecord.id,
+        deleteComment
+      );
+      if (result.isError) {
+        toast({
+          variant: 'destructive',
+          title: 'Error',
+          description:
+            (result.errors as { message?: string })?.message ??
+            'Day Off / PH shift delete unsuccessful.'
+        });
+        return;
+      }
+      toast({
+        variant: 'success',
+        title: 'Success',
+        description: 'Day Off / PH shift form deleted.'
+      });
+      setDeleteOpen(false);
+      onClearSelection?.();
+      router.refresh();
+    } catch (error: unknown) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description:
+          error instanceof Error
+            ? error.message
+            : 'Day Off / PH shift delete unsuccessful.'
+      });
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -176,7 +317,13 @@ export default function FormExtraShift({
                       clearable
                       triggerClassName="w-full max-w-none font-normal!"
                       popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
-                      onChange={(value) => formik.setFieldValue('staffId', value)}
+                      onChange={(value) => {
+                        formik.setFieldValue('staffId', value);
+                        formik.setFieldValue('rosterAllocationId', '');
+                        formik.setFieldValue('holidayId', '');
+                        formik.setFieldValue('shiftStart', '');
+                        formik.setFieldValue('shiftEnd', '');
+                      }}
                     />
                   </div>
                   {formik.touched.staffId && formik.errors.staffId ? (
@@ -190,9 +337,13 @@ export default function FormExtraShift({
                   id="shiftDate"
                   placeholder="Shift Date"
                   value={formik.values.shiftDate}
-                  onChange={(date) =>
-                    formik.setFieldValue('shiftDate', date ?? null)
-                  }
+                  onChange={(date) => {
+                    formik.setFieldValue('shiftDate', date ?? null);
+                    formik.setFieldValue('rosterAllocationId', '');
+                    formik.setFieldValue('holidayId', '');
+                    formik.setFieldValue('shiftStart', '');
+                    formik.setFieldValue('shiftEnd', '');
+                  }}
                   onBlur={formik.handleBlur}
                   required
                   styleClasses={fieldStyleClasses}
@@ -211,8 +362,12 @@ export default function FormExtraShift({
                       variant="outline"
                       size="sm"
                       className="h-9 shrink-0 gap-1.5"
-                      onClick={() => {
-                        if (!formik.values.staffId || !formik.values.shiftDate) {
+                      disabled={processingShift || loading}
+                      onClick={async () => {
+                        if (
+                          !formik.values.staffId ||
+                          !formik.values.shiftDate
+                        ) {
                           toast({
                             variant: 'destructive',
                             title: 'Missing details',
@@ -221,40 +376,104 @@ export default function FormExtraShift({
                           });
                           return;
                         }
-                        const date = formik.values.shiftDate;
-                        const year = String(date.getFullYear());
-                        const month = String(date.getMonth() + 1);
-                        const day = String(date.getDate());
-                        formik.setFieldValue(
-                          'fromParts',
-                          clampDateTimeParts({
-                            year,
-                            month,
-                            day,
-                            hour: '00',
-                            minute: '00',
-                            second: '00'
-                          })
-                        );
-                        formik.setFieldValue(
-                          'toParts',
-                          clampDateTimeParts({
-                            year,
-                            month,
-                            day,
-                            hour: '08',
-                            minute: '30',
-                            second: '00'
-                          })
-                        );
-                        toast({
-                          title: 'Sample shift applied',
-                          description:
-                            'Process Staff Shift will use roster data in a later phase.'
-                        });
+
+                        try {
+                          setProcessingShift(true);
+                          const result = await processStaffShiftAction({
+                            staffId: formik.values.staffId,
+                            shiftDate: formik.values.shiftDate
+                          });
+
+                          if (result.isError || !result.data) {
+                            toast({
+                              variant: 'destructive',
+                              title: 'Error',
+                              description:
+                                (result.errors as { message?: string })
+                                  ?.message ??
+                                'Failed to process staff shift.'
+                            });
+                            return;
+                          }
+
+                          const payload = result.data;
+                          const duty = payload.duties[0];
+                          if (!duty) {
+                            formik.setFieldValue('rosterAllocationId', '');
+                            formik.setFieldValue('shiftStart', '');
+                            formik.setFieldValue('shiftEnd', '');
+                            formik.setFieldValue(
+                              'holidayId',
+                              payload.holidayId ?? ''
+                            );
+                            if (payload.holidayName) {
+                              formik.setFieldValue('shiftType', 'PH');
+                            }
+                            toast({
+                              title: 'No roster duty',
+                              description: payload.holidayName
+                                ? `Public holiday: ${payload.holidayName}. Enter From/To manually.`
+                                : 'No published roster duty for this date. Enter From/To manually.'
+                            });
+                            return;
+                          }
+
+                          const overnight = isOvernightShiftTimes(
+                            duty.shiftStart,
+                            duty.shiftEnd
+                          );
+                          formik.setFieldValue(
+                            'rosterAllocationId',
+                            duty.rosterAllocationId
+                          );
+                          formik.setFieldValue('shiftStart', duty.shiftStart);
+                          formik.setFieldValue('shiftEnd', duty.shiftEnd);
+                          formik.setFieldValue(
+                            'holidayId',
+                            payload.holidayId ?? duty.holidayId ?? ''
+                          );
+                          if (payload.holidayName || duty.holidayName) {
+                            formik.setFieldValue('shiftType', 'PH');
+                          }
+                          formik.setFieldValue(
+                            'fromParts',
+                            partsFromCivilAndHhMm(
+                              payload.shiftDate,
+                              duty.shiftStart
+                            )
+                          );
+                          formik.setFieldValue(
+                            'toParts',
+                            partsFromCivilAndHhMm(
+                              overnight
+                                ? civilIsoPlusDays(payload.shiftDate, 1)
+                                : payload.shiftDate,
+                              duty.shiftEnd
+                            )
+                          );
+                          toast({
+                            title: 'Staff shift processed',
+                            description: duty.shiftLabel
+                          });
+                        } catch (error: unknown) {
+                          toast({
+                            variant: 'destructive',
+                            title: 'Error',
+                            description:
+                              error instanceof Error
+                                ? error.message
+                                : 'Failed to process staff shift.'
+                          });
+                        } finally {
+                          setProcessingShift(false);
+                        }
                       }}
                     >
-                      <CirclePlay className="h-4 w-4" />
+                      {processingShift ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <CirclePlay className="h-4 w-4" />
+                      )}
                       Process Staff Shift
                     </Button>
                     <div className="min-w-0 flex-1">
@@ -329,8 +548,16 @@ export default function FormExtraShift({
 
                 <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                   {canSave ? (
-                    <Button type="submit" className="h-9 gap-1.5">
-                      <SaveIcon className="h-4 w-4" />
+                    <Button
+                      type="submit"
+                      className="h-9 gap-1.5"
+                      disabled={loading || processingShift}
+                    >
+                      {loading ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <SaveIcon className="h-4 w-4" />
+                      )}
                       Save
                     </Button>
                   ) : null}
@@ -338,6 +565,7 @@ export default function FormExtraShift({
                     type="button"
                     variant="outline"
                     className="h-9 gap-1.5"
+                    disabled={loading}
                     onClick={() => {
                       formik.resetForm({ values: emptyValues });
                       onClearSelection?.();
@@ -354,6 +582,7 @@ export default function FormExtraShift({
                       type="button"
                       variant="outline"
                       className="h-9 gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      disabled={loading}
                       onClick={() => setDeleteOpen(true)}
                     >
                       <Trash2 className="h-4 w-4" />
@@ -400,27 +629,22 @@ export default function FormExtraShift({
                     </span>
                   </div>
                 </div>
+
+                <CustomAlertDialog
+                  open={deleteOpen}
+                  handleVisibilityChange={setDeleteOpen}
+                  loading={loading}
+                  title="Delete Day Off / PH shift form?"
+                  description={`This will delete ${selectedRecord?.formNumber ?? 'this form'}. This action cannot be undone.`}
+                  handleContinue={() => {
+                    void handleDelete(formik.values.deleteComment);
+                  }}
+                />
               </Form>
             )}
           </Formik>
         </CardContent>
       </Card>
-
-      <CustomAlertDialog
-        open={deleteOpen}
-        handleVisibilityChange={setDeleteOpen}
-        loading={false}
-        title="Delete Day Off / PH shift form?"
-        description="This action cannot be undone. Saving is wired in the CRUD phase."
-        handleContinue={() => {
-          toast({
-            title: 'Not saved',
-            description: 'Day Off / PH shift delete will be wired in the CRUD phase.'
-          });
-          setDeleteOpen(false);
-          onClearSelection?.();
-        }}
-      />
     </>
   );
 }

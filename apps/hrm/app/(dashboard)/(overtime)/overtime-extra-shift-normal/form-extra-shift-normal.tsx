@@ -1,9 +1,10 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Formik, Form, type FormikHelpers } from 'formik';
 import * as Yup from 'yup';
-import { RotateCcw, SaveIcon, Trash2 } from 'lucide-react';
+import { Loader2, RotateCcw, SaveIcon, Trash2 } from 'lucide-react';
 import {
   Button,
   Card,
@@ -25,10 +26,16 @@ import {
   parseDateTimeParts,
   type DateTimeParts
 } from '@/components/custom/custom-datetime-parts';
+import {
+  createExtraShiftNormalAction,
+  deleteExtraShiftNormalAction,
+  updateExtraShiftNormalAction
+} from '@/app/actions/overtime-actions/overtime-extra-shift-normal.actions';
+import { extraShiftNormalFormValuesToPayload } from '@/lib/mappers/overtime-extra-shift-normal-form.mapper';
 import type {
-  ExtraShiftNormalFilterOption,
-  ExtraShiftNormalRecord
-} from './sample-data';
+  ExtraShiftNormalRecord,
+  OvertimeFilterOption
+} from '@/types/overtime';
 
 export type ExtraShiftNormalFormValues = {
   formNumber: string;
@@ -43,8 +50,8 @@ export type ExtraShiftNormalFormValues = {
 };
 
 type FormExtraShiftNormalProps = {
-  staffOptions: ExtraShiftNormalFilterOption[];
-  approverOptions: ExtraShiftNormalFilterOption[];
+  staffOptions: OvertimeFilterOption[];
+  approverOptions: OvertimeFilterOption[];
   selectedRecord?: ExtraShiftNormalRecord | null;
   onClearSelection?: () => void;
 };
@@ -77,19 +84,26 @@ const validationSchema = Yup.object({
 function recordToFormValues(
   record: ExtraShiftNormalRecord
 ): ExtraShiftNormalFormValues {
-  const shiftDate = record.fromAt ? new Date(record.fromAt.replace(' ', 'T')) : null;
-  const approvedDate = record.approvedAt
-    ? new Date(record.approvedAt.replace(' ', 'T'))
+  const shiftDate = record.fromAt
+    ? new Date(record.fromAt.replace(' ', 'T'))
     : null;
+  const approvedDate = record.approvedDate
+    ? new Date(record.approvedDate.replace(' ', 'T'))
+    : record.approvedAt
+      ? new Date(record.approvedAt.replace(' ', 'T'))
+      : null;
   return {
     formNumber: record.formNumber,
     staffId: record.staffId,
-    shiftDate: shiftDate && !Number.isNaN(shiftDate.getTime()) ? shiftDate : null,
+    shiftDate:
+      shiftDate && !Number.isNaN(shiftDate.getTime()) ? shiftDate : null,
     fromParts: parseDateTimeParts(record.fromAt),
     toParts: parseDateTimeParts(record.toAt),
     approverId: record.approverId,
     approvedDate:
-      approvedDate && !Number.isNaN(approvedDate.getTime()) ? approvedDate : null,
+      approvedDate && !Number.isNaN(approvedDate.getTime())
+        ? approvedDate
+        : null,
     comment: record.comment,
     deleteComment: ''
   };
@@ -102,8 +116,10 @@ export default function FormExtraShiftNormal({
   onClearSelection
 }: FormExtraShiftNormalProps) {
   const { toast } = useToast();
+  const router = useRouter();
   const { has } = usePermissions();
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
   const canSave =
     has('overtime-requests', 'add') || has('overtime-requests', 'edit');
   const canDelete = has('overtime-requests', 'delete');
@@ -114,17 +130,122 @@ export default function FormExtraShiftNormal({
     [selectedRecord]
   );
 
-  const handleSubmit = (
-    _values: ExtraShiftNormalFormValues,
-    { resetForm }: FormikHelpers<ExtraShiftNormalFormValues>
+  const handleSubmit = async (
+    values: ExtraShiftNormalFormValues,
+    {
+      resetForm,
+      setErrors,
+      setTouched
+    }: FormikHelpers<ExtraShiftNormalFormValues>
   ) => {
-    toast({
-      title: 'Not saved',
-      description: 'Extra shift forms will be persisted in the CRUD phase.'
-    });
-    if (!isEdit) {
+    const mapped = extraShiftNormalFormValuesToPayload(values);
+    if ('error' in mapped) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: mapped.error
+      });
+      return;
+    }
+
+    try {
+      setLoading(true);
+      const respond =
+        isEdit && selectedRecord?.id
+          ? await updateExtraShiftNormalAction(selectedRecord.id, mapped)
+          : await createExtraShiftNormalAction(mapped);
+
+      if (respond?.isError) {
+        const errorMap = respond.errors as Record<
+          string,
+          string | string[] | undefined
+        >;
+        const fieldErrors: Record<string, string> = {};
+        Object.keys(errorMap ?? {}).forEach((key) => {
+          if (key === 'message') return;
+          const err = errorMap[key];
+          const msg = Array.isArray(err) ? err[0] : err;
+          if (msg) fieldErrors[key] = msg;
+        });
+        if (Object.keys(fieldErrors).length > 0) {
+          setErrors(fieldErrors);
+          setTouched(
+            Object.keys(fieldErrors).reduce(
+              (acc, key) => ({ ...acc, [key]: true }),
+              {} as Record<string, boolean>
+            )
+          );
+        }
+        toast({
+          variant: 'destructive',
+          title: 'Error',
+          description:
+            (errorMap?.message as string) ?? 'Extra shift save unsuccessful.'
+        });
+        return;
+      }
+
+      toast({
+        variant: 'success',
+        title: 'Success',
+        description: isEdit
+          ? 'Extra shift form updated.'
+          : 'Extra shift form created.'
+      });
       resetForm({ values: emptyValues });
       onClearSelection?.();
+      router.refresh();
+    } catch (error: unknown) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description:
+          error instanceof Error
+            ? error.message
+            : 'Extra shift save unsuccessful.'
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDelete = async (deleteComment: string) => {
+    if (!selectedRecord?.id) return;
+    try {
+      setLoading(true);
+      const result = await deleteExtraShiftNormalAction(
+        selectedRecord.id,
+        deleteComment
+      );
+      if (result.isError) {
+        toast({
+          variant: 'destructive',
+          title: 'Error',
+          description:
+            (result.errors as { message?: string })?.message ??
+            'Extra shift delete unsuccessful.'
+        });
+        return;
+      }
+      toast({
+        variant: 'success',
+        title: 'Success',
+        description: 'Extra shift form deleted.'
+      });
+      setDeleteOpen(false);
+      onClearSelection?.();
+      router.refresh();
+    } catch (error: unknown) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description:
+          error instanceof Error
+            ? error.message
+            : 'Extra shift delete unsuccessful.'
+      });
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -257,8 +378,16 @@ export default function FormExtraShiftNormal({
 
                 <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                   {canSave ? (
-                    <Button type="submit" className="h-9 gap-1.5">
-                      <SaveIcon className="h-4 w-4" />
+                    <Button
+                      type="submit"
+                      className="h-9 gap-1.5"
+                      disabled={loading}
+                    >
+                      {loading ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <SaveIcon className="h-4 w-4" />
+                      )}
                       Save
                     </Button>
                   ) : null}
@@ -266,6 +395,7 @@ export default function FormExtraShiftNormal({
                     type="button"
                     variant="outline"
                     className="h-9 gap-1.5"
+                    disabled={loading}
                     onClick={() => {
                       formik.resetForm({ values: emptyValues });
                       onClearSelection?.();
@@ -282,6 +412,7 @@ export default function FormExtraShiftNormal({
                       type="button"
                       variant="outline"
                       className="h-9 gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      disabled={loading}
                       onClick={() => setDeleteOpen(true)}
                     >
                       <Trash2 className="h-4 w-4" />
@@ -328,27 +459,22 @@ export default function FormExtraShiftNormal({
                     </span>
                   </div>
                 </div>
+
+                <CustomAlertDialog
+                  open={deleteOpen}
+                  handleVisibilityChange={setDeleteOpen}
+                  loading={loading}
+                  title="Delete extra shift form?"
+                  description={`This will delete ${selectedRecord?.formNumber ?? 'this form'}. This action cannot be undone.`}
+                  handleContinue={() => {
+                    void handleDelete(formik.values.deleteComment);
+                  }}
+                />
               </Form>
             )}
           </Formik>
         </CardContent>
       </Card>
-
-      <CustomAlertDialog
-        open={deleteOpen}
-        handleVisibilityChange={setDeleteOpen}
-        loading={false}
-        title="Delete extra shift form?"
-        description="This action cannot be undone. Saving is wired in the CRUD phase."
-        handleContinue={() => {
-          toast({
-            title: 'Not saved',
-            description: 'Extra shift delete will be wired in the CRUD phase.'
-          });
-          setDeleteOpen(false);
-          onClearSelection?.();
-        }}
-      />
     </>
   );
 }

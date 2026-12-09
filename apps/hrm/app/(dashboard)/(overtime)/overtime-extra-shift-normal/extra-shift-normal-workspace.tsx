@@ -7,16 +7,16 @@ import SectionExtraShiftNormalList from './section-extra-shift-normal-list';
 import { ExtraShiftNormalLinksCard } from './section-extra-shift-normal-links';
 import { createExtraShiftNormalColumns } from './columns';
 import type {
-  ExtraShiftNormalFilterOption,
-  ExtraShiftNormalListFilters,
+  OvertimeFilterOption,
+  OvertimeListFilters,
   ExtraShiftNormalRecord
-} from './sample-data';
+} from '@/types/overtime';
 
 type ExtraShiftNormalWorkspaceProps = {
   records: ExtraShiftNormalRecord[];
-  staffOptions: ExtraShiftNormalFilterOption[];
-  approverOptions: ExtraShiftNormalFilterOption[];
-  filters: ExtraShiftNormalListFilters;
+  staffOptions: OvertimeFilterOption[];
+  approverOptions: OvertimeFilterOption[];
+  filters: OvertimeListFilters;
   onExport: () => Promise<{
     success: boolean;
     message?: string;

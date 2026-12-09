@@ -4,7 +4,7 @@ Guidance for building overtime (OT) features in `apps/hrm`.
 Use with `HRM_DEVELOPMENT_GUIDELINES.md` (layered architecture) and `PERMISSION_FLOW.md` (Auth User Group grants).
 Leave is the reference module — see `LEAVE_MANAGER_GUIDE.md`.
 
-**Status:** UI accepted. Extra Time CRUD + Process Staff Shift live. **OT Requests hub + Extra Time approve/reject live (Phase 2).**
+**Status:** UI accepted. Extra Time + Day Off/PH + Extra Shift Normal CRUD live. **OT Requests hub approves all three form kinds (Phase 3).**
 **Build path:** UI first (done), then **Types/Zod → Service → Actions → wire UI**.
 Pages must not call Prisma. No business rules in components.
 
@@ -311,7 +311,7 @@ Checklist (same as leave):
 Phase 0: Static UI (accepted)
   → Phase 1: Structure lock + Extra Time CRUD + Process Staff Shift (live)
     → Phase 2: OT Requests hub + Extra Time approve/reject (done)
-      → Phase 3: Day Off / PH + Extra Shift Normal CRUD + hub union
+      → Phase 3: Day Off / PH + Extra Shift Normal CRUD + hub union (done)
         → Phase 4: Hardening (filters, pagination, smoke)
           → Phase 5: Rates / Finger Print / attendance (later)
 ```
@@ -409,15 +409,16 @@ Staff 1──* OvertimeExtraShiftNormal
 
 ---
 
-### Phase 3 — Day Off / PH + Extra Shift Normal CRUD + hub
+### Phase 3 — Day Off / PH + Extra Shift Normal CRUD + hub ✅
 
 **Order:** Day Off / PH → Extra Shift Normal; fold both into the hub union + decide APIs.
 
 | Done when |
 |-----------|
-| [ ] Both form modules persist (same Extra Time pipeline) |
-| [ ] Hub lists all three form types; approve/reject works per type |
-| [ ] Invalid double-approve rejected safely |
+| [x] Both form modules persist (same Extra Time pipeline) |
+| [x] Hub lists all three form types; approve/reject works per type |
+| [x] Invalid double-approve rejected safely |
+| [x] Sample-data removed; create/update/delete/decide revalidate hub |
 
 ---
 
@@ -473,7 +474,7 @@ Staff 1──* OvertimeExtraShiftNormal
 3. Permission changes need re-login (JWT snapshot).
 4. Approver is **Auth User.id**; resolve names like Staff / Leave.
 5. Do not invent OT cost until a rate rule exists.
-6. Day Off / Extra Shift approve stays UI-only until Phase 3 persists those modules.
+6. Hub approve/reject dispatches by `kind` — do not hard-code Extra Time only.
 7. Do not merge the four screens into one `kind` collection.
 8. Process Staff Shift fills from published/amended `RosterAllocation` only — never invent roster rows.
 

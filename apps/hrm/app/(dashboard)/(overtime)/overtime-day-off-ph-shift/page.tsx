@@ -4,13 +4,13 @@ import { CommonManagerHeader } from '@/components/common/common-manager-header';
 import { authOptions } from '@/lib/auth';
 import { logActivityNonBlocking } from '@/lib/activity-log';
 import { checkRouteAccess } from '@/lib/server-permissions';
-import ExtraShiftWorkspace from './extra-shift-workspace';
 import {
-  SAMPLE_EXTRA_SHIFT_APPROVERS,
-  SAMPLE_EXTRA_SHIFT_RECORDS,
-  SAMPLE_EXTRA_SHIFT_STAFF,
-  filterExtraShiftRecords
-} from './sample-data';
+  getDayOffPhExport,
+  getDayOffPhFormOptionsAction,
+  getDayOffPhRecordsAction
+} from '@/app/actions/overtime-actions/overtime-day-off-ph.actions';
+import type { DayOffPhRecord } from '@/types/overtime';
+import ExtraShiftWorkspace from './extra-shift-workspace';
 
 type SearchParams = {
   searchParams?: Promise<{
@@ -34,7 +34,7 @@ export default async function OvertimeExtraShiftPage({
     logActivityNonBlocking({
       userId: session.user.id,
       action: 'overtime-day-off-ph-shift.visited',
-      entityType: 'OvertimeRequest',
+      entityType: 'OvertimeDayOffPh',
       importance: 'low'
     });
   }
@@ -47,28 +47,50 @@ export default async function OvertimeExtraShiftPage({
     toDate: params?.toDate
   };
 
-  const records = filterExtraShiftRecords(SAMPLE_EXTRA_SHIFT_RECORDS, filters);
+  const [optionsRes, recordsRes] = await Promise.all([
+    getDayOffPhFormOptionsAction(),
+    getDayOffPhRecordsAction({
+      ...filters,
+      limit: process.env.DEFAULT_PAGE_SIZE
+    })
+  ]);
+
+  const staffOptions = (optionsRes.data?.staff ?? []).map((staff) => ({
+    id: staff.id,
+    name: staff.code ? `${staff.code} — ${staff.name}` : staff.name
+  }));
+
+  const approverOptions = (optionsRes.data?.approvers ?? []).map(
+    (approver) => ({
+      id: approver.id,
+      name: approver.name
+    })
+  );
+
+  const records = (
+    recordsRes.isError ? [] : (recordsRes.data?.data ?? [])
+  ) as DayOffPhRecord[];
 
   const handleExport = async () => {
     'use server';
 
-    const exportRows = filterExtraShiftRecords(SAMPLE_EXTRA_SHIFT_RECORDS, {
+    const exportResponse = await getDayOffPhExport({
       staffId: params?.staffId,
       approverId: params?.approverId,
       fromDate: params?.fromDate,
       toDate: params?.toDate
     });
 
-    if (!exportRows.length) {
+    if (!exportResponse.success || !exportResponse.data?.length) {
       return {
         success: false,
-        message: 'No Day Off / PH shift records found'
+        message: exportResponse.message ?? 'No Day Off / PH shift records found'
       };
     }
 
     return {
       success: true,
-      data: exportRows.map((row) => ({
+      data: exportResponse.data.map((row) => ({
         formNumber: row.formNumber,
         staffCode: row.staffCode,
         staffName: row.staffName,
@@ -97,8 +119,8 @@ export default async function OvertimeExtraShiftPage({
 
       <ExtraShiftWorkspace
         records={records}
-        staffOptions={SAMPLE_EXTRA_SHIFT_STAFF}
-        approverOptions={SAMPLE_EXTRA_SHIFT_APPROVERS}
+        staffOptions={staffOptions}
+        approverOptions={approverOptions}
         filters={filters}
         onExport={handleExport}
       />

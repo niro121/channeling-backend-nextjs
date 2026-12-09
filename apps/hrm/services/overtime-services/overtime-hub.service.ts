@@ -2,43 +2,45 @@
 
 import prisma from '@/lib/prisma';
 import { toColomboDateIso } from '@/lib/helpers/attendance/attendance-timezone.helper';
-import {
-  formatOvertimeDateTime
-} from '@/services/overtime-services/overtime-shared';
+import { formatOvertimeDateTime } from '@/services/overtime-services/overtime-shared';
 import type {
   GetOvertimeHubParams,
+  OvertimeFormKind,
   OvertimeHubItem,
   OvertimeHubSummary
 } from '@/types/overtime';
 
-function mapExtraTimeHubItem(record: {
+type HubSourceRow = {
   id: string;
   formNumber: string;
   staffId: string;
   staffCode: string;
   staffName: string;
-  roster: string;
+  departmentOrRoster: string;
   shiftDate: Date;
   hours: number;
-  comment: string | null;
+  reason: string | null;
   status: string;
   approverId: string | null;
   approverName: string | null;
   decisionComment: string | null;
   createdAt: Date;
   updatedAt: Date;
-}): OvertimeHubItem {
+  kind: OvertimeFormKind;
+};
+
+function mapHubItem(record: HubSourceRow): OvertimeHubItem {
   return {
     id: record.id,
-    kind: 'extra_time',
+    kind: record.kind,
     formNumber: record.formNumber,
     staffId: record.staffId,
     staffCode: record.staffCode ?? '',
     staffName: record.staffName ?? '',
-    departmentOrRoster: record.roster ?? '',
+    departmentOrRoster: record.departmentOrRoster ?? '',
     otDate: toColomboDateIso(record.shiftDate),
     hours: Number(record.hours ?? 0),
-    reason: record.comment?.trim() || '',
+    reason: record.reason?.trim() || '',
     status: record.status ?? 'pending',
     approverId: record.approverId ?? '',
     approverName: record.approverName ?? '',
@@ -49,8 +51,7 @@ function mapExtraTimeHubItem(record: {
 }
 
 /**
- * OT Requests hub — Phase 2 sources Extra Time only.
- * Day Off/PH, Extra Shift, and generic requests join in later phases.
+ * OT Requests hub — union of Extra Time, Day Off/PH, and Extra Shift Normal.
  */
 export async function getOvertimeHubItems(
   params: GetOvertimeHubParams = {}
@@ -85,20 +86,85 @@ export async function getOvertimeHubItems(
         ? { status }
         : {};
 
-    const [records, totalRecords] = await Promise.all([
+    const [extraTime, dayOffPh, extraShift] = await Promise.all([
       prisma.overtimeExtraTime.findMany({
         where,
-        skip,
-        take: pageSize,
         orderBy: [{ createdAt: 'desc' }]
       }),
-      prisma.overtimeExtraTime.count({ where })
+      prisma.overtimeDayOffPh.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }]
+      }),
+      prisma.overtimeExtraShiftNormal.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }]
+      })
     ]);
+
+    const merged: HubSourceRow[] = [
+      ...extraTime.map((row) => ({
+        id: row.id,
+        formNumber: row.formNumber,
+        staffId: row.staffId,
+        staffCode: row.staffCode,
+        staffName: row.staffName,
+        departmentOrRoster: row.roster,
+        shiftDate: row.shiftDate,
+        hours: row.hours,
+        reason: row.comment,
+        status: row.status,
+        approverId: row.approverId,
+        approverName: row.approverName,
+        decisionComment: row.decisionComment,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        kind: 'extra_time' as const
+      })),
+      ...dayOffPh.map((row) => ({
+        id: row.id,
+        formNumber: row.formNumber,
+        staffId: row.staffId,
+        staffCode: row.staffCode,
+        staffName: row.staffName,
+        departmentOrRoster: row.roster,
+        shiftDate: row.shiftDate,
+        hours: row.hours,
+        reason: row.comment,
+        status: row.status,
+        approverId: row.approverId,
+        approverName: row.approverName,
+        decisionComment: row.decisionComment,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        kind: 'day_off_ph' as const
+      })),
+      ...extraShift.map((row) => ({
+        id: row.id,
+        formNumber: row.formNumber,
+        staffId: row.staffId,
+        staffCode: row.staffCode,
+        staffName: row.staffName,
+        departmentOrRoster: row.roster,
+        shiftDate: row.shiftDate,
+        hours: row.hours,
+        reason: row.comment,
+        status: row.status,
+        approverId: row.approverId,
+        approverName: row.approverName,
+        decisionComment: row.decisionComment,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        kind: 'extra_shift_normal' as const
+      }))
+    ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+
+    const totalRecords = merged.length;
+    const page = merged.slice(skip, skip + pageSize).map(mapHubItem);
 
     return {
       success: true,
       data: {
-        records: records.map(mapExtraTimeHubItem),
+        records: page,
         totalRecords
       }
     };
@@ -125,26 +191,56 @@ export async function getOvertimeHubSummary(): Promise<{
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
     );
 
-    const [pending, approvedMonth, approvedHours] = await Promise.all([
+    const approvedMonthWhere = {
+      status: 'approved',
+      approvedAt: { gte: monthStart, lt: nextMonthStart }
+    };
+
+    const [
+      pendingExtraTime,
+      pendingDayOff,
+      pendingExtraShift,
+      approvedMonthExtraTime,
+      approvedMonthDayOff,
+      approvedMonthExtraShift,
+      hoursExtraTime,
+      hoursDayOff,
+      hoursExtraShift
+    ] = await Promise.all([
       prisma.overtimeExtraTime.count({ where: { status: 'pending' } }),
-      prisma.overtimeExtraTime.count({
-        where: {
-          status: 'approved',
-          approvedAt: { gte: monthStart, lt: nextMonthStart }
-        }
-      }),
+      prisma.overtimeDayOffPh.count({ where: { status: 'pending' } }),
+      prisma.overtimeExtraShiftNormal.count({ where: { status: 'pending' } }),
+      prisma.overtimeExtraTime.count({ where: approvedMonthWhere }),
+      prisma.overtimeDayOffPh.count({ where: approvedMonthWhere }),
+      prisma.overtimeExtraShiftNormal.count({ where: approvedMonthWhere }),
       prisma.overtimeExtraTime.aggregate({
+        where: { status: 'approved' },
+        _sum: { hours: true }
+      }),
+      prisma.overtimeDayOffPh.aggregate({
+        where: { status: 'approved' },
+        _sum: { hours: true }
+      }),
+      prisma.overtimeExtraShiftNormal.aggregate({
         where: { status: 'approved' },
         _sum: { hours: true }
       })
     ]);
 
+    const totalHours =
+      (hoursExtraTime._sum.hours ?? 0) +
+      (hoursDayOff._sum.hours ?? 0) +
+      (hoursExtraShift._sum.hours ?? 0);
+
     return {
       success: true,
       data: {
-        pending,
-        approvedMonth,
-        totalHours: Math.round((approvedHours._sum.hours ?? 0) * 100) / 100,
+        pending: pendingExtraTime + pendingDayOff + pendingExtraShift,
+        approvedMonth:
+          approvedMonthExtraTime +
+          approvedMonthDayOff +
+          approvedMonthExtraShift,
+        totalHours: Math.round(totalHours * 100) / 100,
         costLabel: '—'
       }
     };

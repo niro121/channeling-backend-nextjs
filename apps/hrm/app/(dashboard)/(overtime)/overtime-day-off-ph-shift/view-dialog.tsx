@@ -8,12 +8,12 @@ import {
   DialogTitle
 } from '@archmage/ui';
 import { formatDateTime } from '@/lib/utils/date';
-import type { ExtraShiftRecord } from './sample-data';
+import type { DayOffPhRecord } from '@/types/overtime';
 
 type ExtraShiftViewDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  record: ExtraShiftRecord | null;
+  record: DayOffPhRecord | null;
 };
 
 function DetailItem({

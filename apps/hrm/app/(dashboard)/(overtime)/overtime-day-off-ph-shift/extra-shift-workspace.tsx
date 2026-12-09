@@ -6,17 +6,13 @@ import FormExtraShift from './form-extra-shift';
 import SectionExtraShiftList from './section-extra-shift-list';
 import { ExtraShiftLinksCard } from './section-extra-shift-links';
 import { createExtraShiftColumns } from './columns';
-import type {
-  ExtraShiftFilterOption,
-  ExtraShiftListFilters,
-  ExtraShiftRecord
-} from './sample-data';
+import type { DayOffPhRecord, OvertimeFilterOption, OvertimeListFilters } from '@/types/overtime';
 
 type ExtraShiftWorkspaceProps = {
-  records: ExtraShiftRecord[];
-  staffOptions: ExtraShiftFilterOption[];
-  approverOptions: ExtraShiftFilterOption[];
-  filters: ExtraShiftListFilters;
+  records: DayOffPhRecord[];
+  staffOptions: OvertimeFilterOption[];
+  approverOptions: OvertimeFilterOption[];
+  filters: OvertimeListFilters;
   onExport: () => Promise<{
     success: boolean;
     message?: string;
@@ -31,7 +27,7 @@ export default function ExtraShiftWorkspace({
   filters,
   onExport
 }: ExtraShiftWorkspaceProps) {
-  const [selectedRecord, setSelectedRecord] = useState<ExtraShiftRecord | null>(
+  const [selectedRecord, setSelectedRecord] = useState<DayOffPhRecord | null>(
     null
   );
 
@@ -41,7 +37,7 @@ export default function ExtraShiftWorkspace({
         onEdit: (record) => setSelectedRecord(record)
       }),
     []
-  ) as ColumnDef<ExtraShiftRecord>[];
+  ) as ColumnDef<DayOffPhRecord>[];
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

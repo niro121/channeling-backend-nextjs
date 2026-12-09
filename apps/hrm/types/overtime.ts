@@ -248,6 +248,11 @@ export type DayOffPhPayload = {
   comment?: string | null;
 };
 
+export type GetDayOffPhParams = OvertimeListFilters & {
+  page?: string;
+  limit?: string;
+};
+
 export type ExtraShiftNormalRecord = {
   id: string;
   formNumber: string;
@@ -295,6 +300,11 @@ export type ExtraShiftNormalPayload = {
   approverId?: string | null;
   approvedDate?: Date | null;
   comment?: string | null;
+};
+
+export type GetExtraShiftNormalParams = OvertimeListFilters & {
+  page?: string;
+  limit?: string;
 };
 
 export type OvertimeRequestRecord = {

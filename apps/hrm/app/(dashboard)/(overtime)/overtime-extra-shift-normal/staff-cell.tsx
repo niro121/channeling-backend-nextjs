@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Button } from '@archmage/ui';
 import { usePermissions } from '@/components/hooks/use-permissions';
-import type { ExtraShiftNormalRecord } from './sample-data';
+import type { ExtraShiftNormalRecord } from '@/types/overtime';
 import { ExtraShiftNormalViewDialog } from './view-dialog';
 
 type ExtraShiftNormalStaffCellProps = {

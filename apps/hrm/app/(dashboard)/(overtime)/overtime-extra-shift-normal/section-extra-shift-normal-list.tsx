@@ -15,17 +15,17 @@ import {
 } from '@/components/common/common-data-table';
 import ExtraShiftNormalFilterSection from './filter-section';
 import type {
-  ExtraShiftNormalFilterOption,
-  ExtraShiftNormalListFilters,
+  OvertimeFilterOption,
+  OvertimeListFilters,
   ExtraShiftNormalRecord
-} from './sample-data';
+} from '@/types/overtime';
 
 type SectionExtraShiftNormalListProps = {
   records: ExtraShiftNormalRecord[];
   columns: ColumnDef<ExtraShiftNormalRecord>[];
-  staffOptions: ExtraShiftNormalFilterOption[];
-  approverOptions: ExtraShiftNormalFilterOption[];
-  filters: ExtraShiftNormalListFilters;
+  staffOptions: OvertimeFilterOption[];
+  approverOptions: OvertimeFilterOption[];
+  filters: OvertimeListFilters;
   onExport: () => Promise<{
     success: boolean;
     message?: string;

@@ -3,11 +3,11 @@
 import { useState } from 'react';
 import { Button } from '@archmage/ui';
 import { usePermissions } from '@/components/hooks/use-permissions';
-import type { ExtraShiftRecord } from './sample-data';
+import type { DayOffPhRecord } from '@/types/overtime';
 import { ExtraShiftViewDialog } from './view-dialog';
 
 type ExtraShiftStaffCellProps = {
-  record: ExtraShiftRecord;
+  record: DayOffPhRecord;
 };
 
 export function ExtraShiftStaffCell({ record }: ExtraShiftStaffCellProps) {

@@ -2,17 +2,17 @@
 
 import { ColumnDef } from '@tanstack/react-table';
 import { formatDateTime } from '@/lib/utils/date';
-import ExtraShiftRecordActions from './record-actions';
+import DayOffPhRecordActions from './record-actions';
 import { ExtraShiftStaffCell } from './staff-cell';
-import type { ExtraShiftRecord } from './sample-data';
+import type { DayOffPhRecord } from '@/types/overtime';
 
 type ExtraShiftColumnsOptions = {
-  onEdit?: (record: ExtraShiftRecord) => void;
+  onEdit?: (record: DayOffPhRecord) => void;
 };
 
 export function createExtraShiftColumns(
   options?: ExtraShiftColumnsOptions
-): ColumnDef<ExtraShiftRecord>[] {
+): ColumnDef<DayOffPhRecord>[] {
   return [
     {
       accessorKey: 'formNumber',
@@ -118,7 +118,7 @@ export function createExtraShiftColumns(
       id: 'actions',
       header: () => <div className="text-right">Actions</div>,
       cell: ({ row }) => (
-        <ExtraShiftRecordActions row={row} onEdit={options?.onEdit} />
+        <DayOffPhRecordActions row={row} onEdit={options?.onEdit} />
       ),
       enableHiding: false
     }

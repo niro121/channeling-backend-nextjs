@@ -4,13 +4,13 @@ import { CommonManagerHeader } from '@/components/common/common-manager-header';
 import { authOptions } from '@/lib/auth';
 import { logActivityNonBlocking } from '@/lib/activity-log';
 import { checkRouteAccess } from '@/lib/server-permissions';
-import ExtraShiftNormalWorkspace from './extra-shift-normal-workspace';
 import {
-  SAMPLE_EXTRA_SHIFT_NORMAL_APPROVERS,
-  SAMPLE_EXTRA_SHIFT_NORMAL_RECORDS,
-  SAMPLE_EXTRA_SHIFT_NORMAL_STAFF,
-  filterExtraShiftNormalRecords
-} from './sample-data';
+  getExtraShiftNormalExport,
+  getExtraShiftNormalFormOptionsAction,
+  getExtraShiftNormalRecordsAction
+} from '@/app/actions/overtime-actions/overtime-extra-shift-normal.actions';
+import type { ExtraShiftNormalRecord } from '@/types/overtime';
+import ExtraShiftNormalWorkspace from './extra-shift-normal-workspace';
 
 type SearchParams = {
   searchParams?: Promise<{
@@ -34,7 +34,7 @@ export default async function OvertimeExtraShiftNormalPage({
     logActivityNonBlocking({
       userId: session.user.id,
       action: 'overtime-extra-shift-normal.visited',
-      entityType: 'OvertimeRequest',
+      entityType: 'OvertimeExtraShiftNormal',
       importance: 'low'
     });
   }
@@ -47,34 +47,50 @@ export default async function OvertimeExtraShiftNormalPage({
     toDate: params?.toDate
   };
 
-  const records = filterExtraShiftNormalRecords(
-    SAMPLE_EXTRA_SHIFT_NORMAL_RECORDS,
-    filters
+  const [optionsRes, recordsRes] = await Promise.all([
+    getExtraShiftNormalFormOptionsAction(),
+    getExtraShiftNormalRecordsAction({
+      ...filters,
+      limit: process.env.DEFAULT_PAGE_SIZE
+    })
+  ]);
+
+  const staffOptions = (optionsRes.data?.staff ?? []).map((staff) => ({
+    id: staff.id,
+    name: staff.code ? `${staff.code} — ${staff.name}` : staff.name
+  }));
+
+  const approverOptions = (optionsRes.data?.approvers ?? []).map(
+    (approver) => ({
+      id: approver.id,
+      name: approver.name
+    })
   );
+
+  const records = (
+    recordsRes.isError ? [] : (recordsRes.data?.data ?? [])
+  ) as ExtraShiftNormalRecord[];
 
   const handleExport = async () => {
     'use server';
 
-    const exportRows = filterExtraShiftNormalRecords(
-      SAMPLE_EXTRA_SHIFT_NORMAL_RECORDS,
-      {
-        staffId: params?.staffId,
-        approverId: params?.approverId,
-        fromDate: params?.fromDate,
-        toDate: params?.toDate
-      }
-    );
+    const exportResponse = await getExtraShiftNormalExport({
+      staffId: params?.staffId,
+      approverId: params?.approverId,
+      fromDate: params?.fromDate,
+      toDate: params?.toDate
+    });
 
-    if (!exportRows.length) {
+    if (!exportResponse.success || !exportResponse.data?.length) {
       return {
         success: false,
-        message: 'No extra shift records found'
+        message: exportResponse.message ?? 'No extra shift records found'
       };
     }
 
     return {
       success: true,
-      data: exportRows.map((row) => ({
+      data: exportResponse.data.map((row) => ({
         formNumber: row.formNumber,
         staffCode: row.staffCode,
         staffName: row.staffName,
@@ -102,8 +118,8 @@ export default async function OvertimeExtraShiftNormalPage({
 
       <ExtraShiftNormalWorkspace
         records={records}
-        staffOptions={SAMPLE_EXTRA_SHIFT_NORMAL_STAFF}
-        approverOptions={SAMPLE_EXTRA_SHIFT_NORMAL_APPROVERS}
+        staffOptions={staffOptions}
+        approverOptions={approverOptions}
         filters={filters}
         onExport={handleExport}
       />

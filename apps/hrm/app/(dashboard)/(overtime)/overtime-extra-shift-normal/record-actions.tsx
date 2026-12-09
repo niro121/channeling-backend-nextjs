@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Row } from '@tanstack/react-table';
 import {
   Button,
@@ -10,7 +11,8 @@ import {
 } from '@archmage/ui';
 import { Eye, Pencil, Printer, Trash2 } from 'lucide-react';
 import { usePermissions } from '@/components/hooks/use-permissions';
-import type { ExtraShiftNormalRecord } from './sample-data';
+import { deleteExtraShiftNormalAction } from '@/app/actions/overtime-actions/overtime-extra-shift-normal.actions';
+import type { ExtraShiftNormalRecord } from '@/types/overtime';
 import { ExtraShiftNormalViewDialog } from './view-dialog';
 
 type ExtraShiftNormalRecordActionsProps = {
@@ -24,13 +26,50 @@ export default function ExtraShiftNormalRecordActions({
 }: ExtraShiftNormalRecordActionsProps) {
   const record = row.original;
   const { toast } = useToast();
+  const router = useRouter();
   const { has } = usePermissions();
   const [viewOpen, setViewOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   const canView = has('overtime-requests', 'view');
   const canEdit = has('overtime-requests', 'edit');
   const canDelete = has('overtime-requests', 'delete');
+
+  const handleDelete = async () => {
+    try {
+      setLoading(true);
+      const result = await deleteExtraShiftNormalAction(record.id);
+      if (result.isError) {
+        toast({
+          variant: 'destructive',
+          title: 'Error',
+          description:
+            (result.errors as { message?: string })?.message ??
+            'Extra shift delete unsuccessful.'
+        });
+        return;
+      }
+      toast({
+        variant: 'success',
+        title: 'Success',
+        description: 'Extra shift form deleted successfully.'
+      });
+      setDeleteOpen(false);
+      router.refresh();
+    } catch (error: unknown) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description:
+          error instanceof Error
+            ? error.message
+            : 'Extra shift delete unsuccessful.'
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <>
@@ -101,16 +140,10 @@ export default function ExtraShiftNormalRecordActions({
       <CustomAlertDialog
         open={deleteOpen}
         handleVisibilityChange={setDeleteOpen}
-        loading={false}
+        loading={loading}
         title="Delete extra shift form?"
-        description={`This will delete ${record.formNumber} for ${record.staffName}. Saving is wired in the CRUD phase.`}
-        handleContinue={() => {
-          toast({
-            title: 'Not saved',
-            description: 'Extra shift delete will be wired in the CRUD phase.'
-          });
-          setDeleteOpen(false);
-        }}
+        description={`This will delete ${record.formNumber} for ${record.staffName}.`}
+        handleContinue={handleDelete}
       />
     </>
   );

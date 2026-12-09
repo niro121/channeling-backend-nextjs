@@ -18,6 +18,8 @@ import {
   useToast
 } from '@archmage/ui';
 import { usePermissions } from '@/components/hooks/use-permissions';
+import { decideDayOffPhAction } from '@/app/actions/overtime-actions/overtime-day-off-ph.actions';
+import { decideExtraShiftNormalAction } from '@/app/actions/overtime-actions/overtime-extra-shift-normal.actions';
 import { decideExtraTimeAction } from '@/app/actions/overtime-actions/overtime-extra-time.actions';
 import { buttonStyles } from '@/lib/utils/common-styles';
 import type { OvertimeDecision, OvertimeHubItem } from '@/types/overtime';
@@ -58,23 +60,27 @@ export default function OvertimeRecordActions({
       return;
     }
 
-    if (record.kind !== 'extra_time') {
-      toast({
-        variant: 'destructive',
-        title: 'Not available',
-        description:
-          'Approval for this form type will be wired in a later phase.'
-      });
-      closeDialog();
-      return;
-    }
+    const payload = {
+      decision,
+      decisionComment: decisionComment.trim() || null
+    };
 
     try {
       setLoading(true);
-      const result = await decideExtraTimeAction(record.id, {
-        decision,
-        decisionComment: decisionComment.trim() || null
-      });
+      const result =
+        record.kind === 'extra_time'
+          ? await decideExtraTimeAction(record.id, payload)
+          : record.kind === 'day_off_ph'
+            ? await decideDayOffPhAction(record.id, payload)
+            : record.kind === 'extra_shift_normal'
+              ? await decideExtraShiftNormalAction(record.id, payload)
+              : {
+                  isError: true,
+                  errors: {
+                    message:
+                      'Approval for this form type will be wired in a later phase.'
+                  }
+                };
 
       if (result.isError) {
         toast({

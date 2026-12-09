@@ -3,13 +3,13 @@
 import { Combobox, DateRangePicker } from '@archmage/ui';
 import { FilterWrapper } from '@/app/(dashboard)/filter-wrapper';
 import type {
-  ExtraShiftNormalFilterOption,
-  ExtraShiftNormalListFilters
-} from './sample-data';
+  OvertimeFilterOption,
+  OvertimeListFilters
+} from '@/types/overtime';
 
-type ExtraShiftNormalFilterSectionProps = ExtraShiftNormalListFilters & {
-  staffOptions: ExtraShiftNormalFilterOption[];
-  approverOptions: ExtraShiftNormalFilterOption[];
+type ExtraShiftNormalFilterSectionProps = OvertimeListFilters & {
+  staffOptions: OvertimeFilterOption[];
+  approverOptions: OvertimeFilterOption[];
 };
 
 export default function ExtraShiftNormalFilterSection({

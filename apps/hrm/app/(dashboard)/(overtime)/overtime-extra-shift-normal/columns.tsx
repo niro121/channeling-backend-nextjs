@@ -4,7 +4,7 @@ import { ColumnDef } from '@tanstack/react-table';
 import { formatDateTime } from '@/lib/utils/date';
 import ExtraShiftNormalRecordActions from './record-actions';
 import { ExtraShiftNormalStaffCell } from './staff-cell';
-import type { ExtraShiftNormalRecord } from './sample-data';
+import type { ExtraShiftNormalRecord } from '@/types/overtime';
 
 type ExtraShiftNormalColumnsOptions = {
   onEdit?: (record: ExtraShiftNormalRecord) => void;
