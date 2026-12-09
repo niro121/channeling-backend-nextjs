@@ -51,7 +51,10 @@ function confirmationFields(doctor: Doctor): Field[] {
     { label: "WHT percentage", value: `${Number(doctor.whtPercentage ?? 0)}%` },
     {
       label: "Move bookings on payment",
-      value: doctor.moveBookingsOnPayment === false ? "Off" : "On",
+      value:
+        doctor.moveBookingsOnPayment === true && Number(doctor.whtPercentage ?? 0) > 0
+          ? "On"
+          : "Off",
     },
     { label: "Qualification", value: dash(doctor.qualification), full: true },
     { label: "Referral charge", value: formatLKR(Number(doctor.referralCharge ?? 0)) },
