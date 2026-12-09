@@ -218,8 +218,8 @@ model Doctor {
   tinNumber          String?
   /// Percent of bookings paid on a WHT receipt when the payment is not marked full WHT. 0 = no split.
   whtPercentage      Float    @default(0)
-  /// When false, doctor payment leaves bookings on their session even if DOCTOR_PAYMENT_HIDDEN_SESSION is on.
-  moveBookingsOnPayment Boolean @default(true)
+  /// Explicit true moves non-WHT bookings when the env is on and this doctor has a WHT percentage. Missing or false stays off.
+  moveBookingsOnPayment Boolean @default(false)
   nic                String?
   qualification      String
   referralCharge     Float

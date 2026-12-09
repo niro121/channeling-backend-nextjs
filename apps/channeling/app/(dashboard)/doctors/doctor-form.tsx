@@ -93,7 +93,8 @@ export default function DoctorForm({
     tinNumber: doctor?.tinNumber ?? '',
     nic: doctor?.nic ?? '',
     whtPercentage: doctor?.whtPercentage ?? 0,
-    moveBookingsOnPayment: doctor?.moveBookingsOnPayment !== false,
+    moveBookingsOnPayment:
+      doctor?.moveBookingsOnPayment === true && (doctor?.whtPercentage ?? 0) > 0,
     qualification: doctor?.qualification ?? '',
     referralCharge: doctor?.referralCharge ?? 0,
     sessionNoPrefix: doctor?.sessionNoPrefix ?? '',
@@ -502,7 +503,13 @@ export default function DoctorForm({
                     min={0}
                     max={100}
                     value={formik.values.whtPercentage}
-                    onChange={formik.handleChange}
+                    onChange={(event) => {
+                      formik.handleChange(event);
+                      const next = Number(event.target.value);
+                      if (!Number.isFinite(next) || next <= 0) {
+                        formik.setFieldValue('moveBookingsOnPayment', false);
+                      }
+                    }}
                     onBlur={formik.handleBlur}
                   />
                   <ErrorMessage
@@ -521,11 +528,15 @@ export default function DoctorForm({
                   <CustomSwitch
                     id="moveBookingsOnPayment"
                     checked={formik.values.moveBookingsOnPayment}
-                    onChange={(checked) => formik.setFieldValue('moveBookingsOnPayment', checked)}
+                    disabled={Number(formik.values.whtPercentage) <= 0}
+                    onChange={(checked) => {
+                      if (Number(formik.values.whtPercentage) <= 0) return;
+                      formik.setFieldValue('moveBookingsOnPayment', checked);
+                    }}
                   />
                   <p className="text-sm text-muted-foreground pt-1">
-                    When this is off, this doctor&apos;s payments leave bookings on their session and
-                    print the earlier slip. A server setting can still turn the move off for every doctor.
+                    Off unless you turn it on. It can be turned on only when this doctor has a WHT
+                    percentage. A server setting can still turn the move off for every doctor.
                   </p>
                 </div>
               </div>
