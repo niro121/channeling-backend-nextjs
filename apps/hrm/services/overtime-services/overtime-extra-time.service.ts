@@ -17,6 +17,7 @@ import {
 import {
   computeOvertimeHours,
   formatOvertimeDateTime,
+  isOvertimePending,
   resolveApproverName,
   staffRosterSnapshot
 } from './overtime-shared';
@@ -25,7 +26,9 @@ const extraTimePayloadSchema = z
   .object({
     staffId: z.string().min(1, 'Staff is required'),
     shiftDate: z.coerce.date(),
+    rosterAllocationId: z.string().nullable().optional(),
     shiftId: z.string().nullable().optional(),
+    shiftTypeId: z.string().nullable().optional(),
     shiftLabel: z.string().nullable().optional(),
     timeType: z.enum(EXTRA_TIME_TIME_TYPES),
     fromAt: z.coerce.date(),
@@ -62,7 +65,9 @@ function mapExtraTimeRecord(record: any): ExtraTimeRecord {
     staffCode: record.staff?.code ?? record.staffCode ?? '',
     staffName: record.staff?.name ?? record.staffName ?? '',
     roster: record.roster ?? '',
+    rosterAllocationId: record.rosterAllocationId ?? '',
     shiftId: record.shiftId ?? '',
+    shiftTypeId: record.shiftTypeId ?? '',
     shiftLabel: record.shiftLabel ?? '',
     shiftStart: record.shiftStart ?? '',
     shiftEnd: record.shiftEnd ?? '',
@@ -73,6 +78,7 @@ function mapExtraTimeRecord(record: any): ExtraTimeRecord {
     approverId: record.approverId ?? '',
     approverName: record.approverName ?? '',
     comment: record.comment ?? '',
+    decisionComment: record.decisionComment ?? '',
     status: record.status ?? 'pending',
     createdByName: record.createdUser?.name ?? '',
     updatedByName: record.updatedUser?.name ?? '',
@@ -92,6 +98,7 @@ function buildExtraTimeWhere(
 
   if (params.staffId) where.staffId = params.staffId;
   if (params.approverId) where.approverId = params.approverId;
+  if (params.status) where.status = params.status;
 
   const fromDate = parseOptionalDate(params.fromDate);
   const toDate = parseOptionalDate(params.toDate);
@@ -168,33 +175,25 @@ export async function getExtraTimeRecords(params: GetExtraTimeParams): Promise<{
 export async function getExtraTimeRecordsForExport(
   params: Omit<GetExtraTimeParams, 'page' | 'limit'>
 ): Promise<{
-  success: boolean;
-  data?: ExtraTimeRecord[];
-  message?: string;
-  error?: { message?: string };
+  data: ExtraTimeRecord[];
+  totalRecords: number;
 }> {
   try {
     const where = buildExtraTimeWhere(params);
-    const exportLimit =
-      Number.parseInt(process.env.EXPORT_LIMIT ?? '1000', 10) || 1000;
     const records = await prisma.overtimeExtraTime.findMany({
       where,
       orderBy: [{ createdAt: 'desc' }],
-      take: exportLimit,
       include: extraTimeInclude
     });
     const withUsers = await resolveAuthUsers(records);
+    const data = withUsers.map(mapExtraTimeRecord);
     return {
-      success: true,
-      data: withUsers.map(mapExtraTimeRecord),
-      message: 'Extra time export fetched successfully'
+      data,
+      totalRecords: data.length
     };
-  } catch (error: any) {
-    console.error('getExtraTimeRecordsForExport error:', error);
-    return {
-      success: false,
-      error: { message: error.message || 'Failed to export extra time forms' }
-    };
+  } catch (error) {
+    console.error('getExtraTimeRecordsForExport error', error);
+    throw new Error('Error getting data');
   }
 }
 
@@ -275,7 +274,9 @@ export async function createExtraTimeRecord(
         staffName: staff.name,
         roster: staffRosterSnapshot(staff),
         shiftDate: data.shiftDate,
+        rosterAllocationId: data.rosterAllocationId || null,
         shiftId: data.shiftId ?? '',
+        shiftTypeId: data.shiftTypeId || null,
         shiftLabel,
         shiftStart,
         shiftEnd,
@@ -343,10 +344,18 @@ export async function updateExtraTimeRecord(
 
     const existing = await prisma.overtimeExtraTime.findUnique({
       where: { id },
-      select: { id: true }
+      select: { id: true, status: true }
     });
     if (!existing) {
       return { success: false, error: { message: 'Extra time form not found' } };
+    }
+    if (!isOvertimePending(existing.status)) {
+      return {
+        success: false,
+        error: {
+          message: 'Only pending extra time forms can be edited'
+        }
+      };
     }
 
     const data = parsed.data;
@@ -397,7 +406,9 @@ export async function updateExtraTimeRecord(
         staffName: staff.name,
         roster: staffRosterSnapshot(staff),
         shiftDate: data.shiftDate,
+        rosterAllocationId: data.rosterAllocationId || null,
         shiftId: data.shiftId ?? '',
+        shiftTypeId: data.shiftTypeId || null,
         shiftLabel,
         shiftStart,
         shiftEnd,
@@ -436,6 +447,22 @@ export async function deleteExtraTimeRecord(id: string): Promise<{
   try {
     if (!id) {
       return { success: false, error: { message: 'Invalid extra time ID' } };
+    }
+
+    const existing = await prisma.overtimeExtraTime.findUnique({
+      where: { id },
+      select: { id: true, status: true }
+    });
+    if (!existing) {
+      return { success: false, error: { message: 'Extra time form not found' } };
+    }
+    if (!isOvertimePending(existing.status)) {
+      return {
+        success: false,
+        error: {
+          message: 'Only pending extra time forms can be deleted'
+        }
+      };
     }
 
     await prisma.overtimeExtraTime.delete({ where: { id } });

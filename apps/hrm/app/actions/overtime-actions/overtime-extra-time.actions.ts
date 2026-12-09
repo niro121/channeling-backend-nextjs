@@ -239,27 +239,35 @@ export async function deleteExtraTimeAction(
 export async function getExtraTimeExport(
   params: Omit<GetExtraTimeParams, 'page' | 'limit'>
 ) {
+  await requirePermission('overtime-requests', 'view');
+
   try {
-    await requirePermission('overtime-requests', 'view');
-    const result = await getExtraTimeRecordsForExport(params);
-    if (!result.success) {
+    const response = await getExtraTimeRecordsForExport(params);
+
+    if (!response.data?.length) {
       return {
         success: false,
-        message: result.error?.message ?? 'Failed to export extra time forms',
-        data: []
+        message: 'No extra time records found',
+        data: [],
+        totalRecords: 0
       };
     }
+
     return {
       success: true,
-      data: result.data ?? [],
-      message: result.message
+      data: response.data,
+      totalRecords: response.totalRecords
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('getExtraTimeExport error', error);
     return {
       success: false,
-      message: error.message ?? 'Failed to export extra time forms',
-      data: []
+      message:
+        error instanceof Error
+          ? error.message
+          : 'Error getting data. Please try again later',
+      data: [],
+      totalRecords: 0
     };
   }
 }

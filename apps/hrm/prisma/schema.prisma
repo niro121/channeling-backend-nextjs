@@ -345,6 +345,14 @@ model LeaveApplication {
 
 /* ---------------------------------
 OVERTIME
+Payable claims (approved forms) — not roster planning.
+RosterAllocation.otHours / sendToPayroll remain operational;
+payroll should consume approved OT form rows.
+OT Requests UI is the approval hub over these collections.
+OvertimeRequest is an optional generic free-text claim (not a parent).
+rosterAllocationId is a soft link (no Prisma relation) — pending OT guarded in services.
+shiftTypeId / holidayId use Prisma relations + Restrict (stable masters).
+Open-claim uniqueness is enforced in services later, not via @@unique.
 --------------------------------- */
 
 model OvertimeRequest {
@@ -362,6 +370,8 @@ model OvertimeRequest {
   approverName String?
   approvedAt   DateTime?
   status       String    @default("pending") // pending | approved | rejected | cancelled
+  /// Approve note or reject/cancel reason (hub workflow).
+  decisionComment String?
 
   staff Staff @relation(fields: [staffId], references: [id])
 
@@ -374,6 +384,7 @@ model OvertimeRequest {
   @@index([status])
   @@index([otDate])
   @@index([approverId])
+  @@index([staffId, otDate])
   @@index([createdAt(sort: Desc)])
 }
 
@@ -385,7 +396,11 @@ model OvertimeExtraTime {
   staffName    String
   roster       String    @default("")
   shiftDate    DateTime
+  /// Soft link to RosterAllocation.id (no Prisma relation; pending OT guarded in services).
+  rosterAllocationId String? @db.ObjectId
+  /// Legacy / display id; prefer shiftTypeId when present.
   shiftId      String    @default("")
+  shiftTypeId  String?   @db.ObjectId
   shiftLabel   String    @default("")
   shiftStart   String    @default("")
   shiftEnd     String    @default("")
@@ -399,8 +414,12 @@ model OvertimeExtraTime {
   approvedAt   DateTime?
   status       String    @default("pending") // pending | approved | rejected | cancelled
   comment      String?
+  /// Approve note or reject/cancel reason (hub workflow).
+  decisionComment String?
 
   staff Staff @relation(fields: [staffId], references: [id])
+  /// Shift Types delete guard: paired with assertShiftTypeDeletable (service UX).
+  shiftType ShiftType? @relation(fields: [shiftTypeId], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -411,6 +430,9 @@ model OvertimeExtraTime {
   @@index([status])
   @@index([fromAt])
   @@index([approverId])
+  @@index([staffId, shiftDate])
+  @@index([rosterAllocationId])
+  @@index([shiftTypeId])
   @@index([createdAt(sort: Desc)])
 }
 
@@ -423,41 +445,10 @@ model OvertimeDayOffPh {
   roster       String    @default("")
   shiftType    String // DO | PH
   shiftDate    DateTime
-  shiftStart   String    @default("")
-  shiftEnd     String    @default("")
-  fromAt       DateTime
-  toAt         DateTime
-  hours        Float     @default(0)
-  /// Auth User.id of the approver (no cross-DB Prisma relation).
-  approverId   String?   @db.ObjectId
-  approverName String?
-  approvedAt   DateTime?
-  approvedDate DateTime?
-  status       String    @default("pending") // pending | approved | rejected | cancelled
-
-  staff Staff @relation(fields: [staffId], references: [id])
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  createdBy String?  @db.ObjectId // Auth User.id
-  updatedBy String?  @db.ObjectId // Auth User.id
-
-  @@index([staffId])
-  @@index([status])
-  @@index([shiftType])
-  @@index([fromAt])
-  @@index([approverId])
-  @@index([createdAt(sort: Desc)])
-}
-
-model OvertimeExtraShiftNormal {
-  id           String    @id @default(auto()) @map("_id") @db.ObjectId
-  formNumber   String    @unique
-  staffId      String    @db.ObjectId
-  staffCode    String
-  staffName    String
-  roster       String    @default("")
-  shiftDate    DateTime
+  /// Soft link to RosterAllocation.id (no Prisma relation; pending OT guarded in services).
+  rosterAllocationId String? @db.ObjectId
+  /// HolidayCalendar.id when shiftType = PH.
+  holidayId    String?   @db.ObjectId
   shiftStart   String    @default("")
   shiftEnd     String    @default("")
   fromAt       DateTime
@@ -470,8 +461,59 @@ model OvertimeExtraShiftNormal {
   approvedDate DateTime?
   status       String    @default("pending") // pending | approved | rejected | cancelled
   comment      String?
+  /// Approve note or reject/cancel reason (hub workflow).
+  decisionComment String?
 
   staff Staff @relation(fields: [staffId], references: [id])
+  /// Holiday Calendar delete guard: paired with deleteHolidayCalendar (service UX).
+  holiday HolidayCalendar? @relation(fields: [holidayId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId // Auth User.id
+  updatedBy String?  @db.ObjectId // Auth User.id
+
+  @@index([staffId])
+  @@index([status])
+  @@index([shiftType])
+  @@index([fromAt])
+  @@index([approverId])
+  @@index([staffId, shiftDate])
+  @@index([rosterAllocationId])
+  @@index([holidayId])
+  @@index([createdAt(sort: Desc)])
+}
+
+model OvertimeExtraShiftNormal {
+  id           String    @id @default(auto()) @map("_id") @db.ObjectId
+  formNumber   String    @unique
+  staffId      String    @db.ObjectId
+  staffCode    String
+  staffName    String
+  roster       String    @default("")
+  shiftDate    DateTime
+  /// Soft link to RosterAllocation.id (no Prisma relation; pending OT guarded in services).
+  rosterAllocationId String? @db.ObjectId
+  shiftTypeId  String?   @db.ObjectId
+  shiftTypeLabel String  @default("")
+  shiftStart   String    @default("")
+  shiftEnd     String    @default("")
+  fromAt       DateTime
+  toAt         DateTime
+  hours        Float     @default(0)
+  /// Auth User.id of the approver (no cross-DB Prisma relation).
+  approverId   String?   @db.ObjectId
+  approverName String?
+  approvedAt   DateTime?
+  approvedDate DateTime?
+  status       String    @default("pending") // pending | approved | rejected | cancelled
+  comment      String?
+  /// Approve note or reject/cancel reason (hub workflow).
+  decisionComment String?
+
+  staff Staff @relation(fields: [staffId], references: [id])
+  /// Shift Types delete guard: paired with assertShiftTypeDeletable (service UX).
+  shiftType ShiftType? @relation(fields: [shiftTypeId], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -482,6 +524,9 @@ model OvertimeExtraShiftNormal {
   @@index([status])
   @@index([fromAt])
   @@index([approverId])
+  @@index([staffId, shiftDate])
+  @@index([rosterAllocationId])
+  @@index([shiftTypeId])
   @@index([createdAt(sort: Desc)])
 }
 
@@ -515,6 +560,8 @@ model ShiftType {
   allocations          RosterAllocation[]
   amendmentOriginals   RosterAmendment[]      @relation("AmendmentOriginalShift")
   amendmentAmendments  RosterAmendment[]      @relation("AmendmentAmendedShift")
+  overtimeExtraTimes          OvertimeExtraTime[]
+  overtimeExtraShiftNormals   OvertimeExtraShiftNormal[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -757,7 +804,8 @@ model HolidayCalendar {
   typeId String // poya | mercantile | public
   date   DateTime
 
-  allocations RosterAllocation[]
+  allocations      RosterAllocation[]
+  overtimeDayOffPhs OvertimeDayOffPh[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

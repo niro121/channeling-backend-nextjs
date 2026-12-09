@@ -13,11 +13,17 @@ export type ExtraTimeFormValueInput = {
   toParts: DateTimeParts;
   approverId: string;
   comment: string;
+  rosterAllocationId?: string;
+  shiftTypeId?: string;
 };
 
 export function extraTimeFormValuesToPayload(
   values: ExtraTimeFormValueInput,
-  extras?: { shiftLabel?: string | null }
+  extras?: {
+    shiftLabel?: string | null;
+    rosterAllocationId?: string | null;
+    shiftTypeId?: string | null;
+  }
 ): ExtraTimePayload | { error: string } {
   if (!values.shiftDate) {
     return { error: 'Shift date is required' };
@@ -34,10 +40,16 @@ export function extraTimeFormValuesToPayload(
       ? values.timeType
       : ('outTime' as ExtraTimeTimeType);
 
+  const rosterAllocationId =
+    extras?.rosterAllocationId ?? values.rosterAllocationId ?? null;
+  const shiftTypeId = extras?.shiftTypeId ?? values.shiftTypeId ?? null;
+
   return {
     staffId: values.staffId,
     shiftDate: values.shiftDate,
+    rosterAllocationId: rosterAllocationId || null,
     shiftId: values.shiftId || null,
+    shiftTypeId: shiftTypeId || null,
     shiftLabel: extras?.shiftLabel ?? null,
     timeType,
     fromAt,

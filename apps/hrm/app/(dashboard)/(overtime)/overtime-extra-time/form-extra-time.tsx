@@ -51,6 +51,8 @@ export type ExtraTimeFormValues = {
   staffId: string;
   shiftDate: Date | null;
   shiftId: string;
+  rosterAllocationId: string;
+  shiftTypeId: string;
   timeType: ExtraTimeTimeType | '';
   fromParts: DateTimeParts;
   toParts: DateTimeParts;
@@ -82,6 +84,8 @@ const emptyValues: ExtraTimeFormValues = {
   staffId: '',
   shiftDate: null,
   shiftId: '',
+  rosterAllocationId: '',
+  shiftTypeId: '',
   timeType: 'outTime',
   fromParts: { ...emptyDateTimeParts },
   toParts: { ...emptyDateTimeParts },
@@ -104,6 +108,8 @@ function recordToFormValues(record: ExtraTimeRecord): ExtraTimeFormValues {
     staffId: record.staffId,
     shiftDate: shiftDate && !Number.isNaN(shiftDate.getTime()) ? shiftDate : null,
     shiftId: record.shiftId,
+    rosterAllocationId: record.rosterAllocationId ?? '',
+    shiftTypeId: record.shiftTypeId ?? '',
     timeType: record.timeType,
     fromParts: parseDateTimeParts(record.fromAt),
     toParts: parseDateTimeParts(record.toAt),

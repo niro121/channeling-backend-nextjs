@@ -4,9 +4,23 @@ Guidance for building overtime (OT) features in `apps/hrm`.
 Use with `HRM_DEVELOPMENT_GUIDELINES.md` (layered architecture) and `PERMISSION_FLOW.md` (Auth User Group grants).
 Leave is the reference module — see `LEAVE_MANAGER_GUIDE.md`.
 
-**Status:** Phase 0 UI accepted. Dynamic work started (Phase 1 schema + Extra Time CRUD first).
+**Status:** UI accepted. Extra Time CRUD live. **Structure lock (schema + shared contracts) applied 9 Dec 2026.**
 **Build path:** UI first (done), then **Types/Zod → Service → Actions → wire UI**.
 Pages must not call Prisma. No business rules in components.
+
+### Architecture lock (structure phase)
+
+| Topic | Locked decision |
+|-------|-----------------|
+| Payable source of truth | **Approved OT form rows** (not roster `otHours` / `sendToPayroll` alone) |
+| Four screens | Keep Extra Time, Day Off/PH, Extra Shift Normal, OT Requests — no new OT modules |
+| OT Requests role | **Approval hub** (union inbox + summary + approve/reject) over the form collections |
+| `OvertimeRequest` | Optional **generic free-text** claim — not a parent of the other three |
+| Roster link | `rosterAllocationId` soft ObjectId (no Prisma `@relation`; pending OT guarded in services) |
+| Master links | `shiftTypeId` / `holidayId` → Prisma `@relation` + `onDelete: Restrict` |
+| Open-claim uniqueness | Service rule later — **no** `@@unique` in structure phase |
+| Decision field | `decisionComment` on all four OT models |
+| Permissions | Single resource `overtime-requests` for v1 |
 
 ---
 
@@ -338,12 +352,12 @@ Pages must not call Prisma. No business rules in components.
 
 ---
 
-### Phase 1 — Foundation (locked)
+### Phase 1 — Foundation (locked) + structure additives
 
-**Goal:** Four collections + shared types. Dashboard is **not** an inbox merge of the forms.
+**Goal:** Four collections + shared types. OT Requests UI becomes the **hub** over form collections (union list in the approval/workflow phase — not a fifth disconnected entry path).
 
 ```
-Staff 1──* OvertimeRequest
+Staff 1──* OvertimeRequest              (optional generic)
 Staff 1──* OvertimeExtraTime
 Staff 1──* OvertimeDayOffPh
 Staff 1──* OvertimeExtraShiftNormal
@@ -358,14 +372,20 @@ Staff 1──* OvertimeExtraShiftNormal
 | Hours | **Float**; Extra Time / Day Off / Extra Shift **derive** from `toAt - fromAt` |
 | Department / roster | Snapshot strings at save time |
 | Cost | **Do not store.** Summary card stays placeholder until payroll/rate exists |
-| Process Staff Shift | Toast + sample fill until a roster service exists |
+| Process Staff Shift | Toast + sample fill until roster-backed service (next implementation phase) |
 | Workflow | Same on all four: `pending` → `approved` \| `rejected` \| `cancelled` |
+| Soft links | `rosterAllocationId?` on Extra Time / Day Off/PH / Extra Shift (no Prisma relation) |
+| Master relations | `shiftType` on Extra Time / Extra Shift; `holiday` on Day Off/PH — both `onDelete: Restrict` |
+| Decision | `decisionComment?` on all four models |
 
 | Done when |
 |-----------|
 | [x] Models in `schema.prisma` + Staff relations both sides |
-| [x] `types/overtime.ts` — statuses, payloads, list params, record DTOs |
-| [x] `prisma db push` + `prisma generate` applied locally |
+| [x] Structure additives (`rosterAllocationId`, `decisionComment`, indexes, etc.) |
+| [x] `types/overtime.ts` — statuses, payloads, hub/process DTOs, record shapes |
+| [x] `overtime-shared` decision helpers + Extra Time aligned to new fields |
+| [x] `prisma generate` applied locally |
+| [ ] `prisma db push` on target env (apply when ready) |
 
 ---
 
