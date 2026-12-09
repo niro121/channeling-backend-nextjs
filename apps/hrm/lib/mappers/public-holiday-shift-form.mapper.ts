@@ -51,7 +51,8 @@ export function holidayRecordToFormValues(
     dutyLocationDepartmentId: record.dutyLocationDepartmentId,
     dutyZoneId: record.dutyZoneId || '',
     dutyRoomId: record.dutyRoomId || '',
-    status: record.status,
+    status:
+      record.status === 'draft' ? 'pending_approval' : record.status,
     grantLieuLeave: record.lieuLeave,
     sendToPayroll: record.sendToPayroll,
     remarks: record.remarks

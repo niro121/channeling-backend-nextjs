@@ -64,6 +64,7 @@ import {
   Mail,
   FileBarChart2,
   PieChart,
+  TrendingUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { canAccessRoute } from "@/lib/permissions";
@@ -170,7 +171,11 @@ export function DesktopSidebar({ session, className }: { session: Session | null
         </Link>
       </div>
 
-      <nav className="scrollbar-thin flex-1 overflow-y-auto overflow-x-hidden flex flex-col gap-6 px-3 py-4 min-h-0">
+      {/* overflowAnchor: expanding/collapsing a group must not shift the scroll position (browser scroll anchoring made lower groups jump). */}
+      <nav
+        className="scrollbar-thin flex-1 overflow-y-auto overflow-x-hidden flex flex-col gap-6 px-3 py-4 min-h-0"
+        style={{ overflowAnchor: 'none' }}
+      >
         <div className="space-y-0.5 [&_a>svg]:!size-5 [&_a>svg]:shrink-0">
           <NavLink href="/welcome" label="Dashboard" icon={<LayoutGrid className="size-5 shrink-0" />} />
           <button
@@ -275,7 +280,8 @@ export function DesktopSidebar({ session, className }: { session: Session | null
             </SidebarCollapsible>
           </SidebarGroup>
         )}
-        {(hasAccess('/leave-types') ||
+        {(hasAccess('/leave') ||
+          hasAccess('/leave-types') ||
           hasAccess('/leave-entitlement') ||
           hasAccess('/leave-application') ||
           hasAccess('/leave-management')) && (
@@ -283,25 +289,59 @@ export function DesktopSidebar({ session, className }: { session: Session | null
             <SidebarCollapsible
               label="Leave"
               icon={<CalendarDays className="h-5 w-5" />}
-              paths={["/leave-types", "/leave-entitlement", "/leave-application", "/leave-management"]}
+              paths={[
+                '/leave',
+                '/leave-types',
+                '/leave-entitlement',
+                '/leave-application',
+                '/leave-management'
+              ]}
               allExpanded={allExpanded}
             >
-              {hasAccess("/leave-types") && (
-                <NavLink href="/leave-types" label="Types" icon={<Tags className="h-5 w-5" />} />
+              {(hasAccess('/leave') ||
+                hasAccess('/leave-types') ||
+                hasAccess('/leave-entitlement') ||
+                hasAccess('/leave-application') ||
+                hasAccess('/leave-management')) && (
+                <NavLink
+                  href="/leave"
+                  label="Guide"
+                  icon={<BookOpen className="h-5 w-5" />}
+                />
               )}
-              {hasAccess("/leave-entitlement") && (
-                <NavLink href="/leave-entitlement" label="Entitlement" icon={<CalendarDays className="h-5 w-5" />} />
+              {hasAccess('/leave-types') && (
+                <NavLink
+                  href="/leave-types"
+                  label="Types"
+                  icon={<Tags className="h-5 w-5" />}
+                />
               )}
-              {hasAccess("/leave-application") && (
-                <NavLink href="/leave-application" label="Application" icon={<FilePlus2 className="h-5 w-5" />} />
+              {hasAccess('/leave-entitlement') && (
+                <NavLink
+                  href="/leave-entitlement"
+                  label="Entitlement"
+                  icon={<CalendarDays className="h-5 w-5" />}
+                />
               )}
-              {hasAccess("/leave-management") && (
-                <NavLink href="/leave-management" label="Management" icon={<CalendarClock className="h-5 w-5" />} />
+              {hasAccess('/leave-application') && (
+                <NavLink
+                  href="/leave-application"
+                  label="Application"
+                  icon={<FilePlus2 className="h-5 w-5" />}
+                />
+              )}
+              {hasAccess('/leave-management') && (
+                <NavLink
+                  href="/leave-management"
+                  label="Management"
+                  icon={<CalendarClock className="h-5 w-5" />}
+                />
               )}
             </SidebarCollapsible>
           </SidebarGroup>
         )}
-        {(hasAccess('/shift-roster') ||
+        {(hasAccess('/roster-shifts') ||
+          hasAccess('/shift-roster') ||
           hasAccess('/shift-types') ||
           hasAccess('/shift-assignment') ||
           hasAccess('/duty-roster') ||
@@ -314,6 +354,7 @@ export function DesktopSidebar({ session, className }: { session: Session | null
               label="Roster & Shifts"
               icon={<CalendarRange className="h-5 w-5" />}
               paths={[
+                '/roster-shifts',
                 '/shift-roster',
                 '/shift-types',
                 '/shift-assignment',
@@ -325,6 +366,13 @@ export function DesktopSidebar({ session, className }: { session: Session | null
               ]}
               allExpanded={allExpanded}
             >
+              {hasAccess('/roster-shifts') && (
+                <NavLink
+                  href="/roster-shifts"
+                  label="Guide"
+                  icon={<BookOpen className="h-5 w-5" />}
+                />
+              )}
               {hasAccess('/shift-roster') && (
                 <NavLink
                   href="/shift-roster"
@@ -651,6 +699,53 @@ export function DesktopSidebar({ session, className }: { session: Session | null
             </SidebarCollapsible>
           </SidebarGroup>
         )}
+        {(hasAccess('/performance-evaluations') ||
+          hasAccess('/probation-reviews') ||
+          hasAccess('/confirmation-reviews') ||
+          hasAccess('/promotions')) && (
+          <SidebarGroup label="Performance">
+            <SidebarCollapsible
+              label="Performance"
+              icon={<Award className="h-5 w-5" />}
+              paths={[
+                '/performance-evaluations',
+                '/probation-reviews',
+                '/confirmation-reviews',
+                '/promotions'
+              ]}
+              allExpanded={allExpanded}
+            >
+              {hasAccess('/performance-evaluations') && (
+                <NavLink
+                  href="/performance-evaluations"
+                  label="Evaluations"
+                  icon={<ClipboardCheck className="h-5 w-5" />}
+                />
+              )}
+              {hasAccess('/probation-reviews') && (
+                <NavLink
+                  href="/probation-reviews"
+                  label="Probation Reviews"
+                  icon={<ClipboardList className="h-5 w-5" />}
+                />
+              )}
+              {hasAccess('/confirmation-reviews') && (
+                <NavLink
+                  href="/confirmation-reviews"
+                  label="Confirmation Reviews"
+                  icon={<UserCheck className="h-5 w-5" />}
+                />
+              )}
+              {hasAccess('/promotions') && (
+                <NavLink
+                  href="/promotions"
+                  label="Promotions"
+                  icon={<TrendingUp className="h-5 w-5" />}
+                />
+              )}
+            </SidebarCollapsible>
+          </SidebarGroup>
+        )}
         {(hasAccess('/user-groups') ||
           hasAccess('/users') ||
           hasAccess('/api-clients') ||
@@ -675,6 +770,7 @@ export function DesktopSidebar({ session, className }: { session: Session | null
         {(hasAccess('/holiday-calendar') ||
           hasAccess('/designations') ||
           hasAccess('/staff-grades') ||
+          hasAccess('/staff-categories') ||
           hasAccess('/staff-specialities') ||
           hasAccess('/change-staff') ||
           hasAccess('/manage-rosters') ||
@@ -689,6 +785,7 @@ export function DesktopSidebar({ session, className }: { session: Session | null
                 '/holiday-calendar',
                 '/designations',
                 '/staff-grades',
+                '/staff-categories',
                 '/staff-specialities',
                 '/change-staff',
                 '/manage-rosters',
@@ -717,6 +814,13 @@ export function DesktopSidebar({ session, className }: { session: Session | null
                   href="/staff-grades"
                   label="Area / Staff Grade"
                   icon={<Award className="h-5 w-5" />}
+                />
+              )}
+              {hasAccess('/staff-categories') && (
+                <NavLink
+                  href="/staff-categories"
+                  label="Staff Categories"
+                  icon={<Layers className="h-5 w-5" />}
                 />
               )}
               {hasAccess('/staff-specialities') && (
@@ -803,6 +907,22 @@ export function DesktopSidebar({ session, className }: { session: Session | null
                   icon={<DoorOpen className="h-5 w-5" />}
                 />
               )}
+            </SidebarCollapsible>
+          </SidebarGroup>
+        )}
+        {hasAccess('/timeframe-policy') && (
+          <SidebarGroup label="Settings">
+            <SidebarCollapsible
+              label="Settings"
+              icon={<Cog className="h-5 w-5" />}
+              paths={['/timeframe-policy']}
+              allExpanded={allExpanded}
+            >
+              <NavLink
+                href="/timeframe-policy"
+                label="Timeframe Policy"
+                icon={<Clock className="h-5 w-5" />}
+              />
             </SidebarCollapsible>
           </SidebarGroup>
         )}

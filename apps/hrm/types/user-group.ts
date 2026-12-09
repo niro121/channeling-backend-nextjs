@@ -51,6 +51,7 @@ export const RESOURCES: HrmPermissionResource[] = [
   },
   { id: 'payroll', name: 'Payroll', group: 'Payroll' },
   { id: 'recruitment', name: 'Recruitment', group: 'Recruitment' },
+  { id: 'performance', name: 'Performance', group: 'Performance' },
   { id: 'reports', name: 'Reports', group: 'Reports' },
   { id: 'users', name: 'Users & User Groups', group: 'Administration' },
   { id: 'staff', name: 'Staff', group: 'Administration' },
@@ -63,6 +64,11 @@ export const RESOURCES: HrmPermissionResource[] = [
   {
     id: 'staff-grades',
     name: 'Area / Staff Grade',
+    group: 'HR Administration'
+  },
+  {
+    id: 'staff-categories',
+    name: 'Staff Categories',
     group: 'HR Administration'
   },
   {
@@ -83,7 +89,8 @@ export const RESOURCES: HrmPermissionResource[] = [
     group: 'HR Administration'
   },
   { id: 'salary-cycles', name: 'Salary Cycle', group: 'HR Administration' },
-  { id: 'organizations', name: 'Organization', group: 'Organization' }
+  { id: 'organizations', name: 'Organization', group: 'Organization' },
+  { id: 'settings', name: 'Settings', group: 'Settings' }
 ];
 
 /** Consecutive modules that share a sidebar group, in sidebar order. */

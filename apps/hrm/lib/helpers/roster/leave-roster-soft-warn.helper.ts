@@ -1,12 +1,16 @@
 import { format, parseISO } from 'date-fns';
 import prisma from '@/lib/prisma';
-import { dutyOverlapsLeaveWindow } from '@/lib/helpers/roster/shift-time-overlap.helper';
 import {
   colomboCivilDayUtc,
   colomboDayEndInstant,
   colomboDayStartInstant,
   toColomboDateIso
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
+import {
+  rosterDayOfStart,
+  type TimeframeSettings
+} from '@/lib/helpers/timeframe-policy/timeframe-policy.helper';
+import { getActiveTimeframeSettings } from '@/lib/helpers/timeframe-policy/timeframe-policy-store.helper';
 
 /** Leave statuses that trigger INT-L2 soft warn on roster allocate / fill / publish. */
 export const LEAVE_SOFT_WARN_STATUSES = ['approved', 'pending'] as const;
@@ -18,7 +22,6 @@ export type LeaveSoftWarnHit = {
   toDate: Date;
   leaveTypeName: string;
   days: number;
-  halfDaySession: string | null;
 };
 
 export type LeaveSoftWarnResult =
@@ -38,6 +41,17 @@ export type LeaveSoftWarnResult =
  */
 function resolveDutyCivilDayUtc(date: Date): Date {
   return colomboCivilDayUtc(date);
+}
+
+/** Roster day the duty belongs to. Without a start time, the stored civil date is used. */
+function resolveRosterDay(
+  date: Date,
+  startTime?: string | null,
+  settings?: TimeframeSettings
+): Date {
+  const civil = resolveDutyCivilDayUtc(date);
+  if (!startTime) return civil;
+  return rosterDayOfStart(civil, startTime, settings) ?? civil;
 }
 
 function formatColomboDayLabel(civilDayUtc: Date): string {
@@ -78,7 +92,6 @@ export async function findStaffLeaveOverlappingDay(input: {
       fromDate: true,
       toDate: true,
       days: true,
-      halfDaySession: true,
       leaveType: { select: { name: true } }
     },
     orderBy: { fromDate: 'asc' },
@@ -91,7 +104,6 @@ export async function findStaffLeaveOverlappingDay(input: {
     fromDate: row.fromDate,
     toDate: row.toDate,
     days: row.days,
-    halfDaySession: row.halfDaySession,
     leaveTypeName: row.leaveType?.name?.trim() || 'Leave'
   }));
 }
@@ -103,51 +115,42 @@ function formatLeaveHit(hit: LeaveSoftWarnHit): string {
     fromIso === toIso
       ? formatColomboDayLabel(colomboCivilDayUtc(hit.fromDate))
       : `${formatColomboDayLabel(colomboCivilDayUtc(hit.fromDate))}–${formatColomboDayLabel(colomboCivilDayUtc(hit.toDate))}`;
-  const half =
-    hit.days === 0.5 && hit.halfDaySession
-      ? ` ${hit.halfDaySession} half-day`
-      : '';
-  return `${hit.leaveTypeName} (${hit.status})${half} ${range}`;
-}
-
-function filterHitsForDutyWindow(
-  hits: LeaveSoftWarnHit[],
-  startTime?: string | null,
-  endTime?: string | null
-): LeaveSoftWarnHit[] {
-  if (!startTime?.trim() || !endTime?.trim()) {
-    return hits;
-  }
-  return hits.filter((hit) =>
-    dutyOverlapsLeaveWindow({
-      startTime,
-      endTime,
-      halfDaySession: hit.halfDaySession,
-      days: hit.days
-    })
-  );
+  return `${hit.leaveTypeName} (${hit.status}) ${range}`;
 }
 
 /**
- * True when staff has at least one **approved** leave overlapping the duty
- * window (used by Fill / Auto Assign to optionally set `isLeave` on the cell).
+ * True when staff has at least one **approved** leave covering the duty day
+ * (used by Fill / Auto Assign to optionally set `isLeave` on the cell).
+ * Leave is whole-day only, so any approved leave on that day counts.
  */
 export async function hasApprovedLeaveOverlappingDuty(input: {
   staffId: string;
   date: Date;
   startTime?: string | null;
-  endTime?: string | null;
 }): Promise<boolean> {
-  const dayHits = await findStaffLeaveOverlappingDay({
+  const settings = await getActiveTimeframeSettings();
+  const hits = await findStaffLeaveOverlappingDay({
     staffId: input.staffId,
-    date: input.date
+    date: resolveRosterDay(input.date, input.startTime, settings)
   });
-  const hits = filterHitsForDutyWindow(
-    dayHits,
-    input.startTime,
-    input.endTime
-  );
   return hits.some((hit) => hit.status === 'approved');
+}
+
+/**
+ * Approved leave covering a duty's roster day (07:00 → 07:00).
+ * Approved leave is a hard rule for manual and extra duties; pending leave is ignored here.
+ */
+export async function findApprovedLeaveForDuty(input: {
+  staffId: string;
+  date: Date;
+  startTime?: string | null;
+}): Promise<LeaveSoftWarnHit[]> {
+  const settings = await getActiveTimeframeSettings();
+  const hits = await findStaffLeaveOverlappingDay({
+    staffId: input.staffId,
+    date: resolveRosterDay(input.date, input.startTime, settings)
+  });
+  return hits.filter((hit) => hit.status === 'approved');
 }
 
 /**
@@ -183,7 +186,6 @@ export async function loadApprovedLeaveHitsByStaffInRange(input: {
       fromDate: true,
       toDate: true,
       days: true,
-      halfDaySession: true,
       leaveType: { select: { name: true } }
     },
     orderBy: { fromDate: 'asc' }
@@ -196,7 +198,6 @@ export async function loadApprovedLeaveHitsByStaffInRange(input: {
       fromDate: row.fromDate,
       toDate: row.toDate,
       days: row.days,
-      halfDaySession: row.halfDaySession,
       leaveTypeName: row.leaveType?.name?.trim() || 'Leave'
     };
     const list = map.get(row.staffId) ?? [];
@@ -207,57 +208,50 @@ export async function loadApprovedLeaveHitsByStaffInRange(input: {
   return map;
 }
 
-/** Whether preloaded approved leave hits cover this civil day (+ optional shift window). */
+/** Whether preloaded approved leave hits cover this duty's roster day. */
 export function approvedLeaveHitsCoverDuty(input: {
   hits: LeaveSoftWarnHit[];
   date: Date;
   startTime?: string | null;
-  endTime?: string | null;
+  settings?: TimeframeSettings;
 }): boolean {
   if (!input.hits.length) return false;
-  const civil = resolveDutyCivilDayUtc(input.date);
+  const civil = resolveRosterDay(input.date, input.startTime, input.settings);
   const dayStart = colomboDayStartInstant(civil);
   const dayEndInclusive = new Date(colomboDayEndInstant(civil).getTime() - 1);
 
-  const dayHits = input.hits.filter(
-    (hit) => hit.fromDate <= dayEndInclusive && hit.toDate >= dayStart
+  return input.hits.some(
+    (hit) =>
+      hit.status === 'approved' &&
+      hit.fromDate <= dayEndInclusive &&
+      hit.toDate >= dayStart
   );
-  return filterHitsForDutyWindow(
-    dayHits,
-    input.startTime,
-    input.endTime
-  ).some((hit) => hit.status === 'approved');
 }
 
 /**
- * INT-L2 — soft warn when allocating on a day the staff has leave that
- * overlaps the duty shift window (full-day leave, or half-day AM/PM).
+ * INT-L2 — soft warn when the duty's roster day (07:00 → 07:00) is a leave day.
+ * A Monday leave covers duties from Monday 07:00 to Tuesday 07:00.
  * Not a hard block: pass `acknowledgedWarnings: true` to continue.
  */
 export async function assertLeaveSoftWarn(input: {
   staffId: string;
   date: Date;
+  startTime?: string | null;
   acknowledgedWarnings?: boolean;
   staffLabel?: string;
-  /** When set, half-day leave only warns if it intersects this shift. */
-  startTime?: string | null;
-  endTime?: string | null;
 }): Promise<LeaveSoftWarnResult> {
-  const dayHits = await findStaffLeaveOverlappingDay({
+  const settings = await getActiveTimeframeSettings();
+  const rosterDay = resolveRosterDay(input.date, input.startTime, settings);
+  const hits = await findStaffLeaveOverlappingDay({
     staffId: input.staffId,
-    date: input.date
+    date: rosterDay
   });
-  const hits = filterHitsForDutyWindow(
-    dayHits,
-    input.startTime,
-    input.endTime
-  );
 
   if (hits.length === 0 || input.acknowledgedWarnings) {
     return { ok: true, hits };
   }
 
-  const dayLabel = formatColomboDayLabel(resolveDutyCivilDayUtc(input.date));
+  const dayLabel = formatColomboDayLabel(rosterDay);
   const who = input.staffLabel?.trim() || 'This staff member';
   const details = hits.map(formatLeaveHit).join('; ');
   const softWarnings = [
@@ -281,7 +275,6 @@ export async function getRosterLeavePreview(input: {
   staffId: string;
   date: Date;
   startTime?: string | null;
-  endTime?: string | null;
   staffLabel?: string;
 }): Promise<{
   hasLeave: boolean;
@@ -296,7 +289,6 @@ export async function getRosterLeavePreview(input: {
     staffId: input.staffId,
     date: input.date,
     startTime: input.startTime,
-    endTime: input.endTime,
     staffLabel: input.staffLabel,
     acknowledgedWarnings: false
   });
@@ -319,7 +311,6 @@ export async function assertLeaveSoftWarnForAllocations(input: {
     staffLabel?: string;
     date: Date;
     startTime?: string | null;
-    endTime?: string | null;
   }>;
   acknowledgedWarnings?: boolean;
 }): Promise<LeaveSoftWarnResult> {
@@ -327,21 +318,22 @@ export async function assertLeaveSoftWarnForAllocations(input: {
     return { ok: true, hits: [] };
   }
 
+  const settings = await getActiveTimeframeSettings();
   const seen = new Set<string>();
   const warnings: string[] = [];
   const allHits: LeaveSoftWarnHit[] = [];
 
   for (const row of input.rows) {
-    const key = `${row.staffId}|${toColomboDateIso(resolveDutyCivilDayUtc(row.date))}|${row.startTime ?? ''}|${row.endTime ?? ''}`;
+    const rosterDay = resolveRosterDay(row.date, row.startTime, settings);
+    const key = `${row.staffId}|${toColomboDateIso(rosterDay)}`;
     if (seen.has(key)) continue;
     seen.add(key);
 
     const result = await assertLeaveSoftWarn({
       staffId: row.staffId,
       date: row.date,
-      staffLabel: row.staffLabel,
       startTime: row.startTime,
-      endTime: row.endTime,
+      staffLabel: row.staffLabel,
       acknowledgedWarnings: false
     });
     if (!result.ok) {

@@ -10,6 +10,7 @@ const STATUS_STYLES: Record<string, string> = {
   ok: 'bg-emerald-100 text-emerald-700 hover:bg-emerald-100',
   missing: 'bg-red-100 text-red-700 hover:bg-red-100',
   late: 'bg-orange-100 text-orange-700 hover:bg-orange-100',
+  late_major: 'bg-orange-200 text-orange-900 hover:bg-orange-200',
   early_out: 'bg-amber-100 text-amber-800 hover:bg-amber-100'
 };
 

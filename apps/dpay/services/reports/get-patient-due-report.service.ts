@@ -14,7 +14,8 @@ function buildWhere(
 ): Prisma.PatientBillWhereInput {
   const where: Prisma.PatientBillWhereInput = {
     outstandingAmount: { gt: 0 },
-    status: { in: ['pending', 'partial'] },
+    // Closed bills stay in the report while a patient due is still open on them.
+    status: { in: ['pending', 'partial', 'closed'] },
   };
   const keyword = params.keyword?.trim();
 

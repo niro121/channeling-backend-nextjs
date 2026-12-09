@@ -49,6 +49,8 @@ export default async function PublicHolidayShiftsPage({
     toDate: toStr(sp.toDate),
     department: toStr(sp.department),
     unit: toStr(sp.unit),
+    designation: toStr(sp.designation),
+    staffGrade: toStr(sp.staffGrade),
     payRate: toStr(sp.payRate),
     status: toStr(sp.status),
     search: toStr(sp.search)
@@ -99,6 +101,7 @@ export default async function PublicHolidayShiftsPage({
         holidayAllowance: row.holidayAllowance,
         dutyLocation: row.dutyLocation,
         lieuLeave: row.lieuLeave ? 'Yes' : 'No',
+        approvedLeave: row.hasApprovedLeave ? 'Yes' : 'No',
         sendToPayroll: row.sendToPayroll ? 'Yes' : 'No',
         status: row.status,
         updatedBy: row.updatedUser?.name ?? '',

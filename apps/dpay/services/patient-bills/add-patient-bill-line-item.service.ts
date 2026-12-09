@@ -3,6 +3,7 @@ import { requireActiveShift } from '@/lib/dpay-shift';
 import type { AddPatientBillLineItemInput } from '@/types/patient-bill';
 import { computeBillPaymentStatus } from '@/lib/patient-bills/payment-status';
 import { activeLineItemWhere, BILL_LINE_ITEM_STATUS } from '@/lib/patient-bills/line-item-status';
+import { openBillApprovalBlockMessage } from '@/services/patient-bill-approval-requests/open-bill-approval.service';
 
 export type AddPatientBillLineItemResult =
   | { success: true; id: string; lineItemId: string }
@@ -32,6 +33,9 @@ export async function addPatientBillLineItem(
   if (input.amount < 0) {
     return { success: false, message: 'Amount cannot be negative' };
   }
+
+  const approvalBlock = await openBillApprovalBlockMessage(billId);
+  if (approvalBlock) return { success: false, message: approvalBlock };
 
   const shiftGate = await requireActiveShift(createdBy);
   if (!shiftGate.success) return { success: false, message: shiftGate.message };

@@ -12,7 +12,6 @@ import {
   CustomAlertDialog,
   CustomDatePickerField,
   CustomFormField,
-  CustomSelectField,
   Label,
   Sheet,
   SheetContent,
@@ -32,7 +31,6 @@ import {
 } from '@/components/roster/leave-application-hint';
 import { formatAuditDateTime } from '@/lib/utils/date';
 import { buttonStyles } from '@/lib/utils/common-styles';
-import { cn } from '@/lib/utils';
 import type {
   DutyRosterFormOptions,
   DutyRosterStandingAssignmentOption
@@ -52,9 +50,7 @@ export type RosterAllocationFormValues = {
   dutyZoneId: string;
   dutyRoomId: string;
   supervisorId: string;
-  isLeave: boolean;
   totalHours: string;
-  otHours: string;
   comments: string;
 };
 
@@ -101,6 +97,24 @@ function hoursFromTimes(startTime: string, endTime: string): string {
   return (diff / 60).toFixed(1);
 }
 
+/**
+ * Total Hours shows the shift type's net duration (break deducted), matching the grid
+ * and OT totals. This is the figure the server saves, even when a standing assignment
+ * shows its own clock times, so the clock difference is only a fallback.
+ */
+function totalHoursFor(
+  shiftTypeId: string,
+  shiftTypes: DutyRosterFormOptions['shiftTypes'],
+  startTime: string,
+  endTime: string
+): string {
+  const shift = shiftTypes.find((s) => s.id === shiftTypeId);
+  if (shift && typeof shift.durationHours === 'number') {
+    return shift.durationHours.toFixed(1);
+  }
+  return hoursFromTimes(startTime, endTime);
+}
+
 function timesForShift(
   shiftTypeId: string,
   shiftTypes: DutyRosterFormOptions['shiftTypes'],
@@ -135,20 +149,30 @@ function buildInitialValues(
   const staffId = target.row?.staffId ?? '';
   const staff = formOptions.staff.find((s) => s.id === staffId);
   const shift = target.shift;
-  const shiftTypeId = shift?.shiftTypeId ?? '';
+  const planned = target.planned ?? null;
+  const shiftTypeId = shift?.shiftTypeId ?? planned?.shiftTypeId ?? '';
   const useStanding =
     shift?.allocationSource === 'standing' &&
     Boolean(shift.staffShiftAssignmentId);
   const times = timesForShift(shiftTypeId, formOptions.shiftTypes);
   const workingDeptId = staff?.workingDepartmentId ?? '';
-  const dutyDeptId = shift?.dutyLocationDepartmentId ?? workingDeptId;
-  const useWorkingDepartment =
-    !dutyDeptId || !workingDeptId || dutyDeptId === workingDeptId;
+  const rosterDeptId =
+    target.lock?.standing === 'standing'
+      ? (planned?.rosterDepartmentId ?? '')
+      : '';
+  const dutyDeptId =
+    shift?.dutyLocationDepartmentId ?? (rosterDeptId || workingDeptId);
+  const useWorkingDepartment = rosterDeptId
+    ? false
+    : !dutyDeptId || !workingDeptId || dutyDeptId === workingDeptId;
 
   return {
-    useStandingAssignment: useStanding || (!shift && Boolean(staffId)),
+    useStandingAssignment:
+      useStanding ||
+      (!shift && Boolean(staffId) && target.lock?.standing !== 'adhoc'),
     staffId,
-    staffShiftAssignmentId: shift?.staffShiftAssignmentId ?? '',
+    staffShiftAssignmentId:
+      shift?.staffShiftAssignmentId ?? planned?.assignmentId ?? '',
     shiftTypeId,
     rosterDate: target.dateIso ? parseISO(target.dateIso) : null,
     startTime: times.startTime,
@@ -158,12 +182,12 @@ function buildInitialValues(
     dutyZoneId: shift?.dutyZoneId ?? '',
     dutyRoomId: shift?.dutyRoomId ?? '',
     supervisorId: shift?.supervisorId ?? '',
-    isLeave: shift?.isLeave ?? false,
-    totalHours: hoursFromTimes(times.startTime, times.endTime),
-    otHours:
-      target.mode === 'edit' && shift
-        ? String(shift.otHours.toFixed(1))
-        : '0.0',
+    totalHours: totalHoursFor(
+      shiftTypeId,
+      formOptions.shiftTypes,
+      times.startTime,
+      times.endTime
+    ),
     comments: shift?.comments ?? ''
   };
 }
@@ -186,7 +210,12 @@ function AutoShiftTimes({
   setFieldValue: FormikProps<RosterAllocationFormValues>['setFieldValue'];
 }) {
   const next = timesForShift(shiftTypeId, shiftTypes, standing);
-  const nextHours = hoursFromTimes(next.startTime, next.endTime);
+  const nextHours = totalHoursFor(
+    shiftTypeId,
+    shiftTypes,
+    next.startTime,
+    next.endTime
+  );
 
   useEffect(() => {
     if (!shiftTypeId) return;
@@ -313,30 +342,27 @@ function LeavePreviewSync({
   staffId,
   rosterDate,
   startTime,
-  endTime,
   staffLabel,
   onChange
 }: {
   staffId: string;
   rosterDate: Date | null;
   startTime: string;
-  endTime: string;
   staffLabel?: string;
   onChange: (next: {
     staffId: string;
     rosterDate: Date | null;
     startTime: string;
-    endTime: string;
     staffLabel?: string;
   }) => void;
 }) {
   const previousKey = useRef('');
   useEffect(() => {
-    const key = `${staffId}|${dutyDateKey(rosterDate)}|${startTime}|${endTime}|${staffLabel ?? ''}`;
+    const key = `${staffId}|${dutyDateKey(rosterDate)}|${startTime}|${staffLabel ?? ''}`;
     if (previousKey.current === key) return;
     previousKey.current = key;
-    onChange({ staffId, rosterDate, startTime, endTime, staffLabel });
-  }, [endTime, onChange, rosterDate, staffId, staffLabel, startTime]);
+    onChange({ staffId, rosterDate, startTime, staffLabel });
+  }, [onChange, rosterDate, staffId, staffLabel, startTime]);
   return null;
 }
 
@@ -438,11 +464,9 @@ export default function SheetRosterAllocationForm({
     DutyRosterStandingAssignmentOption[]
   >([]);
   const [loadingAssignments, setLoadingAssignments] = useState(false);
-  const [leavePreviewKey, setLeavePreviewKey] = useState('');
   const [leavePreviewStaffId, setLeavePreviewStaffId] = useState('');
   const [leavePreviewDate, setLeavePreviewDate] = useState<Date | null>(null);
   const [leavePreviewStart, setLeavePreviewStart] = useState('');
-  const [leavePreviewEnd, setLeavePreviewEnd] = useState('');
   const [leavePreviewLabel, setLeavePreviewLabel] = useState<string | undefined>();
   const autoAdhocKeysRef = useRef<Set<string>>(new Set());
   const autoStandingKeysRef = useRef<Set<string>>(new Set());
@@ -461,34 +485,29 @@ export default function SheetRosterAllocationForm({
   const isLocked =
     target.shift?.status === 'published' ||
     target.shift?.status === 'amended';
+  // Fields already decided by the cell the manager clicked (see RosterAllocationFormLock).
+  const lockStaff = Boolean(target.lock?.staff);
+  const lockDate = Boolean(target.lock?.date);
+  const lockStanding = target.lock?.standing ?? null;
 
   const leavePreview = useRosterLeavePreview({
     open,
     staffId: leavePreviewStaffId,
     date: leavePreviewDate,
     startTime: leavePreviewStart,
-    endTime: leavePreviewEnd,
     staffLabel: leavePreviewLabel
   });
-  const highlightLeaveField =
-    leavePreview.hasLeave && leavePreviewKey.length > 0;
-
   const handleLeavePreviewSync = useCallback(
     (next: {
       staffId: string;
       rosterDate: Date | null;
       startTime: string;
-      endTime: string;
       staffLabel?: string;
     }) => {
       setLeavePreviewStaffId(next.staffId);
       setLeavePreviewDate(next.rosterDate);
       setLeavePreviewStart(next.startTime);
-      setLeavePreviewEnd(next.endTime);
       setLeavePreviewLabel(next.staffLabel);
-      setLeavePreviewKey(
-        `${next.staffId}|${dutyDateKey(next.rosterDate)}|${next.startTime}|${next.endTime}`
-      );
     },
     []
   );
@@ -530,6 +549,8 @@ export default function SheetRosterAllocationForm({
       const key = `${input.staffId}|${input.dateKey}`;
       const formik = formikRef.current;
       if (!formik || isLocked) return;
+      // The cell already decided standing vs ad-hoc; never auto-switch under the manager.
+      if (lockStanding) return;
 
       if (coverageContextRef.current !== key) {
         coverageContextRef.current = key;
@@ -573,16 +594,16 @@ export default function SheetRosterAllocationForm({
           'A covering Shift Assignment exists for this date. Select the assigned shift.'
       });
     };
-  }, [isLocked, toast]);
+  }, [isLocked, lockStanding, toast]);
 
-  const title =
-    mode === 'edit' ? 'Edit Roster Allocation' : 'Allocate Shift';
+  const isReplace = mode === 'replace';
+  const title = isReplace ? 'Replace Duty' : 'Allocate Shift';
   const description = isLocked
     ? 'Published and amended cells are locked. Use Roster Amendments to change them.'
-    : mode === 'edit'
-      ? 'Update the record. All changes are captured in the audit trail.'
+    : isReplace
+      ? 'Choose the new duty for this staff member and day. The draft is replaced when you save, and the change is captured in the audit trail.'
       : 'Allocate from a standing shift assignment, or use ad-hoc when none exists.';
-  const saveLabel = 'Save Draft';
+  const saveLabel = isReplace ? 'Replace Duty' : 'Save Duty';
 
   const validationSchema = useMemo(
     () =>
@@ -598,26 +619,19 @@ export default function SheetRosterAllocationForm({
         dutyLocationDepartmentId: Yup.string().required(
           'Duty department is required'
         ),
-        isLeave: Yup.boolean().required(),
-        otHours: Yup.number()
-          .transform((value, original) =>
-            original === '' ? undefined : value
-          )
-          .min(0, 'Must be 0 or greater')
-          .required('OT hours are required'),
         comments: Yup.string().max(500, 'Must be less than 500 characters')
       }),
     []
   );
 
   const auditCreatedBy =
-    mode === 'edit' ? (target.shift?.createdUser?.name ?? '—') : '—';
+    mode === 'replace' ? (target.shift?.createdUser?.name ?? '—') : '—';
   const auditCreatedAt =
-    mode === 'edit' ? formatAuditDateTime(target.shift?.createdAt) : '—';
+    mode === 'replace' ? formatAuditDateTime(target.shift?.createdAt) : '—';
   const auditUpdatedBy =
-    mode === 'edit' ? (target.shift?.updatedUser?.name ?? '—') : '—';
+    mode === 'replace' ? (target.shift?.updatedUser?.name ?? '—') : '—';
   const auditUpdatedAt =
-    mode === 'edit' ? formatAuditDateTime(target.shift?.updatedAt) : '—';
+    mode === 'replace' ? formatAuditDateTime(target.shift?.updatedAt) : '—';
 
   const persistAllocation = async (
     values: RosterAllocationFormValues,
@@ -643,8 +657,6 @@ export default function SheetRosterAllocationForm({
         periodFromDate,
         periodToDate,
         roster: rosterValue,
-        isLeave: values.isLeave,
-        otHours: Number(values.otHours || 0),
         comments: values.comments,
         allocationSource: values.useStandingAssignment ? 'standing' : 'adhoc',
         staffShiftAssignmentId: values.useStandingAssignment
@@ -674,7 +686,7 @@ export default function SheetRosterAllocationForm({
             softWarnings.join(' ') ||
               (typeof errorMap.message === 'string'
                 ? errorMap.message
-                : 'This staff member has leave on that date. Continue anyway?')
+                : 'This staff member has a weekly off on that date. Continue anyway?')
           );
           setConfirmOpen(true);
           return;
@@ -718,7 +730,7 @@ export default function SheetRosterAllocationForm({
         variant: 'success',
         title: 'Success',
         description:
-          mode === 'edit' ? 'Roster draft updated.' : 'Roster draft saved.'
+          mode === 'replace' ? 'Roster draft updated.' : 'Roster draft saved.'
       });
       onOpenChange(false);
       router.refresh();
@@ -769,12 +781,32 @@ export default function SheetRosterAllocationForm({
               const adhocShift = formOptions.shiftTypes.find(
                 (shift) => shift.id === formik.values.shiftTypeId
               );
-              const departmentOptions = selectedStaff?.institutionId
-                ? formOptions.departments.filter(
-                    (dept) =>
-                      dept.institutionId === selectedStaff.institutionId
-                  )
-                : formOptions.departments;
+              const departmentOptions = (() => {
+                const rosterDeptId = target.planned?.rosterDepartmentId ?? '';
+                const base = selectedStaff?.institutionId
+                  ? formOptions.departments.filter(
+                      (dept) =>
+                        dept.institutionId === selectedStaff.institutionId
+                    )
+                  : formOptions.departments;
+                if (
+                  lockStanding !== 'standing' ||
+                  !rosterDeptId ||
+                  base.some((dept) => dept.id === rosterDeptId)
+                ) {
+                  return base;
+                }
+                return [
+                  ...base,
+                  {
+                    id: rosterDeptId,
+                    name:
+                      target.planned?.rosterDepartmentName ||
+                      'Roster department',
+                    institutionId: selectedStaff?.institutionId ?? ''
+                  }
+                ];
+              })();
               return (
                 <Form className="flex min-h-0 flex-1 flex-col">
                   <StandingAssignmentLoader
@@ -804,7 +836,6 @@ export default function SheetRosterAllocationForm({
                     staffId={formik.values.staffId}
                     rosterDate={formik.values.rosterDate}
                     startTime={formik.values.startTime}
-                    endTime={formik.values.endTime}
                     staffLabel={selectedStaff?.name}
                     onChange={handleLeavePreviewSync}
                   />
@@ -816,8 +847,11 @@ export default function SheetRosterAllocationForm({
                           Use standing assignment
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          Turn off for an ad-hoc shift type when no covering
-                          assignment exists.
+                          {lockStanding === 'adhoc'
+                            ? 'No standing assignment covers this day, so this is an ad-hoc duty.'
+                            : lockStanding === 'standing'
+                              ? 'Saving the planned duty from the standing assignment for this day only.'
+                              : 'Turn off for an ad-hoc shift type when no covering assignment exists.'}
                         </p>
                       </div>
                       <Switch
@@ -847,7 +881,7 @@ export default function SheetRosterAllocationForm({
                           );
                           void formik.setFieldValue('shiftTypeId', '');
                         }}
-                        disabled={isLocked}
+                        disabled={isLocked || lockStanding !== null}
                       />
                     </div>
 
@@ -862,8 +896,10 @@ export default function SheetRosterAllocationForm({
                             options={formOptions.staff}
                             value={formik.values.staffId}
                             defaultValue=""
-                            clearable={mode !== 'edit'}
-                            disabled={mode === 'edit' || isLocked}
+                            clearable={mode !== 'replace' && !lockStaff}
+                            disabled={
+                              mode === 'replace' || isLocked || lockStaff
+                            }
                             triggerClassName="w-full max-w-none font-normal!"
                             popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
                             onChange={(value) => {
@@ -904,7 +940,7 @@ export default function SheetRosterAllocationForm({
                         }}
                         onBlur={formik.handleBlur}
                         required
-                        disabled={mode === 'edit' || isLocked}
+                        disabled={mode === 'replace' || isLocked || lockDate}
                         styleClasses={fieldStyleClasses}
                       />
 
@@ -923,9 +959,10 @@ export default function SheetRosterAllocationForm({
                               options={standingAssignments}
                               value={formik.values.staffShiftAssignmentId}
                               defaultValue=""
-                              clearable
+                              clearable={lockStanding !== 'standing'}
                               disabled={
                                 isLocked ||
+                                lockStanding === 'standing' ||
                                 !formik.values.staffId ||
                                 !formik.values.rosterDate ||
                                 loadingAssignments
@@ -966,7 +1003,7 @@ export default function SheetRosterAllocationForm({
                                 size="sm"
                                 variant="outline"
                                 className="h-7 text-xs"
-                                disabled={isLocked}
+                                disabled={isLocked || lockStanding !== null}
                                 onClick={() => {
                                   void formik.setFieldValue(
                                     'useStandingAssignment',
@@ -1050,16 +1087,24 @@ export default function SheetRosterAllocationForm({
                       <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5">
                         <div>
                           <p className="text-sm font-semibold text-foreground">
-                            Use staff working department
+                            {lockStanding === 'standing'
+                              ? 'Roster department'
+                              : 'Use staff working department'}
                           </p>
                           <p className="text-xs text-muted-foreground">
-                            Turn off to pick another department at the same
-                            institution.
+                            {lockStanding === 'standing'
+                              ? 'The roster this assignment belongs to decides the department.'
+                              : 'Turn off to pick another department at the same institution.'}
                           </p>
                         </div>
                         <Switch
-                          checked={formik.values.useWorkingDepartment}
+                          checked={
+                            lockStanding === 'standing'
+                              ? true
+                              : formik.values.useWorkingDepartment
+                          }
                           onCheckedChange={(checked) => {
+                            if (lockStanding === 'standing') return;
                             void formik.setFieldValue(
                               'useWorkingDepartment',
                               checked
@@ -1070,7 +1115,11 @@ export default function SheetRosterAllocationForm({
                               selectedStaff?.workingDepartmentId ?? ''
                             );
                           }}
-                          disabled={isLocked || !formik.values.staffId}
+                          disabled={
+                            isLocked ||
+                            lockStanding === 'standing' ||
+                            !formik.values.staffId
+                          }
                         />
                       </div>
 
@@ -1098,9 +1147,11 @@ export default function SheetRosterAllocationForm({
                               options={departmentOptions}
                               value={formik.values.dutyLocationDepartmentId}
                               defaultValue=""
-                              clearable
+                              clearable={lockStanding !== 'standing'}
                               disabled={
-                                isLocked || formik.values.useWorkingDepartment
+                                isLocked ||
+                                lockStanding === 'standing' ||
+                                formik.values.useWorkingDepartment
                               }
                               triggerClassName="w-full max-w-none font-normal!"
                               popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
@@ -1159,47 +1210,10 @@ export default function SheetRosterAllocationForm({
                           </div>
                         </div>
 
-                        <div
-                          className={cn(
-                            'space-y-2',
-                            highlightLeaveField &&
-                              !formik.values.isLeave &&
-                              'rounded-lg border border-amber-400/80 bg-amber-50/40 p-2 dark:border-amber-500/50 dark:bg-amber-950/20'
-                          )}
-                        >
-                          <CustomSelectField
-                            id="isLeave"
-                            placeholder="Leave"
-                            value={String(formik.values.isLeave)}
-                            onChange={(value) =>
-                              formik.setFieldValue('isLeave', value === 'true')
-                            }
-                            required
-                            disabled={isLocked}
-                            options={[
-                              { id: 'false', name: 'No' },
-                              { id: 'true', name: 'Yes' }
-                            ]}
-                            styleClasses={fieldStyleClasses}
-                          />
+                        <div className="sm:col-span-2">
                           <LeaveApplicationHint
                             preview={leavePreview}
-                            showLeaveFlagNote
-                            action={
-                              !formik.values.isLeave && !isLocked ? (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-7 border-amber-500/50 text-xs text-amber-900 hover:bg-amber-100 dark:text-amber-100"
-                                  onClick={() =>
-                                    void formik.setFieldValue('isLeave', true)
-                                  }
-                                >
-                                  Set Leave to Yes
-                                </Button>
-                              ) : null
-                            }
+                            note="Leave is set automatically from approved leave applications. Pending leave is shown for information only. To roster a duty on approved leave, cancel the leave in Leave Applications first."
                           />
                         </div>
                         <CustomFormField
@@ -1211,18 +1225,6 @@ export default function SheetRosterAllocationForm({
                           onBlur={formik.handleBlur}
                           required={false}
                           disabled
-                          styleClasses={fieldStyleClasses}
-                        />
-                        <CustomFormField
-                          id="otHours"
-                          type="number"
-                          placeholder="OT Hours"
-                          value={formik.values.otHours}
-                          onChange={formik.handleChange}
-                          onBlur={formik.handleBlur}
-                          required
-                          min={0}
-                          disabled={isLocked}
                           styleClasses={fieldStyleClasses}
                         />
                       </div>
@@ -1246,7 +1248,7 @@ export default function SheetRosterAllocationForm({
                           Created by:
                         </span>{' '}
                         {auditCreatedBy}
-                        {mode === 'edit' && auditCreatedAt !== '—'
+                        {mode === 'replace' && auditCreatedAt !== '—'
                           ? ` · ${auditCreatedAt}`
                           : null}
                       </p>
@@ -1255,7 +1257,7 @@ export default function SheetRosterAllocationForm({
                           Last updated:
                         </span>{' '}
                         {auditUpdatedBy}
-                        {mode === 'edit' && auditUpdatedAt !== '—'
+                        {mode === 'replace' && auditUpdatedAt !== '—'
                           ? ` · ${auditUpdatedAt}`
                           : null}
                       </p>
@@ -1280,7 +1282,11 @@ export default function SheetRosterAllocationForm({
                       disabled={loading || isLocked}
                       className={buttonStyles.save}
                     >
-                      {saveLabel}
+                      {loading
+                        ? mode === 'replace'
+                          ? 'Updating...'
+                          : 'Saving...'
+                        : saveLabel}
                     </Button>
                   </SheetFooter>
                 </Form>
@@ -1313,6 +1319,7 @@ export default function SheetRosterAllocationForm({
           await persistAllocation(pending.values, pending.helpers);
           pendingSubmitRef.current = null;
         }}
+        className={{ actionButton: buttonStyles.save, cancelButton: "h-9" }}
       />
     </>
   );

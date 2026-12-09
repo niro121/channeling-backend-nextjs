@@ -20,6 +20,8 @@ import { formatCents } from '@/lib/format-money';
 import { floatRequestStatusLabel } from '@/types/float-request';
 import moment from 'moment';
 import { AlertTriangle } from 'lucide-react';
+import { EditShiftEndsAtButton } from './edit-shift-ends-at-button';
+import { parseShiftEndsAtChanges } from '@/lib/shift-ends-at-changes';
 
 const HANDOVER_METHOD_LABELS: Record<string, string> = {
   cashCents: 'Cash',
@@ -59,6 +61,7 @@ export default async function ShiftDetailPage({ params }: PageProps) {
 
   const status = (shift as { status: number }).status;
   const statusText = statusLabel[status] ?? String(status);
+  const endsAtChanges = parseShiftEndsAtChanges((shift as { endsAtChanges?: unknown }).endsAtChanges);
 
   return (
     <div className="flex-1 space-y-4 p-8 pt-6">
@@ -86,6 +89,11 @@ export default async function ShiftDetailPage({ params }: PageProps) {
             >
               {statusText}
             </Badge>
+            <EditShiftEndsAtButton
+              shiftId={shift.id}
+              startedAt={shift.startedAt}
+              endsAt={shift.endsAt}
+            />
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -113,6 +121,53 @@ export default async function ShiftDetailPage({ params }: PageProps) {
           </div>
         </CardContent>
       </Card>
+
+      {endsAtChanges.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">End time changes</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>When</TableHead>
+                  <TableHead>Edited by</TableHead>
+                  <TableHead>Change</TableHead>
+                  <TableHead>Old end</TableHead>
+                  <TableHead>New end</TableHead>
+                  <TableHead>Reason</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {endsAtChanges.map((c, i) => {
+                  const extended = new Date(c.newEndsAt).getTime() > new Date(c.previousEndsAt).getTime();
+                  return (
+                    <TableRow key={`${c.editedAt}-${i}`}>
+                      <TableCell className="whitespace-nowrap">
+                        {moment(c.editedAt).format('DD/MM/YYYY HH:mm')}
+                      </TableCell>
+                      <TableCell>{c.editedByName}</TableCell>
+                      <TableCell>
+                        <Badge variant="outline">{extended ? 'Extended' : 'Shortened'}</Badge>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {moment(c.previousEndsAt).format('DD/MM/YYYY HH:mm')}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {moment(c.newEndsAt).format('DD/MM/YYYY HH:mm')}
+                      </TableCell>
+                      <TableCell className="max-w-md whitespace-pre-wrap break-words">
+                        {c.reason || '—'}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
 
       {(shift as { floatRequests?: unknown[] }).floatRequests &&
         (shift as { floatRequests: unknown[] }).floatRequests.length > 0 && (

@@ -5,6 +5,7 @@ import { format } from 'date-fns';
 import {
   Combobox,
   CustomDatePickerField,
+  Label,
   Selector
 } from '@archmage/ui';
 import { FilterWrapper } from '@/app/(dashboard)/filter-wrapper';
@@ -65,52 +66,80 @@ function SectionFiltersInner({ dashboard, initial }: SectionFiltersProps) {
       >
         {({ values, setValue }) => (
           <div className="flex w-full flex-col gap-3">
-            <Combobox
-              label="Select Department"
-              options={dashboard.filterOptions.departments}
-              value={values.department ?? ''}
-              defaultValue=""
-              onChange={(v) => setValue('department', v)}
-              clearable
-            />
-            <Combobox
-              label="Select Location"
-              options={dashboard.filterOptions.locations}
-              value={values.location ?? ''}
-              defaultValue=""
-              onChange={(v) => setValue('location', v)}
-              clearable
-            />
-            <CustomDatePickerField
-              id="rfidFilterDate"
-              placeholder="Date"
-              value={parseLocalDate(values.date)}
-              onChange={(value) => setValue('date', toLocalDateIso(value))}
-              onBlur={() => undefined}
-              required={false}
-              useFormikError={false}
-              styleClasses={{
-                parentDiv: 'grid grid-cols-1 gap-2 items-start',
-                labelClassName: 'text-xs uppercase text-muted-foreground',
-                inputClassName: 'w-full'
-              }}
-            />
-            <Selector
-              label="All shifts"
-              options={dashboard.filterOptions.shifts}
-              value={values.shiftTypeId}
-              defaultValue="__all__"
-              onChange={(v) => setValue('shiftTypeId', v)}
-              className={{ trigger: 'w-full max-w-none' }}
-            />
-            <Combobox
-              label="Select Staff"
-              options={dashboard.filterOptions.staff}
-              value={values.staffId ?? ''}
-              defaultValue=""
-              onChange={(v) => setValue('staffId', v)}
-              clearable
-            />
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Select Department
+              </Label>
+              <Combobox
+                label="Department"
+                options={dashboard.filterOptions.departments}
+                value={values.department ?? ''}
+                defaultValue=""
+                onChange={(v) => setValue('department', v)}
+                clearable
+                triggerClassName="w-full max-w-none"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Select Location
+              </Label>
+              <Combobox
+                label="Location"
+                options={dashboard.filterOptions.locations}
+                value={values.location ?? ''}
+                defaultValue=""
+                onChange={(v) => setValue('location', v)}
+                clearable
+                triggerClassName="w-full max-w-none"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Date
+              </Label>
+              <CustomDatePickerField
+                id="rfidFilterDate"
+                placeholder="Date"
+                value={parseLocalDate(values.date)}
+                onChange={(value) => setValue('date', toLocalDateIso(value))}
+                onBlur={() => undefined}
+                required={false}
+                useFormikError={false}
+                styleClasses={{
+                  parentDiv: 'grid grid-cols-1 gap-2 items-start',
+                  labelClassName: 'sr-only',
+                  inputClassName: 'w-full'
+                }}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Select Shift
+              </Label>
+              <Selector
+                label="All shifts"
+                options={dashboard.filterOptions.shifts}
+                value={values.shiftTypeId}
+                defaultValue="__all__"
+                onChange={(v) => setValue('shiftTypeId', v)}
+                className={{ trigger: 'w-full max-w-none' }}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs uppercase text-muted-foreground">
+                Select Staff
+              </Label>
+              <Combobox
+                label="Staff"
+                options={dashboard.filterOptions.staff}
+                value={values.staffId ?? ''}
+                defaultValue=""
+                onChange={(v) => setValue('staffId', v)}
+                clearable
+                triggerClassName="w-full max-w-none"
+              />
+            </div>
           </div>
         )}
       </FilterWrapper>

@@ -6,7 +6,8 @@
  * so the code stays portable if the hospital timezone ever changes.
  *
  * RosterAllocation.date stores calendar days as UTC midnight for that civil date.
- * AttendanceDay.date uses the same convention so punches join planned shifts cleanly.
+ * AttendanceDay.date uses the same UTC-midnight shape, but the value is the
+ * roster-day civil date label (see timeframe-policy / attendance-day.service).
  */
 
 import { TZDate } from '@date-fns/tz';
@@ -82,6 +83,17 @@ export function colomboCivilDayUtc(instant: Date): Date {
   return new Date(
     Date.UTC(zoned.getFullYear(), zoned.getMonth(), zoned.getDate())
   );
+}
+
+/**
+ * Lower bound for `effectiveTo >= …` queries.
+ * A date picker stores local midnight. In Asia/Colombo that instant is 18:30 the
+ * previous UTC day, so a plain `>=` UTC-midnight start drops the assignment's last
+ * civil day. 14 hours covers any zone ahead of UTC and still excludes the previous
+ * civil day stored as UTC midnight.
+ */
+export function assignmentEffectiveToLowerBound(civilDayUtc: Date): Date {
+  return new Date(civilDayUtc.getTime() - 14 * 60 * 60 * 1000);
 }
 
 /** Parse `yyyy-MM-dd` (Colombo civil) → UTC midnight Date. */

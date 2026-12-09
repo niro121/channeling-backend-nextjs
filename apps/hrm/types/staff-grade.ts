@@ -32,6 +32,12 @@ export type StaffGradeUiRecord = {
   code: string;
   name: string;
   gradeLevelId: StaffGradeLevelId | string;
+  /**
+   * Derived: Staff.employmentDetails.employment.staffGrade === this id.
+   * When true, update/delete are blocked.
+   */
+  inUse: boolean;
+  staffCount: number;
   createdAt: string;
   updatedAt: string;
   createdByUser: StaffGradeAuditUser;
@@ -58,6 +64,8 @@ export type StaffGradeServiceRecord = {
   code: string;
   name: string;
   gradeLevelId: string;
+  inUse: boolean;
+  staffCount: number;
   createdAt: string;
   updatedAt: string;
   createdBy: string | null;

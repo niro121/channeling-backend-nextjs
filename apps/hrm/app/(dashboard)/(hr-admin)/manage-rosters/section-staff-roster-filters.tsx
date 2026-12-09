@@ -96,10 +96,16 @@ function SectionStaffRosterFiltersInner() {
     name: `${row.name} (${row.code})`
   }));
 
-  const departmentComboboxOptions = departmentOptions.map((row) => ({
-    id: row.id,
-    name: row.name
-  }));
+  const departmentComboboxOptions = departmentOptions.map((row) => {
+    const departmentName = row.departmentName?.trim() || row.name;
+    const institutionName = row.institutionName?.trim() || '';
+    return {
+      id: row.id,
+      name: institutionName
+        ? `${departmentName} - ${institutionName}`
+        : departmentName
+    };
+  });
 
   const urlFilterKey = useMemo(
     () =>

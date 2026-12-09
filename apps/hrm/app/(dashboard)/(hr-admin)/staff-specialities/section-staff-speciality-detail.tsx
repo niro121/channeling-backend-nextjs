@@ -14,11 +14,9 @@ import {
   useToast
 } from '@archmage/ui';
 import { cn } from '@/lib/utils';
+import { buttonStyles } from '@/lib/utils/common-styles';
 import {
-  STAFF_SPECIALITY_CATEGORIES,
-  STAFF_SPECIALITY_CATEGORY_LABELS,
   STAFF_SPECIALITY_STATUS_OPTIONS,
-  type StaffSpecialityCategoryId,
   type StaffSpecialityFormValues
 } from '@/types/staff-speciality';
 import {
@@ -31,7 +29,8 @@ import { useStaffSpecialityUi } from './staff-speciality-ui-context';
 
 const fieldStyleClasses = {
   parentDiv: 'grid grid-cols-1 gap-1.5 items-start',
-  labelClassName: 'text-xs font-medium uppercase tracking-wide text-muted-foreground',
+  labelClassName:
+    'text-xs font-medium uppercase tracking-wide text-muted-foreground',
   inputClassName: 'w-full'
 };
 
@@ -54,38 +53,56 @@ const validationSchema = Yup.object({
     })
 });
 
-const categoryOptions = STAFF_SPECIALITY_CATEGORIES.map((id) => ({
-  id,
-  name: STAFF_SPECIALITY_CATEGORY_LABELS[id]
-}));
-
 const statusOptions = STAFF_SPECIALITY_STATUS_OPTIONS.map((option) => ({
   id: option.id,
   name: option.name
 }));
 
+function withOrphanOption(
+  options: Array<{ id: string; name: string }>,
+  currentId: string,
+  currentName?: string
+) {
+  if (!currentId) return options;
+  if (options.some((option) => option.id === currentId)) return options;
+  return [
+    {
+      id: currentId,
+      name: currentName?.trim() ? `${currentName} (inactive/missing)` : currentId
+    },
+    ...options
+  ];
+}
+
 export default function SectionStaffSpecialityDetail() {
   const { toast } = useToast();
   const router = useRouter();
   const {
-    records,
-    selectedId,
-    setSelectedId,
-    isNew,
-    setIsNew,
-    detailFormHighlight
+    specialityRecords,
+    selectedSpecialityId,
+    setSelectedSpecialityId,
+    isNewSpeciality,
+    setIsNewSpeciality,
+    specialityDetailHighlight,
+    categoryOptions
   } = useStaffSpecialityUi();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const selectedRecord = useMemo(
-    () => records.find((record) => record.id === selectedId) ?? null,
-    [records, selectedId]
+    () =>
+      specialityRecords.find((record) => record.id === selectedSpecialityId) ??
+      null,
+    [specialityRecords, selectedSpecialityId]
   );
 
-  const formKey = isNew ? 'new' : (selectedId ?? 'empty');
+  const formKey = isNewSpeciality
+    ? 'new'
+    : (selectedSpecialityId ?? 'empty');
   const initialValues = useMemo<StaffSpecialityFormValues>(() => {
-    if (isNew || !selectedRecord) return emptyStaffSpecialityFormValues();
+    if (isNewSpeciality || !selectedRecord) {
+      return emptyStaffSpecialityFormValues();
+    }
     return {
       name: selectedRecord.name,
       code: selectedRecord.code,
@@ -94,17 +111,27 @@ export default function SectionStaffSpecialityDetail() {
       status: String(selectedRecord.status),
       sortOrder: String(selectedRecord.sortOrder)
     };
-  }, [isNew, selectedRecord]);
+  }, [isNewSpeciality, selectedRecord]);
+
+  const selectCategoryOptions = useMemo(
+    () =>
+      withOrphanOption(
+        categoryOptions,
+        selectedRecord?.categoryId ?? '',
+        selectedRecord?.categoryName
+      ),
+    [categoryOptions, selectedRecord]
+  );
 
   useEffect(() => {
-    if (!detailFormHighlight) return;
+    if (!specialityDetailHighlight) return;
     const timer = window.setTimeout(() => {
       document.getElementById('name')?.focus();
     }, 50);
     return () => window.clearTimeout(timer);
-  }, [detailFormHighlight, formKey]);
+  }, [specialityDetailHighlight, formKey]);
 
-  const showEmptyState = !isNew && !selectedRecord;
+  const showEmptyState = !isNewSpeciality && !selectedRecord;
 
   const handleSave = async (
     values: StaffSpecialityFormValues,
@@ -121,7 +148,7 @@ export default function SectionStaffSpecialityDetail() {
       };
 
       const result =
-        isNew || !selectedRecord
+        isNewSpeciality || !selectedRecord
           ? await createStaffSpecialityAction(payload)
           : await updateStaffSpecialityAction(selectedRecord.id, payload);
 
@@ -140,23 +167,28 @@ export default function SectionStaffSpecialityDetail() {
         }
         toast({
           variant: 'destructive',
-          title: 'Save failed',
+          title: 'Error',
           description:
-            (typeof (errors as any)?.message === 'string' && (errors as any).message) ||
-            (typeof (errors as any)?.name?.[0] === 'string' && (errors as any).name[0]) ||
-            'Unable to save staff speciality.'
+            (typeof (errors as any)?.message === 'string' &&
+              (errors as any).message) ||
+            (typeof (errors as any)?.name?.[0] === 'string' &&
+              (errors as any).name[0]) ||
+            (typeof (errors as any)?.categoryId?.[0] === 'string' &&
+              (errors as any).categoryId[0]) ||
+            'Staff speciality save unsuccessful.'
         });
         return;
       }
 
-      setIsNew(false);
-      setSelectedId(result.data.id);
+      setIsNewSpeciality(false);
+      setSelectedSpecialityId(result.data.id);
       toast({
-        title: 'Saved',
+        variant: 'success',
+        title: 'Success',
         description:
-          isNew || !selectedRecord
-            ? 'Staff speciality created.'
-            : 'Staff speciality updated.'
+          isNewSpeciality || !selectedRecord
+            ? 'Staff speciality was created successfully.'
+            : 'Staff speciality was updated successfully.'
       });
       router.refresh();
     } finally {
@@ -166,6 +198,16 @@ export default function SectionStaffSpecialityDetail() {
 
   const handleDelete = async () => {
     if (!selectedRecord) return;
+    if (selectedRecord.inUse) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description:
+          'This speciality is assigned to staff and cannot be deleted.'
+      });
+      setDeleteOpen(false);
+      return;
+    }
 
     setSaving(true);
     try {
@@ -173,19 +215,23 @@ export default function SectionStaffSpecialityDetail() {
       if (result.isError) {
         toast({
           variant: 'destructive',
-          title: 'Cannot delete',
+          title: 'Error',
           description:
             (result.errors as { message?: string })?.message ??
-            'Unable to delete staff speciality.'
+            'Staff speciality deletion unsuccessful.'
         });
         setDeleteOpen(false);
         return;
       }
 
       setDeleteOpen(false);
-      setSelectedId(null);
-      setIsNew(false);
-      toast({ title: 'Deleted', description: 'Staff speciality removed.' });
+      setSelectedSpecialityId(null);
+      setIsNewSpeciality(false);
+      toast({
+        variant: 'success',
+        title: 'Success',
+        description: 'Staff speciality was deleted successfully.'
+      });
       router.refresh();
     } finally {
       setSaving(false);
@@ -197,7 +243,7 @@ export default function SectionStaffSpecialityDetail() {
       id="staff-speciality-detail-form"
       className={cn(
         'flex h-full min-h-[32rem] flex-col rounded-lg border border-primary/15 bg-card transition-all duration-300',
-        detailFormHighlight && 'border-primary ring-2 ring-primary/40'
+        specialityDetailHighlight && 'border-primary ring-2 ring-primary/40'
       )}
     >
       <div className="border-b border-primary/10 px-4 py-3">
@@ -220,9 +266,15 @@ export default function SectionStaffSpecialityDetail() {
         >
           {(formik) => {
             const categoryLabel =
-              STAFF_SPECIALITY_CATEGORY_LABELS[
-                formik.values.categoryId as StaffSpecialityCategoryId
-              ] ?? '';
+              selectCategoryOptions.find(
+                (option) => option.id === formik.values.categoryId
+              )?.name ?? '';
+            const specialityInUse =
+              !isNewSpeciality && Boolean(selectedRecord?.inUse);
+            const inUseBanner =
+              specialityInUse && selectedRecord
+                ? `${selectedRecord.staffCount} staff member(s)`
+                : '';
 
             return (
               <Form
@@ -230,6 +282,14 @@ export default function SectionStaffSpecialityDetail() {
                 className="flex min-h-0 flex-1 flex-col overflow-hidden"
               >
                 <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-4">
+                  {specialityInUse ? (
+                    <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-950 dark:text-amber-100">
+                      This speciality is in use ({inUseBanner}) and cannot be
+                      deleted. Remove it from staff records first. You can still
+                      update its details.
+                    </div>
+                  ) : null}
+
                   <div className="grid gap-4 md:grid-cols-2">
                     <CustomFormField
                       id="name"
@@ -260,9 +320,11 @@ export default function SectionStaffSpecialityDetail() {
                       id="categoryId"
                       placeholder="Select Category"
                       value={formik.values.categoryId}
-                      onChange={(value) => formik.setFieldValue('categoryId', value)}
+                      onChange={(value) =>
+                        formik.setFieldValue('categoryId', value)
+                      }
                       required
-                      options={categoryOptions}
+                      options={selectCategoryOptions}
                       styleClasses={fieldStyleClasses}
                     />
 
@@ -281,7 +343,9 @@ export default function SectionStaffSpecialityDetail() {
                       id="status"
                       placeholder="Status"
                       value={formik.values.status}
-                      onChange={(value) => formik.setFieldValue('status', value)}
+                      onChange={(value) =>
+                        formik.setFieldValue('status', value)
+                      }
                       required
                       options={statusOptions}
                       styleClasses={fieldStyleClasses}
@@ -312,9 +376,11 @@ export default function SectionStaffSpecialityDetail() {
 
                   <div className="grid gap-3 rounded-lg border border-border bg-muted/40 px-3 py-3 text-xs md:grid-cols-2">
                     <div className="flex flex-col gap-1">
-                      <span className="font-semibold text-foreground">Created by:</span>
+                      <span className="font-semibold text-foreground">
+                        Created by:
+                      </span>
                       <span className="text-muted-foreground">
-                        {selectedRecord && !isNew
+                        {selectedRecord && !isNewSpeciality
                           ? formatAuditLine(
                               selectedRecord.createdByUser.name,
                               selectedRecord.createdByUser.role,
@@ -324,9 +390,11 @@ export default function SectionStaffSpecialityDetail() {
                       </span>
                     </div>
                     <div className="flex flex-col gap-1">
-                      <span className="font-semibold text-foreground">Last updated:</span>
+                      <span className="font-semibold text-foreground">
+                        Last updated:
+                      </span>
                       <span className="text-muted-foreground">
-                        {selectedRecord && !isNew
+                        {selectedRecord && !isNewSpeciality
                           ? formatAuditLine(
                               selectedRecord.updatedByUser.name,
                               selectedRecord.updatedByUser.role,
@@ -343,12 +411,17 @@ export default function SectionStaffSpecialityDetail() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="w-full sm:w-24 gap-1 border-red-500 text-red-500 transition-colors ease-in-out duration-100 hover:bg-red-500 hover:text-white"
+                    className={cn(
+                      'w-full sm:w-24 gap-1.5',
+                      buttonStyles.cancel.normal
+                    )}
                     disabled={saving}
                     onClick={() => {
-                      if (isNew) {
-                        setIsNew(false);
-                        setSelectedId(records[0]?.id ?? null);
+                      if (isNewSpeciality) {
+                        setIsNewSpeciality(false);
+                        setSelectedSpecialityId(
+                          specialityRecords[0]?.id ?? null
+                        );
                         return;
                       }
                       formik.resetForm();
@@ -362,8 +435,13 @@ export default function SectionStaffSpecialityDetail() {
                     variant="outline"
                     size="sm"
                     onClick={() => setDeleteOpen(true)}
-                    disabled={!selectedRecord || isNew || saving}
-                    className="h-9 gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    disabled={
+                      !selectedRecord ||
+                      isNewSpeciality ||
+                      saving ||
+                      specialityInUse
+                    }
+                    className={cn('gap-1.5', buttonStyles.delete.warning)}
                   >
                     <Trash2 className="h-4 w-4" />
                     Delete
@@ -372,11 +450,11 @@ export default function SectionStaffSpecialityDetail() {
                     type="submit"
                     form="staff-speciality-form"
                     size="sm"
-                    className="h-9 gap-1.5"
-                    disabled={saving}
+                    className={cn('gap-1.5', buttonStyles.save)}
+                    disabled={saving || (!isNewSpeciality && !formik.dirty)}
                   >
                     <SaveIcon className="h-4 w-4" />
-                    Save
+                    {isNewSpeciality ? 'Save' : 'Update'}
                   </Button>
                 </div>
               </Form>
@@ -396,6 +474,10 @@ export default function SectionStaffSpecialityDetail() {
         handleVisibilityChange={setDeleteOpen}
         handleContinue={handleDelete}
         loading={saving}
+        className={{
+          cancelButton: 'h-9',
+          actionButton: buttonStyles.delete.danger
+        }}
       />
     </div>
   );

@@ -34,11 +34,12 @@ export default async function ChangeStaffPage() {
 
   const members = membersRes.isError ? [] : (membersRes.data ?? []);
   const formOptions: ChangeStaffFormOptions = optionsRes.isError
-    ? { departments: [], designations: [], grades: [] }
+    ? { departments: [], designations: [], grades: [], categories: [] }
     : (optionsRes.data ?? {
         departments: [],
         designations: [],
-        grades: []
+        grades: [],
+        categories: []
       });
 
   const initialStaffId = members[0]?.id ?? '';

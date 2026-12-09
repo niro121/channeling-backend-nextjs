@@ -8,6 +8,7 @@ import {
   bulkCreatePublicHolidayShifts,
   createPublicHolidayShift,
   deletePublicHolidayShift,
+  deletePublicHolidayShifts,
   getPublicHolidayShiftConflictPreview,
   getPublicHolidayShiftFilterOptions,
   getPublicHolidayShiftFormOptions,
@@ -149,6 +150,47 @@ export async function getPublicHolidayShiftFormOptionsAction() {
         message:
           error.message ??
           'Error getting form options. Please try again later'
+      }
+    };
+  }
+}
+
+/** Preview Lieu bank period/balance when Grant Lieu Leave is enabled. */
+export async function getLieuGrantPreviewAction(input: {
+  staffId: string;
+  dutyDate: Date | string | null;
+  allocationId?: string | null;
+}) {
+  try {
+    await requirePermission('shift-roster', 'view');
+    if (!input.staffId?.trim() || !input.dutyDate) {
+      return { isError: false, data: null, errors: {} };
+    }
+    const { getLieuGrantPreview } = await import(
+      '@/services/leave-services/lieu-leave-grant.service'
+    );
+    const result = await getLieuGrantPreview({
+      staffId: input.staffId,
+      dutyDate: input.dutyDate,
+      allocationId: input.allocationId
+    });
+    if (!result.success) {
+      return {
+        isError: true,
+        data: null,
+        errors: {
+          message: result.error?.message ?? 'Could not load Lieu grant preview'
+        }
+      };
+    }
+    return { isError: false, data: result.data ?? null, errors: {} };
+  } catch (error: any) {
+    console.error('getLieuGrantPreviewAction error', error);
+    return {
+      isError: true,
+      data: null,
+      errors: {
+        message: error.message ?? 'Could not load Lieu grant preview'
       }
     };
   }
@@ -377,6 +419,42 @@ export async function deletePublicHolidayShiftAction(id: string) {
         message: error.message ?? 'Error deleting data. Please try again later'
       }
     };
+  }
+}
+
+export async function bulkDeletePublicHolidayShiftsAction(ids: string[]) {
+  await requirePermission('shift-roster', 'delete');
+  try {
+    const auditUser = await getAuditUser();
+    const result = await deletePublicHolidayShifts(ids, auditUser);
+
+    if ((result.data?.deleted ?? 0) > 0) {
+      revalidateHolidayPaths();
+    }
+
+    if (!result.success) {
+      throw new Error(
+        result.error?.message ??
+          'Error deleting records. Please try again later'
+      );
+    }
+
+    if (auditUser?.id) {
+      logActivityNonBlocking({
+        userId: auditUser.id,
+        action: 'shift.holiday.bulkDeleted',
+        entityType: 'RosterAllocation',
+        importance: 'high',
+        metadata: { count: result.data?.deleted ?? ids.length }
+      });
+    }
+
+    return true;
+  } catch (error: any) {
+    console.error('bulkDeletePublicHolidayShiftsAction error:', error);
+    throw new Error(
+      error.message ?? 'Error deleting records. Please try again later'
+    );
   }
 }
 

@@ -50,6 +50,7 @@ export default function SectionDutyWeeksBoard({
             </CardTitle>
             <CardDescription>
               Week cards (Sun–Sat) for this month. Click a week to view duties.
+              Leave and holiday counts mirror Shift Roster browse hints.
             </CardDescription>
           </div>
           <SectionDutyViewToolbar
@@ -61,6 +62,8 @@ export default function SectionDutyWeeksBoard({
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {cards.map((card) => {
               const hasDuties = card.dutyCount > 0;
+              const hasLeave = card.leaveCount > 0;
+              const hasHoliday = card.holidayDutyCount > 0;
               return (
                 <button
                   key={card.id}
@@ -70,7 +73,9 @@ export default function SectionDutyWeeksBoard({
                     'rounded-lg border px-4 py-4 text-left transition-colors',
                     hasDuties
                       ? 'border-border bg-card hover:border-sky-500/40 hover:bg-sky-50/40'
-                      : 'border-dashed border-border bg-muted/20 hover:bg-muted/40'
+                      : 'border-dashed border-border bg-muted/20 hover:bg-muted/40',
+                    hasLeave && 'border-amber-300/80 bg-amber-50/40',
+                    hasHoliday && !hasLeave && 'border-rose-300/80 bg-rose-50/40'
                   )}
                 >
                   <p className="text-base font-semibold text-foreground">
@@ -79,6 +84,20 @@ export default function SectionDutyWeeksBoard({
                   <p className="mt-1 text-sm text-muted-foreground">
                     {card.subLabel}
                   </p>
+                  {(hasLeave || hasHoliday) && hasDuties ? (
+                    <p className="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]">
+                      {hasLeave ? (
+                        <span className="font-medium text-amber-900">
+                          Leave · {card.leaveCount}
+                        </span>
+                      ) : null}
+                      {hasHoliday ? (
+                        <span className="font-medium text-rose-800">
+                          Holiday · {card.holidayDutyCount}
+                        </span>
+                      ) : null}
+                    </p>
+                  ) : null}
                   <p
                     className={cn(
                       'mt-3 text-xs',

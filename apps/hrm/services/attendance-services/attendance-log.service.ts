@@ -8,7 +8,7 @@ import {
   colomboDateIsoToUtc,
   getColomboParts,
   toColomboDateIso
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
 import { toDailyDisplayStatus } from '@/services/attendance-services/daily-attendance.service';
 import {
   ATTENDANCE_LOG_ACTION_TYPE_OPTIONS,
@@ -25,16 +25,15 @@ import {
   type GetAttendanceLogsParams,
   type RfidFilterOption
 } from '@/types/attendance';
-
-function toOption(value: string): RfidFilterOption {
-  return { id: value, name: value };
-}
-
-function uniqueStrings(values: Array<string | null | undefined>): string[] {
-  return [
-    ...new Set(values.map((v) => v?.trim()).filter(Boolean) as string[])
-  ].sort((a, b) => a.localeCompare(b));
-}
+import { getDepartmentOptions } from '@/services/organization-services/department.service';
+import {
+  mergeMasterWithLegacy,
+  matchesOrgFilter,
+  nameByIdFromOptions,
+  partitionLegacyFilterValues,
+  uniqueStrings,
+  type AttendanceFilterOption
+} from '@/lib/helpers/attendance/attendance-filter-options.helper';
 
 function defaultPeriod(): { fromDate: string; toDate: string } {
   const todayIso = toColomboDateIso(new Date());
@@ -542,12 +541,16 @@ function mapCorrectionToLogs(row: {
 
 function matchesFilters(
   log: RawLog,
-  params: GetAttendanceLogsParams
+  params: GetAttendanceLogsParams,
+  departmentNameById: Map<string, string> = new Map()
 ): boolean {
   if (params.department?.trim()) {
     if (
-      (log.department || '').trim().toLowerCase() !==
-      params.department.trim().toLowerCase()
+      !matchesOrgFilter(
+        log.department,
+        params.department,
+        departmentNameById
+      )
     ) {
       return false;
     }
@@ -657,7 +660,17 @@ async function collectRawLogs(
     return t >= fromUtc.getTime() && t < toExclusive.getTime();
   });
 
-  return { fromDate, toDate, logs: inPeriod.filter((l) => matchesFilters(l, params)) };
+  const departmentNameById = params.department?.trim()
+    ? nameByIdFromOptions((await getDepartmentOptions()).data ?? [])
+    : new Map<string, string>();
+
+  return {
+    fromDate,
+    toDate,
+    logs: inPeriod.filter((l) =>
+      matchesFilters(l, params, departmentNameById)
+    )
+  };
 }
 
 async function hydrateUsers(
@@ -699,9 +712,28 @@ async function buildFilterOptions(
   logs: RawLog[],
   users: Map<string, AuthUserSummary>
 ): Promise<AttendanceLogFilterOptions> {
-  const departments = uniqueStrings(logs.map((l) => l.department)).map(
-    toOption
-  );
+  const [departmentMaster, staffRows] = await Promise.all([
+    getDepartmentOptions(),
+    logs.some((l) => l.department?.trim())
+      ? Promise.resolve([] as { employmentDetails: unknown }[])
+      : prisma.staff.findMany({
+          where: { status: 1 },
+          select: { employmentDetails: true },
+          take: 500
+        })
+  ]);
+
+  const legacyDepartments = uniqueStrings([
+    ...logs.map((l) => l.department),
+    ...staffRows.map(
+      (s) =>
+        (
+          s.employmentDetails as {
+            employment?: { department?: string | null };
+          } | null
+        )?.employment?.department
+    )
+  ]);
 
   const userOptions: RfidFilterOption[] = [
     { id: '__system__', name: 'Attendance Engine' }
@@ -711,41 +743,36 @@ async function buildFilterOptions(
     if (!log.performedById || seen.has(log.performedById)) continue;
     seen.add(log.performedById);
     const u = users.get(log.performedById);
+    const label =
+      u?.name?.trim() ||
+      (log.performedByName?.trim() &&
+      !/^[a-f\d]{24}$/i.test(log.performedByName.trim())
+        ? log.performedByName.trim()
+        : '');
     userOptions.push({
       id: log.performedById,
-      name: u?.name?.trim() || log.performedByName || log.performedById
+      name: label || 'Unknown user'
     });
   }
   userOptions.sort((a, b) => a.name.localeCompare(b.name));
 
-  // Also include departments from staff employment for empty ranges
-  if (departments.length === 0) {
-    const staffRows = await prisma.staff.findMany({
-      where: { status: 1 },
-      select: { employmentDetails: true },
-      take: 500
-    });
-    const deps = uniqueStrings(
-      staffRows.map(
-        (s) =>
-          (
-            s.employmentDetails as {
-              employment?: { department?: string | null };
-            } | null
-          )?.employment?.department
-      )
-    ).map(toOption);
-    return {
-      departments: deps,
-      actionTypes: ATTENDANCE_LOG_ACTION_TYPE_OPTIONS,
-      attendanceStatuses: ATTENDANCE_LOG_DAY_STATUS_OPTIONS,
-      sources: ATTENDANCE_LOG_SOURCE_OPTIONS,
-      users: userOptions
-    };
-  }
+  const departmentLegacy = partitionLegacyFilterValues(legacyDepartments);
+  const inactiveDepartments = departmentLegacy.objectIds.length
+    ? await prisma.department.findMany({
+        where: { id: { in: departmentLegacy.objectIds } },
+        select: { id: true, name: true }
+      })
+    : [];
+  const departmentMasters: AttendanceFilterOption[] = [
+    ...(departmentMaster.data ?? []),
+    ...inactiveDepartments.map((row) => ({ id: row.id, name: row.name }))
+  ];
 
   return {
-    departments,
+    departments: mergeMasterWithLegacy(departmentMasters, [
+      ...departmentLegacy.objectIds,
+      ...departmentLegacy.labels
+    ]),
     actionTypes: ATTENDANCE_LOG_ACTION_TYPE_OPTIONS,
     attendanceStatuses: ATTENDANCE_LOG_DAY_STATUS_OPTIONS,
     sources: ATTENDANCE_LOG_SOURCE_OPTIONS,
@@ -771,9 +798,12 @@ export async function getAttendanceLogRegister(
     const fromDate = params.fromDate?.trim() || defaults.fromDate;
     const toDate = params.toDate?.trim() || defaults.toDate;
 
+    const departmentNameById = params.department?.trim()
+      ? nameByIdFromOptions((await getDepartmentOptions()).data ?? [])
+      : new Map<string, string>();
     const { logs: periodLogs } = await collectRawLogs({ fromDate, toDate });
     const logs = periodLogs
-      .filter((l) => matchesFilters(l, params))
+      .filter((l) => matchesFilters(l, params, departmentNameById))
       .sort((a, b) => b.eventAtDate.getTime() - a.eventAtDate.getTime());
 
     const cards = buildCards(logs);

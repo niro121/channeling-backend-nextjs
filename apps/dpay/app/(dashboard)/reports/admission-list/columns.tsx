@@ -28,6 +28,13 @@ export const admissionListReportColumns: ColumnDef<AdmissionListReportRow>[] = [
     ),
   },
   {
+    accessorKey: 'mrn',
+    header: 'MRN',
+    cell: ({ row }) => (
+      <span className="font-mono text-sm whitespace-nowrap">{row.original.mrn || '—'}</span>
+    ),
+  },
+  {
     accessorKey: 'patientName',
     header: 'Patient',
     cell: ({ row }) => (

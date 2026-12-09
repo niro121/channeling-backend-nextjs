@@ -1,7 +1,6 @@
 import type { GeneratedBillNumbers } from '@/types/patient-bill';
 import { getNextSequenceNumber } from '@/lib/patient-bills/sequence';
-
-const BILL_SCOPE_KEY = 'patient-bill-bill';
+import { reserveNextBillNumber } from '@/lib/patient-bills/bill-number';
 
 function bhtScopeKey(year: number) {
   // Keep legacy scope key so numbering continues from historical BXT counters.
@@ -21,13 +20,13 @@ export async function generateBillNumbers(): Promise<GeneratedBillNumbers> {
     throw new Error('Unable to generate BHT number');
   }
 
-  const billResult = await getNextSequenceNumber(BILL_SCOPE_KEY, { startFrom: 1 });
+  const billResult = await reserveNextBillNumber();
   if (!billResult.success) {
-    throw new Error('Unable to generate bill number');
+    throw new Error('Monthly bill number limit reached');
   }
 
   return {
     bxtNumber: `BHT-${year}-${String(bhtResult.value).padStart(6, '0')}`,
-    billNumber: `BILL-${String(billResult.value).padStart(6, '0')}`,
+    billNumber: billResult.billNumber,
   };
 }

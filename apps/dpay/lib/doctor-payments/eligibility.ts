@@ -5,13 +5,16 @@ import type { PatientBillStatus } from '@/types/patient-bill';
 /**
  * Patient bill statuses where doctor fee lines may be paid out.
  * Patient payment is not required — unpaid / partial bills are eligible.
- * Draft / cancelled / closed bills are never included.
+ * Closed bills are included: closing locks the patient-side financials only, so the
+ * doctor can still be paid for unpaid fee lines afterwards.
+ * Draft / cancelled bills are never included.
  */
 export const DOCTOR_PAYOUT_BILL_STATUSES = [
   'pending',
   'partial',
   'paid',
   'over_paid',
+  'closed',
 ] as const satisfies readonly PatientBillStatus[];
 
 export type DoctorPayoutBillStatus = (typeof DOCTOR_PAYOUT_BILL_STATUSES)[number];

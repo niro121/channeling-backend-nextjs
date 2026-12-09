@@ -5,6 +5,7 @@ import { planDoctorPaymentWhtSplit, type WhtSplitBooking } from "@/lib/doctor-pa
 import {
   logHiddenSessionMoves,
   moveNonWhtBookingsToHiddenSession,
+  shouldMoveBookingsOnDoctorPayment,
 } from "@/services/doctor-payment/move-bookings-to-hidden-session"
 import {
   createReceiptWithoutBooking,
@@ -93,8 +94,9 @@ export type DoctorPaymentSplitDecision =
 /**
  * Tick on: one receipt with WHT on the full amount. Bookings stay where they are.
  * Tick off: split by the doctor's WHT percentage.
- * A percentage of 0, or a share below one whole booking, is one receipt without WHT
- * and every selected booking moves to the hidden session.
+ * A percentage of 0, or a share below one whole booking, is one receipt without WHT.
+ * Those bookings move only when the env is on, this doctor's switch is explicitly on,
+ * and the doctor's WHT percentage is above 0.
  */
 export async function resolveDoctorPaymentSplit(args: {
   input: ProcessDoctorPaymentInput
@@ -282,11 +284,13 @@ async function executeSplitDoctorPayment(args: {
         },
       })
 
-      const moveLogs = await moveNonWhtBookingsToHiddenSession(tx, {
-        bookingIds: restRows.map((row) => row.id),
-        doctorId: input.doctorId,
-        userId: input.userId,
-      })
+      const moveLogs = (await shouldMoveBookingsOnDoctorPayment(input.doctorId, tx))
+        ? await moveNonWhtBookingsToHiddenSession(tx, {
+            bookingIds: restRows.map((row) => row.id),
+            doctorId: input.doctorId,
+            userId: input.userId,
+          })
+        : []
 
       return { whtReceipt: whtReceipt.receipt, restReceipt: restReceipt.receipt, moveLogs }
     })

@@ -54,6 +54,7 @@ export type DoctorPaymentListItem = {
   total: number;
   net: number;
   remarks?: string | null;
+  handedToStaff?: string | null;
   cancelReason?: string | null;
   createdBy: string;
   createdAt: string;
@@ -66,6 +67,9 @@ export type GetDoctorPaymentsParams = {
   method?: string;
   doctorName?: string;
   status?: string;
+  /** `YYYY-MM-DD`, filters on created date (inclusive). */
+  dateFrom?: string;
+  dateTo?: string;
 };
 
 export type GetDoctorPaymentsResult = {
@@ -78,25 +82,36 @@ export type DoctorOption = {
   name: string;
 };
 
+export type StaffOption = {
+  id: string;
+  name: string;
+};
+
 export type EligibleDoctorBill = {
-  /** Patient bill id — used as selection key */
+  /** Patient bill line item id — unique selection key (one row per unpaid line). */
+  lineItemId: string;
+  /** Parent patient bill id. */
   billId: string;
   billNumber: string;
+  bxtNumber: string;
   patientName: string;
   admissionDate: string;
-  /** Patient bill payment status (pending / partial / paid / over_paid). */
-  billStatus: 'pending' | 'partial' | 'paid' | 'over_paid';
+  /** Patient bill status (pending / partial / paid / over_paid / closed). */
+  billStatus: 'pending' | 'partial' | 'paid' | 'over_paid' | 'closed';
   doctorName: string;
+  description: string;
   doctorFee: number;
   discount: number;
   refund: number;
   payableAmount: number;
+  /** Always a single id matching lineItemId; kept for payment-item persistence. */
   lineItemIds: string[];
 };
 
 export type ProcessDoctorPaymentInput = {
   doctorName: string;
-  billIds: string[];
+  /** Unpaid patient-bill line item ids to include in this payout. */
+  lineItemIds: string[];
   /** Same receipt payment codes as patient bill record payment. */
   paymentMethod: PatientBillPaymentMethod;
   bank?: string;
@@ -105,6 +120,8 @@ export type ProcessDoctorPaymentInput = {
   slipReference?: string;
   slipDate?: string;
   remarks?: string;
+  /** Display label of the staff member the payment was handed to. */
+  handedToStaff?: string;
 };
 
 export type ProcessDoctorPaymentResult =
@@ -114,6 +131,7 @@ export type ProcessDoctorPaymentResult =
 export type DoctorPaymentDetailBill = {
   billId: string;
   billNumber: string;
+  bxtNumber: string;
   patientName: string;
   admissionDate: string;
   doctorFee: number;
@@ -135,6 +153,7 @@ export type DoctorPaymentDetail = {
   slipReference?: string | null;
   slipDate?: string | null;
   remarks?: string | null;
+  handedToStaff?: string | null;
   cancelReason?: string | null;
   cancelReceiptNumber?: string | null;
   refundOfPaymentId?: string | null;
@@ -166,3 +185,16 @@ export type CancelDoctorPaymentInput = {
 export type CancelDoctorPaymentResult =
   | { success: true; cancelReceiptNumber: string }
   | { success: false; message: string };
+
+/** One row of the doctor payments Excel export (same filters as the list, no paging). */
+export type DoctorPaymentExportRow = {
+  receiptNumber: string;
+  status: string;
+  doctorName: string;
+  paymentMethod: string;
+  total: number;
+  net: number;
+  createdBy: string;
+  createdAt: string;
+  handedToStaff: string;
+};

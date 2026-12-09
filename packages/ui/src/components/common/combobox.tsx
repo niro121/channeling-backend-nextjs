@@ -96,8 +96,8 @@ export function Combobox({
                   {options.map((option) => (
                     <CommandItem
                       key={option.id}
-                      value={option.id}
-                      keywords={[option.name]}
+                      value={`${option.name} ${option.id}`}
+                      keywords={[option.name, option.id]}
                       onSelect={() => {
                         onChange(option.id);
                         setOpen(false);

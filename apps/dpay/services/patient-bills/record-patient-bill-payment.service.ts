@@ -12,6 +12,7 @@ import { requireActiveShift, postTillJournal } from '@/lib/dpay-shift';
 import { allocatePaymentShares, parsePayableShares } from '@/lib/patient-bills/payable-shares';
 import { activeLineItemWhere } from '@/lib/patient-bills/line-item-status';
 import { isVoidablePaymentReceipt } from '@/lib/receipts/helpers';
+import { openBillApprovalBlockMessage } from '@/services/patient-bill-approval-requests/open-bill-approval.service';
 
 export type RecordPatientBillPaymentResult =
   | {
@@ -78,6 +79,7 @@ function validatePaymentMeta(
   }
 
   if (method === RECEIPT_PAYMENT_METHOD.E_WALLET) {
+    if (!bank) return 'Bank is required for e-wallet payments';
     if (!input.cardReference?.trim()) {
       return 'E-wallet reference is required';
     }
@@ -118,8 +120,8 @@ function buildPaymentMeta(input: RecordPatientBillPaymentInput) {
 
   if (method === RECEIPT_PAYMENT_METHOD.E_WALLET) {
     return {
-      bank: null,
-      bankId: null,
+      bank,
+      bankId,
       cardReference: cardReferenceRaw,
       slipReference: null,
       slipDate: null,
@@ -155,6 +157,9 @@ export async function recordPatientBillPayment(
   if (metaError) {
     return { success: false, message: metaError };
   }
+
+  const approvalBlock = await openBillApprovalBlockMessage(input.billId);
+  if (approvalBlock) return { success: false, message: approvalBlock };
 
   const shiftGate = await requireActiveShift(createdBy);
   if (!shiftGate.success) return { success: false, message: shiftGate.message };
@@ -199,7 +204,8 @@ export async function recordPatientBillPayment(
       return { success: false, message: 'Cannot record payment on a cancelled bill.' };
     }
 
-    if (bill.status === 'closed') {
+    // A closed bill can only take payments that settle its patient due (the balance left at close).
+    if (bill.status === 'closed' && bill.outstandingAmount <= 0) {
       return { success: false, message: 'Cannot record payment on a closed bill.' };
     }
 
@@ -225,7 +231,11 @@ export async function recordPatientBillPayment(
 
     const newPaidAmount = bill.paidAmount + amountReceived;
     const newOutstandingAmount = Math.max(0, bill.totalAmount - newPaidAmount);
-    const status = computeBillPaymentStatus(newPaidAmount, bill.totalAmount);
+    // Closing is a separate state: paying the patient due on a closed bill must not reopen it.
+    const status =
+      bill.status === 'closed'
+        ? 'closed'
+        : computeBillPaymentStatus(newPaidAmount, bill.totalAmount);
     const providedReceiptNumber = input.receiptNumber?.trim() || null;
     const paymentMeta = buildPaymentMeta(input);
 

@@ -10,10 +10,7 @@ import {
   formatHolidayMoney,
   formatPayRate
 } from '@/lib/utils/public-holiday-shift';
-import type {
-  PublicHolidayShiftRecord,
-  PublicHolidayShiftStatus
-} from '@/types/roster';
+import type { PublicHolidayShiftRecord } from '@/types/roster';
 import HolidayRecordActions from './record-actions';
 
 function formatDisplayDate(value: string | null): string {
@@ -23,20 +20,27 @@ function formatDisplayDate(value: string | null): string {
   return format(parsed, 'dd MMM yyyy');
 }
 
-const STATUS_STYLES: Record<PublicHolidayShiftStatus, string> = {
+function displayText(value: string | null | undefined): string {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : '—';
+}
+
+const STATUS_STYLES: Record<string, string> = {
   pending_approval: 'bg-orange-100 text-orange-700 hover:bg-orange-100',
   approved: 'bg-emerald-100 text-emerald-700 hover:bg-emerald-100',
   rejected: 'bg-red-100 text-red-700 hover:bg-red-100',
-  draft: 'bg-muted text-muted-foreground hover:bg-muted',
-  amended: 'bg-slate-100 text-slate-600 hover:bg-slate-100'
+  published: 'bg-sky-100 text-sky-800 hover:bg-sky-100',
+  amended: 'bg-slate-100 text-slate-600 hover:bg-slate-100',
+  draft: 'bg-orange-100 text-orange-700 hover:bg-orange-100'
 };
 
-const STATUS_LABELS: Record<PublicHolidayShiftStatus, string> = {
+const STATUS_LABELS: Record<string, string> = {
   pending_approval: 'Pending Approval',
   approved: 'Approved',
   rejected: 'Rejected',
-  draft: 'Draft',
-  amended: 'Amended'
+  published: 'Published',
+  amended: 'Amended',
+  draft: 'Pending Approval'
 };
 
 const HOLIDAY_TYPE_STYLES: Record<string, string> = {
@@ -80,63 +84,89 @@ export const holidayShiftColumns: ColumnDef<PublicHolidayShiftRecord>[] = [
     accessorKey: 'staffCode',
     header: () => <span className="whitespace-nowrap">Staff ID</span>,
     cell: ({ row }) => (
-      <span className="font-medium tabular-nums whitespace-nowrap">{row.original.staffCode}</span>
+      <span className="whitespace-nowrap font-medium tabular-nums">
+        {displayText(row.original.staffCode)}
+      </span>
     )
   },
   {
     accessorKey: 'staffName',
     header: 'Staff Name',
-    cell: ({ row }) => <span>{row.original.staffName}</span>
+    cell: ({ row }) => <span>{displayText(row.original.staffName)}</span>
   },
   {
     accessorKey: 'department',
     header: 'Department',
     cell: ({ row }) => (
-      <span className="text-muted-foreground">{row.original.department}</span>
+      <span className="text-muted-foreground">
+        {displayText(row.original.department)}
+      </span>
     )
   },
   {
     accessorKey: 'unit',
     header: 'Unit',
     cell: ({ row }) => (
-      <span className="text-muted-foreground">{row.original.unit}</span>
+      <span className="text-muted-foreground">
+        {displayText(row.original.unit)}
+      </span>
     )
   },
   {
     accessorKey: 'holidayName',
     header: 'Holiday',
-    cell: ({ row }) => <span>{row.original.holidayName}</span>
+    cell: ({ row }) => <span>{displayText(row.original.holidayName)}</span>
   },
   {
     accessorKey: 'holidayType',
     header: () => <span className="whitespace-nowrap">Holiday Type</span>,
-    cell: ({ row }) => (
-      <Badge
-        variant="secondary"
-        className={cn(
-          'rounded-full border-0 font-medium',
-          HOLIDAY_TYPE_STYLES[row.original.holidayTypeId] ??
-            'bg-muted text-muted-foreground hover:bg-muted'
-        )}
-      >
-        {row.original.holidayType}
-      </Badge>
-    )
+    cell: ({ row }) => {
+      const label = displayText(row.original.holidayType);
+      if (label === '—') {
+        return <span className="text-muted-foreground">—</span>;
+      }
+      return (
+        <Badge
+          variant="secondary"
+          className={cn(
+            'rounded-full border-0 font-medium',
+            HOLIDAY_TYPE_STYLES[row.original.holidayTypeId] ??
+              'bg-muted text-muted-foreground hover:bg-muted'
+          )}
+        >
+          {label}
+        </Badge>
+      );
+    }
   },
   {
     accessorKey: 'dutyDate',
     header: () => <span className="whitespace-nowrap">Duty Date</span>,
     cell: ({ row }) => (
-      <span className="whitespace-nowrap tabular-nums">
-        {formatDisplayDate(row.original.dutyDate)}
-      </span>
+      <div>
+        <span className="whitespace-nowrap tabular-nums">
+          {formatDisplayDate(row.original.dutyDate)}
+        </span>
+        {row.original.hasApprovedLeave ? (
+          <div className="mt-1 flex flex-wrap gap-1">
+            <Badge
+              variant="secondary"
+              className="rounded-full border-0 bg-amber-100 px-2 py-0 text-[10px] font-medium text-amber-900 hover:bg-amber-100"
+            >
+              Approved leave
+            </Badge>
+          </div>
+        ) : null}
+      </div>
     )
   },
   {
     accessorKey: 'shiftLabel',
     header: 'Shift',
     cell: ({ row }) => (
-      <span className="whitespace-nowrap">{row.original.shiftLabel}</span>
+      <span className="whitespace-nowrap">
+        {displayText(row.original.shiftLabel)}
+      </span>
     )
   },
   {
@@ -144,31 +174,42 @@ export const holidayShiftColumns: ColumnDef<PublicHolidayShiftRecord>[] = [
     header: () => <span className="whitespace-nowrap">Worked Hours</span>,
     cell: ({ row }) => (
       <span className="tabular-nums">
-        {formatHolidayHours(row.original.workedHours)}
+        {row.original.workedHours == null
+          ? '—'
+          : formatHolidayHours(row.original.workedHours)}
       </span>
     )
   },
   {
     accessorKey: 'payRate',
     header: () => <span className="whitespace-nowrap">Pay Rate</span>,
-    cell: ({ row }) => (
-      <Badge
-        variant="secondary"
-        className={cn(
-          'rounded-full border-0 font-medium',
-          PAY_RATE_STYLES[row.original.payRate]
-        )}
-      >
-        {formatPayRate(row.original.payRate)}
-      </Badge>
-    )
+    cell: ({ row }) => {
+      const rate = displayText(row.original.payRate);
+      if (rate === '—') {
+        return <span className="text-muted-foreground">—</span>;
+      }
+      return (
+        <Badge
+          variant="secondary"
+          className={cn(
+            'rounded-full border-0 font-medium',
+            PAY_RATE_STYLES[row.original.payRate] ??
+              'bg-muted text-muted-foreground hover:bg-muted'
+          )}
+        >
+          {formatPayRate(row.original.payRate)}
+        </Badge>
+      );
+    }
   },
   {
     accessorKey: 'holidayAllowance',
     header: () => <span className="whitespace-nowrap">Holiday Allowance</span>,
     cell: ({ row }) => (
       <span className="tabular-nums">
-        {formatHolidayMoney(row.original.holidayAllowance)}
+        {row.original.holidayAllowance == null
+          ? '—'
+          : formatHolidayMoney(row.original.holidayAllowance)}
       </span>
     )
   },
@@ -176,7 +217,9 @@ export const holidayShiftColumns: ColumnDef<PublicHolidayShiftRecord>[] = [
     accessorKey: 'dutyLocation',
     header: () => <span className="whitespace-nowrap">Duty Location</span>,
     cell: ({ row }) => (
-      <span className="text-muted-foreground">{row.original.dutyLocation}</span>
+      <span className="text-muted-foreground">
+        {displayText(row.original.dutyLocation)}
+      </span>
     )
   },
   {

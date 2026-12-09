@@ -15,7 +15,7 @@ import {
   colomboWallTimeToUtc,
   parseHhMmToMinutes,
   toColomboDateIso
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
 import {
   ATTENDANCE_CORRECTION_ATTENDANCE_STATUS_OPTIONS,
   ATTENDANCE_CORRECTION_CODE_PREFIX,
@@ -30,6 +30,15 @@ import {
   type AttendanceDayLookupForCorrection,
   type GetAttendanceCorrectionsParams
 } from '@/types/attendance';
+import { getDepartmentOptions } from '@/services/organization-services/department.service';
+import { getDesignationOptions } from '@/services/hr-admin-services/designation.service';
+import {
+  mergeMasterWithLegacy,
+  nameByIdFromOptions,
+  orgFieldFilterOr,
+  partitionLegacyFilterValues,
+  type AttendanceFilterOption
+} from '@/lib/helpers/attendance/attendance-filter-options.helper';
 
 const CORRECTABLE_DAY_STATUSES = ATTENDANCE_CORRECTION_DAY_STATUS_OPTIONS.map(
   (o) => o.id
@@ -59,16 +68,6 @@ function formatHhMmLabel(value: Date | null | undefined): string {
   if (!value) return '—';
   const parts = getColomboParts(value);
   return `${String(parts.hours).padStart(2, '0')}:${String(parts.minutes).padStart(2, '0')}`;
-}
-
-function toOption(value: string): { id: string; name: string } {
-  return { id: value, name: value };
-}
-
-function uniqueStrings(values: Array<string | null | undefined>): string[] {
-  return [
-    ...new Set(values.map((v) => v?.trim()).filter(Boolean) as string[])
-  ].sort((a, b) => a.localeCompare(b));
 }
 
 function parseTimeOnDate(
@@ -197,10 +196,11 @@ function mapCorrectionRecord(
   };
 }
 
-function buildWhere(
+async function buildWhere(
   params: GetAttendanceCorrectionsParams
-): Prisma.AttendanceCorrectionWhereInput {
+): Promise<Prisma.AttendanceCorrectionWhereInput> {
   const where: Prisma.AttendanceCorrectionWhereInput = {};
+  const andFilters: Prisma.AttendanceCorrectionWhereInput[] = [];
 
   if (params.staffId?.trim()) where.staffId = params.staffId.trim();
   if (params.staffCode?.trim()) {
@@ -209,8 +209,38 @@ function buildWhere(
       mode: Prisma.QueryMode.insensitive
     };
   }
-  if (params.department?.trim()) where.department = params.department.trim();
-  if (params.designation?.trim()) where.designation = params.designation.trim();
+  if (params.department?.trim() || params.designation?.trim()) {
+    const [deptRes, designationRes] = await Promise.all([
+      params.department?.trim()
+        ? getDepartmentOptions()
+        : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+      params.designation?.trim()
+        ? getDesignationOptions()
+        : Promise.resolve({ data: [] as { id: string; name: string }[] })
+    ]);
+    if (params.department?.trim()) {
+      const deptFilter = orgFieldFilterOr(
+        'department',
+        params.department,
+        nameByIdFromOptions(deptRes.data ?? [])
+      );
+      if (deptFilter) {
+        andFilters.push(deptFilter as Prisma.AttendanceCorrectionWhereInput);
+      }
+    }
+    if (params.designation?.trim()) {
+      const designationFilter = orgFieldFilterOr(
+        'designation',
+        params.designation,
+        nameByIdFromOptions(designationRes.data ?? [])
+      );
+      if (designationFilter) {
+        andFilters.push(
+          designationFilter as Prisma.AttendanceCorrectionWhereInput
+        );
+      }
+    }
+  }
   if (params.status?.trim()) where.status = params.status.trim();
   if (params.requestedById?.trim()) {
     where.requestedById = params.requestedById.trim();
@@ -237,6 +267,9 @@ function buildWhere(
     if (params.toDate) {
       where.date.lte = colomboDateIsoToUtc(params.toDate);
     }
+  }
+  if (andFilters.length) {
+    where.AND = andFilters;
   }
 
   return where;
@@ -326,7 +359,7 @@ export async function getAttendanceCorrections(
     );
     const pageNum = Math.max(Number.parseInt(params.page || '1', 10), 1);
     const skip = (pageNum - 1) * pageSize;
-    const where = buildWhere(params);
+    const where = await buildWhere(params);
 
     const [records, totalRecords] = await Promise.all([
       prisma.attendanceCorrection.findMany({
@@ -398,36 +431,77 @@ export async function getAttendanceCorrectionFilterOptions(): Promise<{
   error?: { message?: string };
 }> {
   try {
-    const [departments, designations, staffRows, requesterRows] =
-      await Promise.all([
-        prisma.attendanceCorrection.findMany({
-          select: { department: true },
-          distinct: ['department']
-        }),
-        prisma.attendanceCorrection.findMany({
-          select: { designation: true },
-          distinct: ['designation']
-        }),
-        prisma.staff.findMany({
-          where: { status: 1 },
-          select: { id: true, code: true, name: true },
-          orderBy: { name: 'asc' },
-          take: 500
-        }),
-        prisma.attendanceCorrection.findMany({
-          where: { requestedById: { not: null } },
-          select: { requestedById: true, requestedByName: true },
-          distinct: ['requestedById']
-        })
-      ]);
+    const [
+      departments,
+      designations,
+      staffRows,
+      requesterRows,
+      departmentMaster,
+      designationMaster
+    ] = await Promise.all([
+      prisma.attendanceCorrection.findMany({
+        select: { department: true },
+        distinct: ['department']
+      }),
+      prisma.attendanceCorrection.findMany({
+        select: { designation: true },
+        distinct: ['designation']
+      }),
+      prisma.staff.findMany({
+        where: { status: 1 },
+        select: { id: true, code: true, name: true },
+        orderBy: { name: 'asc' },
+        take: 500
+      }),
+      prisma.attendanceCorrection.findMany({
+        where: { requestedById: { not: null } },
+        select: { requestedById: true, requestedByName: true },
+        distinct: ['requestedById']
+      }),
+      getDepartmentOptions(),
+      getDesignationOptions()
+    ]);
 
     const requesters = requesterRows
       .filter((row) => row.requestedById)
-      .map((row) => ({
-        id: row.requestedById as string,
-        name: row.requestedByName?.trim() || (row.requestedById as string)
-      }))
+      .map((row) => {
+        const label = row.requestedByName?.trim() || '';
+        return {
+          id: row.requestedById as string,
+          name:
+            label && !/^[a-f\d]{24}$/i.test(label) ? label : 'Unknown user'
+        };
+      })
       .sort((a, b) => a.name.localeCompare(b.name));
+
+    const departmentLegacy = partitionLegacyFilterValues(
+      departments.map((r) => r.department)
+    );
+    const designationLegacy = partitionLegacyFilterValues(
+      designations.map((r) => r.designation)
+    );
+    const [inactiveDepartments, inactiveDesignations] = await Promise.all([
+      departmentLegacy.objectIds.length
+        ? prisma.department.findMany({
+            where: { id: { in: departmentLegacy.objectIds } },
+            select: { id: true, name: true }
+          })
+        : Promise.resolve([]),
+      designationLegacy.objectIds.length
+        ? prisma.designation.findMany({
+            where: { id: { in: designationLegacy.objectIds } },
+            select: { id: true, name: true }
+          })
+        : Promise.resolve([])
+    ]);
+    const departmentMasters: AttendanceFilterOption[] = [
+      ...(departmentMaster.data ?? []),
+      ...inactiveDepartments.map((row) => ({ id: row.id, name: row.name }))
+    ];
+    const designationMasters: AttendanceFilterOption[] = [
+      ...(designationMaster.data ?? []),
+      ...inactiveDesignations.map((row) => ({ id: row.id, name: row.name }))
+    ];
 
     return {
       success: true,
@@ -436,12 +510,14 @@ export async function getAttendanceCorrectionFilterOptions(): Promise<{
           id: s.id,
           name: `${s.code} — ${s.name}`
         })),
-        departments: uniqueStrings(departments.map((r) => r.department)).map(
-          toOption
-        ),
-        designations: uniqueStrings(designations.map((r) => r.designation)).map(
-          toOption
-        ),
+        departments: mergeMasterWithLegacy(departmentMasters, [
+          ...departmentLegacy.objectIds,
+          ...departmentLegacy.labels
+        ]),
+        designations: mergeMasterWithLegacy(designationMasters, [
+          ...designationLegacy.objectIds,
+          ...designationLegacy.labels
+        ]),
         attendanceStatuses: ATTENDANCE_CORRECTION_ATTENDANCE_STATUS_OPTIONS,
         correctedStatuses: ATTENDANCE_CORRECTION_DAY_STATUS_OPTIONS,
         requesters

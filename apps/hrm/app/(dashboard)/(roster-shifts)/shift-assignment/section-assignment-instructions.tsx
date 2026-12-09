@@ -49,6 +49,7 @@ export default function SectionAssignmentInstructions() {
                   (context card shows department, institution, and shifts per
                   person per day), then choose a staff member from that group,
                   shift type, Effective From / To, weekly off day, and status.
+                  Rotation is Fixed (the only pattern supported at the moment).
                   Save creates a standing assignment (SA-n) linked to that
                   roster.
                 </p>
@@ -65,8 +66,11 @@ export default function SectionAssignmentInstructions() {
                     4. Edit or review:
                   </span>{' '}
                   Use row actions to edit an existing assignment or open Change
-                  History. Delete removes the standing rule, not calendar cells
-                  already allocated on the Shift Roster.
+                  History. Once roster duties exist for an assignment, staff,
+                  shift type, roster group and Effective From are locked, and
+                  Effective To cannot move before a published duty. An
+                  assignment with duties cannot be deleted: set Effective To or
+                  mark it Inactive instead.
                 </p>
                 <p>
                   <span className="font-medium text-foreground">
@@ -81,8 +85,9 @@ export default function SectionAssignmentInstructions() {
                     6. What happens next:
                   </span>{' '}
                   Active assignments determine which staff appear when you Load
-                  Roster on Shift Roster. Calendar chips are created later when
-                  you allocate or copy a draft there.
+                  Roster on Shift Roster. Calendar chips are created there when
+                  you Fill from Assignments (Fixed + Auto Assign), allocate, or
+                  copy from a previous period.
                 </p>
               </div>
             </AccordionContent>

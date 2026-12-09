@@ -4,8 +4,8 @@ Guidance for building the **Staff Attendance** module group in `apps/hrm`.
 Use with `HRM_DEVELOPMENT_GUIDELINES.md` (layered architecture) and `PERMISSION_FLOW.md` (Auth User Group grants).
 Roster attendance enum remains on Duty Roster — see `ROSTER_SHIFTS_MANAGER_GUIDE.md` (no auto-overwrite from RFID until HR confirms).
 
-**Status:** P0–P3 done; **P4 Corrections + Daily Attendance + Fingerprint Verification + Devices** shipped. Remaining P4: punch export from RFID live page.  
-**Build path:** Schema / identity → Device ingest API → Day recompute → UI (RFID Attendance) → Corrections / Export → Optional Duty Roster confirm sync.  
+**Status:** P0–P5 complete (Confirm to Duty Roster, gateway sample, ingest rate limit, burst debounce, Exceptions drill-down, non-admin permission smoke). Optional later: SSE, scan-to-capture, identity map, payroll/OT hours.  
+**Build path:** Schema / identity → Device ingest API → Day recompute → UI (RFID Attendance) → Corrections / Export → Confirm to Duty Roster → ingest hardening.  
 Pages must not call Prisma. No business rules in components. Device traffic uses **REST API routes**, not Server Actions.
 
 **UI gate:** Additional RFID Attendance mocks welcome for polish; primary live dashboard mock is in use for P3.
@@ -17,7 +17,7 @@ Pages must not call Prisma. No business rules in components. Device traffic uses
 | # | Decision |
 |---|----------|
 | 1 | **Identity:** `Staff.hrDetails.fingerPrintRfid` is the canonical device user ID (exact value the machine will send, trimmed). Unique among active staff. |
-| 2 | **Timezone:** All day boundaries, Late cutoffs, overnight punch windows use **Asia/Colombo**. |
+| 2 | **Timezone:** All day boundaries, Late cutoffs, overnight punch windows use **Asia/Colombo**. **Shipped (time policy stage 3 / attendance step 1):** one `AttendanceDay` per **roster day** (default 07:00 → next 07:00 from Settings). Punch ownership and absent jobs use `rosterDayOfInstant` / duty windows from `timeframe-policy.helper.ts`, so a night shift is not marked absent the next calendar morning. See `RUHUNU_HOSPITAL_TIMEFRAME.md`. |
 | 3 | **Duty Roster sync:** RFID-derived status stays **separate** until HR confirms. Do **not** auto-overwrite `RosterAllocation.attendance`. |
 | 4 | **Device hardware:** Not chosen yet. HRM exposes a **vendor-neutral punch ingest API**; adapters (push / pull / CSV) live outside or beside the app. |
 | 5 | **Mapping table:** Start **without** `AttendanceIdentityMap`. Add later only if enrollment ID ≠ device ID (legacy Emp No, reissued cards). |
@@ -28,7 +28,7 @@ Pages must not call Prisma. No business rules in components. Device traffic uses
 **Existing hooks already in the codebase:**
 
 - Staff enrollment field: `fingerPrintRfid` on `StaffHrDetails` + denormalized `Staff.fingerPrintRfid` (UI: staff general form text field today; scan-to-capture later — §4.3).
-- Planned shift + Late thresholds: `ShiftType.graceMinutes` / `lateThresholdMinutes` / `earlyExitThresholdMinutes`.
+- Shift timing rules: `ShiftType.graceMinutes` / `lateThresholdMinutes` / `earlyExitThresholdMinutes` (implemented; see §5.2).
 - Planned duty cell: `RosterAllocation` (`attendance` enum, overnight `attendanceAllocation`).
 - Permission route reserved: `/attendance` → `attendance` (`PERMISSION_FLOW.md`, `HRM_DEVELOPMENT_GUIDELINES.md` §9).
 - Roster guide explicitly deferred RFID engine in v1 — this doc owns the engine.
@@ -167,16 +167,16 @@ Staff.hrDetails.fingerPrintRfid  String?   // enrollment; must match device payl
 
 ### 3.4 `AttendanceDay` (dashboard + summaries)
 
-One document per staff per **calendar date in Asia/Colombo**.
+One document per staff per **roster day** (Asia/Colombo). `date` is the UTC midnight of the roster day's civil date label (the day the roster day starts on). A punch at Tuesday 05:30 with a 07:00 cutoff belongs to Monday's `AttendanceDay`.
 
 | Field | Notes |
 |-------|--------|
-| `staffId`, `date` | Unique pair (`date` = UTC start-of-day for that Colombo date) |
+| `staffId`, `date` | Unique pair (`date` = UTC midnight of the roster-day civil date label) |
 | `firstInAt`, `lastOutAt` | Pairing result (device punches — immutable from Fingerprint Verification) |
 | `verifiedFirstInAt`, `verifiedLastOutAt` | HR-verified times from Fingerprint Verification |
 | `verifiedBy`, `verifiedAt` | Who/when last verified |
-| `status` | `present` \| `late` \| `absent` \| `missing_punch` \| `on_leave` \| `not_rostered` |
-| `flags` | e.g. `missing_in`, `missing_out`, `early_exit`, `exception` |
+| `status` | `present` \| `late` \| `late_major` \| `absent` \| `missing_punch` \| `on_leave` \| `not_rostered` |
+| `flags` | e.g. `missing_in`, `missing_out`, `early_exit` (any departure before shift end when the early-exit threshold is 0), `exception` |
 | `shiftTypeId` | From planned `RosterAllocation` when present |
 | `rosterAllocationId` | Optional link |
 | `department`, `location` | Denormalized for filters |
@@ -253,7 +253,8 @@ Configure the gateway so that every successful tap is translated into the **inge
 - Retries / queueing if HRM is briefly down
 - Not posting the same `externalPunchId` twice for the same device (HRM also idempotently ignores duplicates)
 
-**Local / smoke without hardware:** use code `DEV-LOCAL` (auto-seeded on ingest) + `npm run smoke:attendance` (§13).
+**Local / smoke without hardware:** use code `DEV-LOCAL` (auto-seeded on ingest) + `npm run smoke:attendance` (§13).  
+**Push adapter sample:** `docs/ATTENDANCE_DEVICE_GATEWAY.md` + `npm run gateway:attendance-sample` (maps a neutral vendor event → ingest DTO with retries).
 
 #### D. Enroll staff identity
 
@@ -301,11 +302,12 @@ Example body:
 
 1. Authenticate caller.
 2. Idempotency: skip duplicate `(deviceId, externalPunchId)`.
-3. Resolve `Staff` by `fingerPrintRfid` (= `rfid`).
-4. Insert `AttendancePunch`.
-5. Recompute that staff’s `AttendanceDay` for the Colombo calendar date (and overnight window if needed).
-6. Touch `AttendanceDevice.lastSeenAt`.
-7. Notify live subscribers (SSE) or rely on client poll.
+3. Burst debounce (device source only): skip when same device + RFID already has a punch within `ATTENDANCE_INGEST_BURST_DEBOUNCE_MS` (default 5s) — returns `burstSuppressed: true`.
+4. Resolve `Staff` by `fingerPrintRfid` (= `rfid`).
+5. Insert `AttendancePunch`.
+6. Recompute that staff’s `AttendanceDay` for the punch’s roster day (and any other roster days the duty posts to).
+7. Touch `AttendanceDevice.lastSeenAt`.
+8. Notify live subscribers (SSE) or rely on client poll.
 
 ### 4.2 Direction handling
 
@@ -371,7 +373,8 @@ Recompute runs after each punch (and on correction / nightly job for Absent).
 | UI status | Rule (summary) |
 |-----------|----------------|
 | **Present** | Rostered; first in ≤ shift start + grace |
-| **Late** | Rostered; first in after grace (card hint uses shift start + grace, e.g. “After 08:15”) |
+| **Late** | Rostered; first in after grace, up to the late threshold (minutes after shift start). Card hint uses shift start + grace, e.g. “After 08:15” |
+| **Late (Major)** | Rostered; first in after the late threshold (`late_major`). Counted in Late totals. Threshold 0 means no major tier, so every late arrival is Late |
 | **Missing Punches** | Incomplete IN/OUT pair (`missing_in` / `missing_out`) |
 | **Absent** | Rostered; no punches; not on leave |
 | **Exceptions** | Unmatched RFID, inactive staff, duplicate burst, policy violations |
@@ -381,7 +384,7 @@ Recompute runs after each punch (and on correction / nightly job for Absent).
 
 Action: **Confirm to Duty Roster** (single day or bulk).
 
-- Maps `AttendanceDay.status` → `RosterAllocation.attendance` (`present` \| `late` \| `absent`).
+- Maps `AttendanceDay.status` → `RosterAllocation.attendance` (`present` \| `late` \| `absent`). `late_major` maps to `late`.
 - Skips cells with no allocation / already amended policy (define in service).
 - Sets `confirmedToRosterAt` for audit.
 - Never runs automatically on punch ingest.
@@ -407,7 +410,7 @@ apps/hrm/
     fingerprint-verification.actions.ts
     device.actions.ts
     attendance-confirm-roster.actions.ts  # P5
-    attendance-export.actions.ts          # P4 remaining
+    # RFID punch export: rfid-attendance.actions / getRfidAttendancePunchesForExport
 
   services/attendance-services/
     device.service.ts
@@ -419,7 +422,9 @@ apps/hrm/
     daily-attendance.service.ts
     fingerprint-verification.service.ts
     attendance-confirm-roster.service.ts  # P5
-    attendance-export.service.ts          # P4 remaining
+
+  scripts/attendance-gateway/             # Push adapter sample (P5)
+  docs/ATTENDANCE_DEVICE_GATEWAY.md
 
   app/(dashboard)/(attendance)/
     attendance/                           # Module guidance hub (/attendance)
@@ -432,7 +437,7 @@ apps/hrm/
     attendance-logs/                      # Read-only audit trail + View / History sheets
 
   types/attendance.ts
-  lib/helpers/attendance-timezone.helper.ts   # Asia/Colombo via @date-fns/tz (TZDate)
+  lib/helpers/attendance/attendance-timezone.helper.ts   # Asia/Colombo via @date-fns/tz (TZDate)
 ```
 
 Wire routes into:
@@ -516,6 +521,7 @@ Use these checkboxes while building. Mark items done in PRs / when closing a pha
 - [x] Flag missing punches, early exit, exceptions
 - [x] Write/update `AttendanceDay`
 - [x] Overnight window respects `attendanceAllocation` (`shift_start` / `shift_end` / `split_both`; punch window + day posting)
+- [x] **Roster-day mapping (7 Dec 2026):** punch → day and allocation posting use the Settings timeframe cutoff (default 07:00); compliant overnight duties post to one roster day
 - [x] Nightly (or on-demand) job for Absent when rostered with zero punches — `recomputeAttendanceDaysForDate` + `POST /api/attendance/recompute` + `npm run recompute:attendance`
 - [x] Leave-aware status when leave data is available (`on_leave`) — uses `RosterAllocation.isLeave` when present
 
@@ -551,12 +557,12 @@ Use these checkboxes while building. Mark items done in PRs / when closing a pha
 - [x] Map day status → `RosterAllocation.attendance` (`present` \| `late` \| `absent`); skip missing_punch / leave / off
 - [x] Set `confirmedToRosterAt`; activity log
 - [x] Guard: do not auto-sync on ingest (punch ingest + day recompute never write duty attendance)
-- [ ] Device gateway sample / README for push adapter (vendor-agnostic DTO)
-- [ ] Rate limit + basic abuse protection on ingest
-- [ ] Unmatched RFID ops queue / Exceptions drill-down
-- [ ] Duplicate-burst suppression / debounce window
+- [x] Device gateway sample / README for push adapter (vendor-agnostic DTO) — `docs/ATTENDANCE_DEVICE_GATEWAY.md` + `scripts/attendance-gateway/` (`npm run gateway:attendance-sample`)
+- [x] Rate limit + basic abuse protection on ingest — `lib/attendance-ingest-rate-limit.ts` on `POST /api/attendance/punches` (per IP + per deviceCode; `429 rate_limit_exceeded`; env `ATTENDANCE_INGEST_*`)
+- [x] Unmatched RFID ops queue / Exceptions drill-down — RFID Attendance Exceptions card opens queue sheet (`getRfidAttendanceExceptions`: unmatched / inactive punches + flagged / not-rostered days; links to Staff / Daily / Corrections)
+- [x] Duplicate-burst suppression / debounce window — same device + RFID within `ATTENDANCE_INGEST_BURST_DEBOUNCE_MS` (default 5s); response `duplicate: true` + `burstSuppressed: true`; import/manual skipped
 - [x] Update this doc status + `ROSTER_SHIFTS_MANAGER_GUIDE.md` RFID deferral note (Confirm path documented)
-- [ ] Non-admin permission smoke test
+- [x] Non-admin permission smoke test — `lib/attendance-permission-matrix.ts` + `npm run smoke:attendance-permissions` + vitest; manual view-only vs editor checklist in §13
 
 ### Optional / later
 
@@ -571,7 +577,7 @@ Use these checkboxes while building. Mark items done in PRs / when closing a pha
 ## 11. Acceptance criteria (MVP)
 
 1. Staff with a unique `fingerPrintRfid` receives a punch via ingest → appears on RFID Attendance live table within poll interval.
-2. Late is computed from rostered `ShiftType` + grace (Colombo time).
+2. Late and Late (Major) are computed from rostered `ShiftType` grace and late threshold (Colombo time). On time up to start + grace; Late up to the late threshold; Late (Major) after it.
 3. Missing Out / unmatched RFID appear in Missing Punches / Exceptions counts.
 4. Duty Roster attendance enum does **not** change until Confirm.
 5. Duplicate `externalPunchId` from the same device does not create a second punch.
@@ -647,11 +653,30 @@ curl -s -X POST http://localhost:3001/api/attendance/punches \
   -d "{\"deviceCode\":\"DEV-LOCAL\",\"externalPunchId\":\"smoke-unmatched\",\"rfid\":\"UNKNOWN-RFID\",\"punchedAt\":\"2025-08-15T09:00:00+05:30\"}"
 ```
 
+### Non-admin permission smoke (P5)
+
+Validates acceptance #6: view-only `attendance` users cannot correct or confirm; editors can.
+
+```bash
+cd apps/hrm
+npm run smoke:attendance-permissions
+npm run test -- tests/lib/attendance-permission-matrix.test.ts
+```
+
+| Persona | User Group grants on `attendance` | Expect |
+|---------|-----------------------------------|--------|
+| **View-only** | `view` only | Browse Guide / RFID / Daily / Corrections / Exceptions; Confirm + correction mutations hidden/denied |
+| **Editor** | `view` + `add` + `edit` (+ `delete` optional) | Confirm to Duty Roster; create/approve/reject corrections; fingerprint Save; device create/update |
+| **Admin** | bypass | Full access (optional sanity) |
+
+Matrix source: `lib/attendance-permission-matrix.ts`. Re-login after changing User Group grants. Client UI gates use `usePermissions`; server actions use `requirePermission` (source of truth).
+
 ---
 
 ## Related docs
 
+- `ATTENDANCE_DEVICE_GATEWAY.md` — push gateway contract, mapping, sample (`npm run gateway:attendance-sample`)  
 - `HRM_DEVELOPMENT_GUIDELINES.md` — layered architecture, planned `/attendance` resource  
 - `PERMISSION_FLOW.md` — `/attendance` → `attendance`  
-- `ROSTER_SHIFTS_MANAGER_GUIDE.md` — duty attendance enum; RFID deferred in roster v1  
+- `ROSTER_SHIFTS_MANAGER_GUIDE.md` — duty attendance enum; Confirm path from Daily Attendance  
 - Staff enrollment UI: `app/(dashboard)/staff/form-general.tsx` (`fingerPrintRfid` text field; scan-to-capture deferred — §4.3)

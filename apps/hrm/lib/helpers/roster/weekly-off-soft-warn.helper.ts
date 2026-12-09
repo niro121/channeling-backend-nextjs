@@ -1,10 +1,17 @@
 import { format, parseISO } from 'date-fns';
 import prisma from '@/lib/prisma';
 import {
+  assignmentEffectiveToLowerBound,
   colomboCivilDayUtc,
   getColomboWeekdayId,
   toColomboDateIso
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
+import { isDutyInsideStandingWindow } from '@/lib/helpers/roster/roster-day-rules';
+import {
+  rosterDayOfStart,
+  type TimeframeSettings
+} from '@/lib/helpers/timeframe-policy/timeframe-policy.helper';
+import { getActiveTimeframeSettings } from '@/lib/helpers/timeframe-policy/timeframe-policy-store.helper';
 import { SHIFT_ASSIGNMENT_WEEKLY_OFF_DAYS } from '@/types/roster';
 
 export type WeeklyOffSoftWarnHit = {
@@ -64,13 +71,18 @@ export async function findCoveringStandingAssignments(input: {
       staffId: input.staffId,
       status: { in: ['active', 'pending'] },
       effectiveFrom: { lt: nextDay },
-      OR: [{ effectiveTo: null }, { effectiveTo: { gte: civil } }]
+      OR: [
+        { effectiveTo: null },
+        { effectiveTo: { gte: assignmentEffectiveToLowerBound(civil) } }
+      ]
     },
     orderBy: [{ effectiveFrom: 'desc' }],
     select: {
       id: true,
       code: true,
       weeklyOffDay: true,
+      effectiveFrom: true,
+      effectiveTo: true,
       shiftType: { select: { name: true, code: true, status: true } }
     },
     take: 20
@@ -78,6 +90,13 @@ export async function findCoveringStandingAssignments(input: {
 
   return rows
     .filter((row) => row.shiftType.status === 'active')
+    .filter((row) =>
+      isDutyInsideStandingWindow({
+        dutyDate: civil,
+        effectiveFrom: row.effectiveFrom,
+        effectiveTo: row.effectiveTo
+      })
+    )
     .map((row) => ({
       id: row.id,
       code: row.code ?? '',
@@ -88,13 +107,24 @@ export async function findCoveringStandingAssignments(input: {
     }));
 }
 
+function rosterDayFor(
+  date: Date,
+  startTime?: string | null,
+  settings?: TimeframeSettings
+): Date {
+  const civil = colomboCivilDayUtc(date);
+  if (!startTime) return civil;
+  return rosterDayOfStart(civil, startTime, settings) ?? civil;
+}
+
 /**
- * Soft warn when duty date is the weekly off day on any covering standing assignment.
+ * Soft warn when the duty's roster day is the weekly off day on any covering standing assignment.
  * Soft only — pass `acknowledgedWarnings: true` to continue.
  */
 export async function assertWeeklyOffSoftWarn(input: {
   staffId: string;
   date: Date;
+  startTime?: string | null;
   acknowledgedWarnings?: boolean;
   staffLabel?: string;
 }): Promise<WeeklyOffSoftWarnResult> {
@@ -102,10 +132,12 @@ export async function assertWeeklyOffSoftWarn(input: {
     return { ok: true, hits: [] };
   }
 
-  const weekdayId = getColomboWeekdayId(colomboCivilDayUtc(input.date));
+  const settings = await getActiveTimeframeSettings();
+  const rosterDay = rosterDayFor(input.date, input.startTime, settings);
+  const weekdayId = getColomboWeekdayId(rosterDay);
   const covering = await findCoveringStandingAssignments({
     staffId: input.staffId,
-    date: input.date
+    date: rosterDay
   });
 
   const hits: WeeklyOffSoftWarnHit[] = covering
@@ -121,7 +153,7 @@ export async function assertWeeklyOffSoftWarn(input: {
     return { ok: true, hits: [] };
   }
 
-  const dayLabel = formatCivilDayLabel(input.date);
+  const dayLabel = formatCivilDayLabel(rosterDay);
   const who = input.staffLabel?.trim() || 'This staff member';
   const offLabel = weekdayLabel(weekdayId);
   const details = hits
@@ -146,7 +178,7 @@ export async function assertWeeklyOffSoftWarn(input: {
 
 /** Batch weekly-off check for publish / fill. */
 export async function assertWeeklyOffSoftWarnForAllocations(input: {
-  rows: Array<{ staffId: string; staffLabel?: string; date: Date }>;
+  rows: Array<{ staffId: string; staffLabel?: string; date: Date; startTime?: string | null }>;
   acknowledgedWarnings?: boolean;
 }): Promise<WeeklyOffSoftWarnResult> {
   if (input.acknowledgedWarnings || input.rows.length === 0) {
@@ -158,13 +190,15 @@ export async function assertWeeklyOffSoftWarnForAllocations(input: {
   const allHits: WeeklyOffSoftWarnHit[] = [];
 
   for (const row of input.rows) {
-    const key = `${row.staffId}|${toColomboDateIso(colomboCivilDayUtc(row.date))}`;
+    const rosterDay = rosterDayFor(row.date, row.startTime);
+    const key = `${row.staffId}|${toColomboDateIso(rosterDay)}`;
     if (seen.has(key)) continue;
     seen.add(key);
 
     const result = await assertWeeklyOffSoftWarn({
       staffId: row.staffId,
       date: row.date,
+      startTime: row.startTime,
       staffLabel: row.staffLabel,
       acknowledgedWarnings: false
     });

@@ -43,6 +43,33 @@ function actionLabel(action: string): string {
     'patient-bills.patient-bill.cancelled': 'Bill cancelled',
     'patient-bills.patient-bill.closed': 'Bill closed',
     'patient-bills.patient-bill.visited': 'Bill viewed',
+    'patient-bills.patient-bill.edit-request.requested': 'Edit requested',
+    'patient-bills.patient-bill.edit-request.approved': 'Edit approved and applied',
+    'patient-bills.patient-bill.edit-request.rejected': 'Edit rejected',
+    'patient-bills.patient-bill.edit-request.withdrawn': 'Edit request withdrawn',
+    'patient-bills.patient-bill.edit-request.closed': 'Edit request closed',
+    'patient-bills.patient-bill.cancel-request.requested': 'Bill cancellation requested',
+    'patient-bills.patient-bill.cancel-request.approved': 'Bill cancellation approved',
+    'patient-bills.patient-bill.cancel-request.rejected': 'Bill cancellation rejected',
+    'patient-bills.patient-bill.cancel-request.withdrawn': 'Bill cancellation request withdrawn',
+    'patient-bills.patient-bill.cancel-request.completed': 'Bill cancellation completed',
+    'patient-bills.patient-bill.receipt-cancel-request.requested': 'Payment cancellation requested',
+    'patient-bills.patient-bill.receipt-cancel-request.approved': 'Payment cancellation approved',
+    'patient-bills.patient-bill.receipt-cancel-request.rejected': 'Payment cancellation rejected',
+    'patient-bills.patient-bill.receipt-cancel-request.withdrawn': 'Payment cancellation request withdrawn',
+    'patient-bills.patient-bill.receipt-cancel-request.completed': 'Payment cancellation completed',
+    'patient-bills.patient-bill.overpayment-refund-request.requested': 'Excess refund requested',
+    'patient-bills.patient-bill.overpayment-refund-request.approved': 'Excess refund approved',
+    'patient-bills.patient-bill.overpayment-refund-request.rejected': 'Excess refund rejected',
+    'patient-bills.patient-bill.overpayment-refund-request.withdrawn': 'Excess refund request withdrawn',
+    'patient-bills.patient-bill.overpayment-refund-request.completed': 'Excess refund completed',
+    'patient-bills.patient-bill.original-copy-request.requested': 'Original copy requested',
+    'patient-bills.patient-bill.original-copy-request.approved': 'Original copy approved',
+    'patient-bills.patient-bill.original-copy-request.rejected': 'Original copy rejected',
+    'patient-bills.patient-bill.original-copy-request.withdrawn': 'Original copy request withdrawn',
+    'patient-bills.patient-bill.original-copy-request.completed': 'Original copy allowed',
+    'patient-bills.patient-bill.printed': 'Bill printed',
+    'patient-bills.patient-bill.receipt.cancelled': 'Payment cancelled',
   };
   return map[action] ?? action;
 }
@@ -134,7 +161,7 @@ function ActivityEntry({
   isLast: boolean;
 }) {
   const visual = actionVisual(entry.action);
-  const when = format(new Date(entry.createdAt), 'dd MMM yyyy HH:mm');
+  const when = format(new Date(entry.createdAt), 'dd MMM yyyy HH:mm:ss');
   const who = entry.userName?.trim() || 'Unknown user';
   const details = metadataSummary(entry);
 

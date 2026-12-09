@@ -16,6 +16,7 @@ import {
   SheetTitle,
   useToast
 } from '@archmage/ui';
+import { buttonStyles } from '@/lib/utils/common-styles';
 import {
   createAttendanceDeviceAction,
   updateAttendanceDeviceAction
@@ -212,11 +213,16 @@ export default function SheetDeviceForm({
                 <Button
                   type="button"
                   variant="outline"
+                  className={buttonStyles.cancel.normal}
                   onClick={() => onOpenChange(false)}
                 >
                   Cancel
                 </Button>
-                <Button type="submit" disabled={formik.isSubmitting}>
+                <Button
+                  type="submit"
+                  disabled={formik.isSubmitting}
+                  className={buttonStyles.save}
+                >
                   {formik.isSubmitting
                     ? 'Saving…'
                     : isEdit

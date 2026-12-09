@@ -22,6 +22,7 @@ import {
   sanitizeAmountDraftInput,
   validateLineItemInput,
 } from '@/lib/patient-bills/validations';
+import { DEFAULT_LINE_ITEM_DESCRIPTION } from '@/lib/patient-bills/line-item-defaults';
 import { addPatientBillLineItemAction } from '@/app/actions/patient-bills/patient-bills.actions';
 import { DoctorSearchSelect } from './doctor-search-select';
 
@@ -37,7 +38,7 @@ export function AddLineItemDialog({ open, onOpenChange, billId }: AddLineItemDia
   const [doctorName, setDoctorName] = useState('');
   const [doctorId, setDoctorId] = useState<string | null>(null);
   const [doctorCode, setDoctorCode] = useState<string | null>(null);
-  const [description, setDescription] = useState('');
+  const [description, setDescription] = useState(DEFAULT_LINE_ITEM_DESCRIPTION);
   const [amount, setAmount] = useState('');
   const [errors, setErrors] = useState<LineItemFormErrors>({});
   const [isSaving, startSaveTransition] = useTransition();
@@ -47,7 +48,7 @@ export function AddLineItemDialog({ open, onOpenChange, billId }: AddLineItemDia
     setDoctorName('');
     setDoctorId(null);
     setDoctorCode(null);
-    setDescription('');
+    setDescription(DEFAULT_LINE_ITEM_DESCRIPTION);
     setAmount('');
     setErrors({});
   }, [open]);

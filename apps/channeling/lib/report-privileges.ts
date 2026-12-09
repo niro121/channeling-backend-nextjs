@@ -380,6 +380,16 @@ export const REPORT_PRIVILEGES: ReportPrivilege[] = [
     rank: 34,
   },
   {
+    id: "40c",
+    action: "unreconciled-handovers",
+    name: "Unreconciled Handover Balance",
+    description:
+      "For one user, lists handover receipt lines that were never deducted from the till, with payment-method totals compared to the current till balance.",
+    route: "/reports/unreconciled-handovers",
+    category: "Cashier",
+    rank: 34.5,
+  },
+  {
     id: "41",
     action: "approval-requests",
     name: "Approval Requests Report",
@@ -388,6 +398,16 @@ export const REPORT_PRIVILEGES: ReportPrivilege[] = [
     route: "/reports/approval-requests",
     category: "Cashier",
     rank: 35,
+  },
+  {
+    id: "41b",
+    action: "shift-end-date-manual-edit",
+    name: "Shift End Date Manual Edit",
+    description:
+      "Audit trail of manual shift end date/time changes, including old and new end times, reason, editor, and cashier.",
+    route: "/reports/shift-end-date-manual-edit",
+    category: "Cashier",
+    rank: 35.5,
   },
   {
     id: "29",
@@ -434,8 +454,10 @@ export const REPORTS_WITH_USER_OPTIONS = [
   "bank-deposits",
   "cash-vouchers",
   "completed-handovers",
+  "unreconciled-handovers",
   "approval-requests",
   "agent-history-credit-limit-update",
+  "shift-end-date-manual-edit",
 ] as const
 
 const PRIVILEGE_BY_ACTION = new Map(REPORT_PRIVILEGES.map((report) => [report.action, report]))

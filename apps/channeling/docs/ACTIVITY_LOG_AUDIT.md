@@ -304,6 +304,7 @@ This document lists all user activities recorded in the application’s activity
 | `shift.paused` | High | User pauses a shift |
 | `shift.resumed` | High | User resumes a shift |
 | `shift.ended` | High | User ends a shift |
+| `shift.ends_at_changed` | High | Manager changes a shift's end date and time (with reason) |
 | `shift.leftover.ended_on_handover` | High | Leftover open shifts are ended when a later full-till handover is approved |
 
 ---
@@ -356,6 +357,7 @@ This document lists all user activities recorded in the application’s activity
 | `reports.doctor-arrivals.exported` | Medium | User exports Doctor Arrivals report |
 | `reports.user-activity.exported` | Medium | User exports User Activity report (capped at 10k; note if more exist) |
 | `reports.approval-requests.exported` | Medium | User exports Approval Requests report |
+| `reports.shift-end-date-manual-edit.exported` | Medium | User exports Shift End Date Manual Edit report |
 | `reports.agent-history-credit-limit-update.exported` | Medium | User exports Agent History(Credit Limit Update) report |
 | `reports.channel-transfer.exported` | Medium | User exports Channel Transfer Report |
 | `reports.cashier-drawer-balance.exported` | Medium | User exports Cashier Drawer Balance report |

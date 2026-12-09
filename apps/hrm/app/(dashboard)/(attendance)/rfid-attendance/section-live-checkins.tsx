@@ -13,6 +13,7 @@ function statusBadgeClass(label: RfidLiveStatusLabel): string {
     case 'In':
       return 'bg-emerald-100 text-emerald-800 border-emerald-200';
     case 'Late':
+    case 'Late (Major)':
       return 'bg-orange-100 text-orange-800 border-orange-200';
     case 'Missing Out':
     case 'Missing In':

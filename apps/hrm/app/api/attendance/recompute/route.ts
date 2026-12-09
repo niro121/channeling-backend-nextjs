@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { toColomboDateIso } from '@/lib/helpers/attendance-timezone.helper';
+import { toColomboDateIso } from '@/lib/helpers/attendance/attendance-timezone.helper';
 import { recomputeAttendanceDaysForDate } from '@/services/attendance-services/attendance-day.service';
 
 function extractApiKey(req: NextRequest): string | null {

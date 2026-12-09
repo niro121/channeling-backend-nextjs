@@ -10,26 +10,6 @@ import { getInclusiveDaySpan, getReportMaxRangeDays, getReportMaxRecords } from 
 const MAX_RANGE_DAYS = getReportMaxRangeDays('doctor_leave', 62);
 const MAX_RECORDS_SCAN = getReportMaxRecords('doctor_leave', 20000);
 
-/** Get minutes-from-midnight (0-1439) for a Date in a timezone */
-function getMinutesInTimezone(date: Date, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: false
-  })
-    .formatToParts(date)
-    .reduce(
-      (acc, p) => {
-        if (p.type === 'hour') acc.hour = parseInt(p.value, 10);
-        if (p.type === 'minute') acc.minute = parseInt(p.value, 10);
-        return acc;
-      },
-      { hour: 0, minute: 0 }
-    );
-  return parts.hour * 60 + parts.minute;
-}
-
 // ==== GET DOCTOR LEAVES FOR REPORT (extended filters) ==== //
 export const getDoctorLeaveReportService = async ({
   fromDateTime,
@@ -147,21 +127,15 @@ export const getDoctorLeaveReportService = async ({
         : specialityDoctorIds;
     }
 
-    const hasTimeInFilter =
-      hasDateFilter &&
-      /T\d{1,2}:\d{2}/.test(fromDateTime ?? '') &&
-      /T\d{1,2}:\d{2}/.test(toDateTime ?? '');
+    // Leave-level overlap uses whole Sri Lanka calendar days (leave from/to dates may be stored
+    // at any time of day). The exact date/time window is applied to each session below.
     const prismaFrom =
       hasDateFilter && fromDate
-        ? hasTimeInFilter
-          ? new Date((fromDateTime ?? '').replace(/T.*/, '') + 'T00:00:00' + SL_OFFSET)
-          : fromDate
+        ? new Date((fromDateTime ?? '').trim().slice(0, 10) + 'T00:00:00' + SL_OFFSET)
         : undefined;
     const prismaTo =
       hasDateFilter && toDate
-        ? hasTimeInFilter
-          ? new Date((toDateTime ?? '').replace(/T.*/, '') + 'T23:59:59.999' + SL_OFFSET)
-          : toDate
+        ? new Date((toDateTime ?? '').trim().slice(0, 10) + 'T23:59:59.999' + SL_OFFSET)
         : undefined;
 
     const leaveWhere: Prisma.DoctorLeaveWhereInput = {
@@ -201,25 +175,7 @@ export const getDoctorLeaveReportService = async ({
       }
     });
 
-    // Time-window filter: when fromDateTime/toDateTime include time (T), only keep leaves
-    // whose time (in Sri Lanka) overlaps the filter's time window (repeating daily).
-    let filteredRecords = records;
-    if (hasTimeInFilter && fromDate && toDate) {
-      const filterFromMins = getMinutesInTimezone(fromDate, SRI_LANKA_TZ);
-      const filterToMins = getMinutesInTimezone(toDate, SRI_LANKA_TZ);
-      filteredRecords = records.filter((rec: { fromDate: Date; toDate: Date }) => {
-        const leaveFromMins = getMinutesInTimezone(
-          rec.fromDate instanceof Date ? rec.fromDate : new Date(rec.fromDate),
-          SRI_LANKA_TZ
-        );
-        const leaveToMins = getMinutesInTimezone(
-          rec.toDate instanceof Date ? rec.toDate : new Date(rec.toDate),
-          SRI_LANKA_TZ
-        );
-        // Overlap: leave [a,b] overlaps filter [x,y] iff a <= y && b >= x
-        return leaveFromMins <= filterToMins && leaveToMins >= filterFromMins;
-      });
-    }
+    const filteredRecords = records;
 
     // Resolve session details, then explode into 1 row per leave-session
     const allSessionIds = new Set<string>();
@@ -244,6 +200,10 @@ export const getDoctorLeaveReportService = async ({
       const datedSessionWhere: Prisma.SessionWhereInput = {
         id: { in: Array.from(allSessionIds) }
       };
+      // Only sessions that fall inside the selected date/time range (Session.startTime is a real instant).
+      if (fromDate && toDate) {
+        datedSessionWhere.startTime = { gte: fromDate, lte: toDate };
+      }
       if (locationId && locationId !== '__all__' && locationId !== '') {
         datedSessionWhere.locationId = locationId;
       }
@@ -277,8 +237,14 @@ export const getDoctorLeaveReportService = async ({
     const DAY_ABBR = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const formatTime = (d: Date): string => {
       const date = d instanceof Date ? d : new Date(d);
-      const h = date.getHours();
-      const m = date.getMinutes();
+      const tp = new Intl.DateTimeFormat('en-US', {
+        timeZone: SRI_LANKA_TZ,
+        hour: 'numeric',
+        minute: '2-digit',
+        hourCycle: 'h23'
+      }).formatToParts(date);
+      const h = parseInt(tp.find((p) => p.type === 'hour')?.value ?? '0', 10) % 24;
+      const m = parseInt(tp.find((p) => p.type === 'minute')?.value ?? '0', 10);
       const ampm = h >= 12 ? 'PM' : 'AM';
       const hour12 = h % 12 || 12;
       return `${String(hour12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
@@ -298,7 +264,7 @@ export const getDoctorLeaveReportService = async ({
         const s = sessionMap.get(sessionId);
         if (!s) continue;
         const date = s.date instanceof Date ? s.date : new Date(s.date);
-        const day = DAY_ABBR[date.getDay()] ?? '';
+        const day = DAY_ABBR[date.getUTCDay()] ?? '';
         const range = `${formatTime(s.startTime)}-${formatTime(s.endTime)}`;
         flattenedRows.push({
           ...rec,

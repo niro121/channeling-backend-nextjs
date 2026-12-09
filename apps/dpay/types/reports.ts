@@ -189,6 +189,7 @@ export type AdmissionListReportRow = {
   id: string;
   billNumber: string;
   bxtNumber: string;
+  mrn: string;
   patientName: string;
   patientNicPhone: string;
   patientAddress: string;
@@ -212,6 +213,7 @@ export type AdmissionListReportResult = {
 export type AdmissionListReportExportRow = {
   billNumber: string;
   bxtNumber: string;
+  mrn: string;
   patientName: string;
   patientNicPhone: string;
   patientAddress: string;

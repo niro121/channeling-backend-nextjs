@@ -5,20 +5,35 @@ import { logActivityNonBlocking } from '@/lib/activity-log';
 import { getAuditUser } from '@/lib/audit-user';
 import { requirePermission } from '@/lib/server-permissions';
 import { getRosterLeavePreview } from '@/lib/helpers/roster/leave-roster-soft-warn.helper';
+import {
+  allocateRange,
+  listAllocatableAssignments,
+  previewAllocateRange
+} from '@/services/roster-services/allocate-range.service';
 import { generateAutoAssignDraftCells } from '@/services/roster-services/auto-assign-roster.service';
 import {
-  copyPreviousMonthRoster,
-  copyPreviousWeekRoster,
+  clearShiftRosterDrafts,
+  copyFromPreviousPeriod,
   deleteShiftRosterStaffAllocations,
+  countPendingHolidayDutiesForPublish,
   fillNewRosterDraft,
-  fillOldRosterDraft,
   getShiftRosterStaffHistory,
   loadRoster,
+  previewClearShiftRosterDrafts,
+  previewCopyFromPreviousPeriod,
   publishRoster,
-  saveRosterAllocationDraft,
-  toggleRosterAllocationLeave
+  removeRosterAllocationDraft,
+  saveRosterAllocationDraft
 } from '@/services/roster-services/shift-roster.service';
 import type {
+  AllocatableAssignment,
+  AllocateRangePreview,
+  AllocateRangeRequest,
+  AllocateRangeResult,
+  ClearShiftRosterDraftsData,
+  ClearShiftRosterDraftsRequest,
+  CopyFromPreviousPeriodData,
+  CopyFromPreviousPeriodRequest,
   DeleteShiftRosterStaffAllocationsPayload,
   GetRosterLeavePreviewInput,
   LoadRosterParams,
@@ -26,8 +41,7 @@ import type {
   RosterLeavePreview,
   SaveRosterAllocationDraftPayload,
   ShiftRosterExportScope,
-  ShiftRosterHistoryEntry,
-  ToggleRosterAllocationLeavePayload
+  ShiftRosterHistoryEntry
 } from '@/types/roster';
 
 type RosterWorkflowPayload = {
@@ -37,7 +51,8 @@ type RosterWorkflowPayload = {
   fromDate: string;
   toDate: string;
   acknowledgedWarnings?: boolean;
-  markLeaveOnApprovedLeave?: boolean;
+  /** Fill from Assignments: also use active Fixed assignments with Auto Assign off. */
+  includeManual?: boolean;
 };
 
 function softAckErrors(error?: {
@@ -199,56 +214,6 @@ export async function saveRosterAllocationDraftAction(
   }
 }
 
-export async function toggleRosterAllocationLeaveAction(
-  data: ToggleRosterAllocationLeavePayload
-) {
-  await requirePermission('shift-roster', 'edit');
-  try {
-    const auditUser = await getAuditUser();
-    const result = await toggleRosterAllocationLeave(data, auditUser);
-
-    if (!result.success) {
-      return {
-        isError: true,
-        data: {},
-        errors:
-          result.error?.issues ?? {
-            message:
-              result.error?.message ??
-              'Something went wrong. Please try again later'
-          }
-      };
-    }
-
-    if (auditUser?.id) {
-      logActivityNonBlocking({
-        userId: auditUser.id,
-        action: 'shift.rosterAllocation.leaveToggled',
-        entityType: 'RosterAllocation',
-        entityId: result.data?.id,
-        importance: 'medium',
-        metadata: { isLeave: result.data?.isLeave ?? false }
-      });
-    }
-
-    revalidatePath('/shift-roster');
-    return {
-      isError: false,
-      data: { saved: true, id: result.data?.id, isLeave: result.data?.isLeave },
-      errors: {}
-    };
-  } catch (error: any) {
-    console.error('toggleRosterAllocationLeaveAction error:', error);
-    return {
-      isError: true,
-      data: null,
-      errors: {
-        message: error.message ?? 'Something went wrong. Please try again later'
-      }
-    };
-  }
-}
-
 export async function fillNewRosterDraftAction(data: RosterWorkflowPayload) {
   await requirePermission('shift-roster', 'add');
   try {
@@ -289,7 +254,7 @@ export async function fillNewRosterDraftAction(data: RosterWorkflowPayload) {
   }
 }
 
-/** Shift Assignment → Auto Assign All (same E1 generator as Fill New). */
+/** Shift Assignment → Auto Assign All (same E1 generator as Fill from Assignments). */
 export async function autoAssignRosterDraftAction(data: {
   fromDate: string;
   toDate: string;
@@ -298,7 +263,6 @@ export async function autoAssignRosterDraftAction(data: {
   roster?: string;
   assignmentIds?: string[];
   acknowledgedWarnings?: boolean;
-  markLeaveOnApprovedLeave?: boolean;
 }) {
   await requirePermission('shift-roster', 'add');
   try {
@@ -350,6 +314,241 @@ export async function autoAssignRosterDraftAction(data: {
   }
 }
 
+/**
+ * Grid "Fill this row": write draft duties for one staff member's empty days from
+ * their standing assignments, regardless of the Auto Assign flag (the manager asked
+ * for it explicitly). Same generator and rules as Fill from Assignments.
+ */
+export async function fillRosterRowAction(data: {
+  staffId: string;
+  staffName: string;
+  staffCode: string;
+  fromDate: string;
+  toDate: string;
+  /** Optional: one duty place for every filled day. Omit to keep the staff member's own department. */
+  dutyLocationDepartmentId?: string | null;
+  dutyZoneId?: string | null;
+  dutyRoomId?: string | null;
+  supervisorId?: string | null;
+}) {
+  await requirePermission('shift-roster', 'add');
+  try {
+    if (!data.staffId?.trim()) {
+      return {
+        isError: true,
+        data: null,
+        errors: { message: 'Staff member is required' }
+      };
+    }
+    const auditUser = await getAuditUser();
+    const result = await generateAutoAssignDraftCells(
+      {
+        fromDate: data.fromDate,
+        toDate: data.toDate,
+        staffId: data.staffId,
+        includeManual: true,
+        dutyLocationDepartmentId: data.dutyLocationDepartmentId || null,
+        dutyZoneId: data.dutyZoneId || null,
+        dutyRoomId: data.dutyRoomId || null,
+        supervisorId: data.supervisorId || null,
+        acknowledgedWarnings: true,
+        strategy: 'fixed'
+      },
+      auditUser
+    );
+
+    if (!result.success) {
+      return {
+        isError: true,
+        data: null,
+        errors: softAckErrors(result.error)
+      };
+    }
+
+    if (auditUser?.id) {
+      logActivityNonBlocking({
+        userId: auditUser.id,
+        action: 'shift.rosterRow.filled',
+        entityType: 'RosterAllocation',
+        importance: 'medium',
+        metadata: {
+          staffId: data.staffId,
+          staffCode: data.staffCode,
+          staffName: data.staffName,
+          fromDate: data.fromDate,
+          toDate: data.toDate,
+          dutyPlaceOverridden: Boolean(data.dutyLocationDepartmentId),
+          dutyLocationDepartmentId: data.dutyLocationDepartmentId || null,
+          dutyZoneId: data.dutyZoneId || null,
+          dutyRoomId: data.dutyRoomId || null,
+          supervisorId: data.supervisorId || null,
+          created: result.data?.created ?? 0,
+          skippedHardFail: result.data?.skippedHardFail ?? 0
+        }
+      });
+    }
+
+    revalidatePath('/shift-roster');
+    revalidatePath('/duty-roster');
+    return { isError: false, data: result.data ?? null, errors: {} };
+  } catch (error: any) {
+    console.error('fillRosterRowAction error:', error);
+    return {
+      isError: true,
+      data: null,
+      errors: { message: error.message ?? 'Failed to fill the roster row' }
+    };
+  }
+}
+
+/** Header "Allocate Shift": the active Fixed assignments that touch the loaded period. */
+export async function listAllocatableAssignmentsAction(data: {
+  fromDate: string;
+  toDate: string;
+}): Promise<{
+  isError: boolean;
+  data: AllocatableAssignment[] | null;
+  errors: Record<string, string | undefined>;
+}> {
+  try {
+    await requirePermission('shift-roster', 'add');
+    const result = await listAllocatableAssignments(data);
+    if (!result.success || !result.data) {
+      return {
+        isError: true,
+        data: null,
+        errors: { message: result.error?.message ?? 'Failed to load assignments' }
+      };
+    }
+    return { isError: false, data: result.data, errors: {} };
+  } catch (error: any) {
+    console.error('listAllocatableAssignmentsAction error:', error);
+    return {
+      isError: true,
+      data: null,
+      errors: { message: error.message ?? 'Failed to load assignments' }
+    };
+  }
+}
+
+/** Header "Allocate Shift": day-by-day preview. Read-only, nothing is saved. */
+export async function previewAllocateRangeAction(
+  data: AllocateRangeRequest
+): Promise<{
+  isError: boolean;
+  data: AllocateRangePreview | null;
+  errors: Record<string, string | undefined>;
+}> {
+  try {
+    await requirePermission('shift-roster', 'add');
+    const result = await previewAllocateRange(data);
+    if (!result.success || !result.data) {
+      return {
+        isError: true,
+        data: null,
+        errors: { message: result.error?.message ?? 'Failed to preview the days' }
+      };
+    }
+    return { isError: false, data: result.data, errors: {} };
+  } catch (error: any) {
+    console.error('previewAllocateRangeAction error:', error);
+    return {
+      isError: true,
+      data: null,
+      errors: { message: error.message ?? 'Failed to preview the days' }
+    };
+  }
+}
+
+/** Header "Allocate Shift": write draft duties for the ticked days. */
+export async function allocateRangeAction(data: AllocateRangeRequest): Promise<{
+  isError: boolean;
+  data: AllocateRangeResult | null;
+  errors: Record<string, string | undefined>;
+}> {
+  await requirePermission('shift-roster', 'add');
+  try {
+    const auditUser = await getAuditUser();
+    const result = await allocateRange(data, auditUser);
+    if (!result.success || !result.data) {
+      return {
+        isError: true,
+        data: null,
+        errors: { message: result.error?.message ?? 'Failed to allocate the days' }
+      };
+    }
+
+    if (auditUser?.id) {
+      logActivityNonBlocking({
+        userId: auditUser.id,
+        action: 'shift.rosterRange.allocated',
+        entityType: 'RosterAllocation',
+        importance: 'medium',
+        metadata: {
+          mode: data.mode,
+          staffId: data.staffId,
+          assignmentId: data.assignmentId ?? null,
+          shiftTypeId: data.shiftTypeId ?? null,
+          fromDate: data.fromDate,
+          toDate: data.toDate,
+          requestedDays: data.dates?.length ?? 0,
+          created: result.data.created,
+          failed: result.data.failed,
+          dutyLocationDepartmentId: data.dutyLocationDepartmentId ?? null,
+          dutyZoneId: data.dutyZoneId ?? null,
+          dutyRoomId: data.dutyRoomId ?? null,
+          supervisorId: data.supervisorId ?? null
+        }
+      });
+    }
+
+    revalidatePath('/shift-roster');
+    revalidatePath('/duty-roster');
+    return { isError: false, data: result.data, errors: {} };
+  } catch (error: any) {
+    console.error('allocateRangeAction error:', error);
+    return {
+      isError: true,
+      data: null,
+      errors: { message: error.message ?? 'Failed to allocate the days' }
+    };
+  }
+}
+
+export async function checkPublishRosterPendingHolidaysAction(
+  data: RosterWorkflowPayload
+) {
+  await requirePermission('shift-roster', 'edit');
+  try {
+    const result = await countPendingHolidayDutiesForPublish(data);
+    if (!result.success || !result.data) {
+      return {
+        isError: true,
+        data: null as {
+          pendingHolidayCount: number;
+          hasDraftPeriod: boolean;
+        } | null,
+        errors: {
+          message: result.error?.message ?? 'Failed to check pending holiday duties'
+        }
+      };
+    }
+    return { isError: false, data: result.data, errors: {} };
+  } catch (error: any) {
+    console.error('checkPublishRosterPendingHolidaysAction error:', error);
+    return {
+      isError: true,
+      data: null as {
+        pendingHolidayCount: number;
+        hasDraftPeriod: boolean;
+      } | null,
+      errors: {
+        message: error.message ?? 'Failed to check pending holiday duties'
+      }
+    };
+  }
+}
+
 export async function publishRosterAction(data: RosterWorkflowPayload) {
   await requirePermission('shift-roster', 'edit');
   try {
@@ -389,85 +588,165 @@ export async function publishRosterAction(data: RosterWorkflowPayload) {
   }
 }
 
-async function handleCopyAction(
-  action: 'previousWeek' | 'previousMonth' | 'fillOld',
-  data: RosterWorkflowPayload
-) {
-  await requirePermission('shift-roster', 'add');
-  const auditUser = await getAuditUser();
-  const result =
-    action === 'previousWeek'
-      ? await copyPreviousWeekRoster(data, auditUser)
-      : action === 'previousMonth'
-        ? await copyPreviousMonthRoster(data, auditUser)
-        : await fillOldRosterDraft(data, auditUser);
+type RosterActionError = Record<string, string | string[] | boolean | undefined>;
 
-  if (!result.success) {
-    return {
-      isError: true,
-      data: null,
-      errors: softAckErrors(result.error)
-    };
-  }
-  const copyData =
-    'data' in result && result.data
-      ? result.data
-      : { copied: 0, skipped: 0 };
-
-  if (auditUser?.id) {
-    logActivityNonBlocking({
-      userId: auditUser.id,
-      action:
-        action === 'previousWeek'
-          ? 'shift.roster.copiedPreviousWeek'
-          : action === 'previousMonth'
-            ? 'shift.roster.copiedPreviousMonth'
-            : 'shift.roster.filledOld',
-      entityType: 'ShiftRoster',
-      importance: 'high',
-      metadata: { copied: copyData.copied, skipped: copyData.skipped, ...data }
-    });
-  }
-
-  revalidatePath('/shift-roster');
-  return { isError: false, data: copyData, errors: {} };
-}
-
-export async function copyPreviousWeekRosterAction(data: RosterWorkflowPayload) {
+/** Toolbar "Copy from previous period" preview. Same rules as the save; nothing is written. */
+export async function previewCopyFromPreviousPeriodAction(
+  data: CopyFromPreviousPeriodRequest
+): Promise<{
+  isError: boolean;
+  data: CopyFromPreviousPeriodData | null;
+  errors: RosterActionError;
+}> {
   try {
-    return await handleCopyAction('previousWeek', data);
+    await requirePermission('shift-roster', 'add');
+    const auditUser = await getAuditUser();
+    const result = await previewCopyFromPreviousPeriod(data, auditUser);
+    if (!result.success || !result.data) {
+      return {
+        isError: true,
+        data: null,
+        errors: softAckErrors(result.error)
+      };
+    }
+    return { isError: false, data: result.data, errors: {} };
   } catch (error: any) {
-    console.error('copyPreviousWeekRosterAction error:', error);
+    console.error('previewCopyFromPreviousPeriodAction error:', error);
     return {
       isError: true,
       data: null,
-      errors: { message: error.message ?? 'Failed to copy previous week roster' }
+      errors: { message: error.message ?? 'Failed to preview the copy' }
     };
   }
 }
 
-export async function copyPreviousMonthRosterAction(data: RosterWorkflowPayload) {
+/** Toolbar "Copy from previous period": copies duties onto the loaded range as drafts. */
+export async function copyFromPreviousPeriodAction(
+  data: CopyFromPreviousPeriodRequest
+): Promise<{
+  isError: boolean;
+  data: CopyFromPreviousPeriodData | null;
+  errors: RosterActionError;
+}> {
   try {
-    return await handleCopyAction('previousMonth', data);
+    await requirePermission('shift-roster', 'add');
+    const auditUser = await getAuditUser();
+    const result = await copyFromPreviousPeriod(data, auditUser);
+    if (!result.success || !result.data) {
+      return {
+        isError: true,
+        data: null,
+        errors: softAckErrors(result.error)
+      };
+    }
+
+    if (auditUser?.id) {
+      logActivityNonBlocking({
+        userId: auditUser.id,
+        action: 'shift.roster.copiedFromPeriod',
+        entityType: 'ShiftRoster',
+        importance: 'high',
+        metadata: {
+          ...data,
+          sourceFrom: result.data.sourceFrom,
+          sourceTo: result.data.sourceTo,
+          copied: result.data.copied,
+          skipped: result.data.skipped
+        }
+      });
+    }
+
+    revalidatePath('/shift-roster');
+    revalidatePath('/duty-roster');
+    return { isError: false, data: result.data, errors: {} };
   } catch (error: any) {
-    console.error('copyPreviousMonthRosterAction error:', error);
+    console.error('copyFromPreviousPeriodAction error:', error);
     return {
       isError: true,
       data: null,
-      errors: { message: error.message ?? 'Failed to copy previous month roster' }
+      errors: {
+        message: error.message ?? 'Failed to copy from the previous period'
+      }
     };
   }
 }
 
-export async function fillOldRosterDraftAction(data: RosterWorkflowPayload) {
+/** Counts the draft duties "Clear drafts for this range" would remove. Nothing is deleted. */
+export async function previewClearShiftRosterDraftsAction(
+  data: ClearShiftRosterDraftsRequest
+): Promise<{
+  isError: boolean;
+  data: ClearShiftRosterDraftsData | null;
+  errors: RosterActionError;
+}> {
   try {
-    return await handleCopyAction('fillOld', data);
+    await requirePermission('shift-roster', 'delete');
+    const result = await previewClearShiftRosterDrafts(data);
+    if (!result.success || !result.data) {
+      return {
+        isError: true,
+        data: null,
+        errors: softAckErrors(result.error)
+      };
+    }
+    return { isError: false, data: result.data, errors: {} };
   } catch (error: any) {
-    console.error('fillOldRosterDraftAction error:', error);
+    console.error('previewClearShiftRosterDraftsAction error:', error);
     return {
       isError: true,
       data: null,
-      errors: { message: error.message ?? 'Failed to fill old roster draft' }
+      errors: { message: error.message ?? 'Failed to count the draft duties' }
+    };
+  }
+}
+
+/**
+ * Toolbar "Clear drafts for this range". Removes Shift Roster draft duties only;
+ * published, amended and other-module duties are never touched (enforced in the service).
+ */
+export async function clearShiftRosterDraftsAction(
+  data: ClearShiftRosterDraftsRequest
+): Promise<{
+  isError: boolean;
+  data: ClearShiftRosterDraftsData | null;
+  errors: RosterActionError;
+}> {
+  try {
+    await requirePermission('shift-roster', 'delete');
+    const auditUser = await getAuditUser();
+    const result = await clearShiftRosterDrafts(data);
+    if (!result.success || !result.data) {
+      return {
+        isError: true,
+        data: null,
+        errors: softAckErrors(result.error)
+      };
+    }
+
+    if (auditUser?.id) {
+      logActivityNonBlocking({
+        userId: auditUser.id,
+        action: 'shift.roster.draftsCleared',
+        entityType: 'ShiftRoster',
+        importance: 'high',
+        metadata: {
+          ...data,
+          deletedCount: result.data.deletedCount,
+          staffCount: result.data.staffCount,
+          skippedLockedCount: result.data.skippedLockedCount
+        }
+      });
+    }
+
+    revalidatePath('/shift-roster');
+    revalidatePath('/duty-roster');
+    return { isError: false, data: result.data, errors: {} };
+  } catch (error: any) {
+    console.error('clearShiftRosterDraftsAction error:', error);
+    return {
+      isError: true,
+      data: null,
+      errors: { message: error.message ?? 'Failed to clear the draft duties' }
     };
   }
 }
@@ -502,7 +781,6 @@ export async function getRosterLeavePreviewAction(
       staffId: input.staffId,
       date,
       startTime: input.startTime,
-      endTime: input.endTime,
       staffLabel: input.staffLabel
     });
     return { isError: false, data, errors: {} };
@@ -579,6 +857,59 @@ export async function deleteShiftRosterStaffAllocationsAction(
       data: null,
       errors: {
         message: error.message ?? 'Something went wrong. Please try again later'
+      }
+    };
+  }
+}
+
+/** Details sheet → Remove duty. Draft Shift Roster duties only (enforced in the service). */
+export async function removeRosterAllocationDraftAction(input: {
+  allocationId: string;
+  staffName?: string;
+  staffCode?: string;
+  rosterDate?: string;
+}) {
+  await requirePermission('shift-roster', 'delete');
+  try {
+    const auditUser = await getAuditUser();
+    const result = await removeRosterAllocationDraft(input.allocationId);
+
+    if (!result.success) {
+      return {
+        isError: true,
+        data: null,
+        errors: {
+          message:
+            result.error?.message ?? 'Roster allocation could not be removed.'
+        }
+      };
+    }
+
+    if (auditUser?.id) {
+      logActivityNonBlocking({
+        userId: auditUser.id,
+        action: 'shift.rosterAllocation.deleted',
+        entityType: 'RosterAllocation',
+        entityId: input.allocationId,
+        importance: 'high',
+        metadata: {
+          staffName: input.staffName,
+          staffCode: input.staffCode,
+          rosterDate: input.rosterDate
+        }
+      });
+    }
+
+    revalidatePath('/shift-roster');
+    revalidatePath('/duty-roster');
+    return { isError: false, data: { removed: true }, errors: {} };
+  } catch (error: any) {
+    console.error('removeRosterAllocationDraftAction error:', error);
+    return {
+      isError: true,
+      data: null,
+      errors: {
+        message: error.message ?? 'Roster allocation could not be removed.'
       }
     };
   }

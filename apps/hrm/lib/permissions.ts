@@ -54,10 +54,12 @@ export const ROUTE_TO_RESOURCE: Record<string, string> = {
   '/holiday-calendar': 'holiday-calendar',
   '/designations': 'designations',
   '/staff-grades': 'staff-grades',
+  '/staff-categories': 'staff-categories',
   '/staff-specialities': 'staff-specialities',
   '/change-staff': 'change-staff',
   '/manage-rosters': 'manage-rosters',
   // Roster & Shifts
+  '/roster-shifts': 'shift-roster',
   '/shift-roster': 'shift-roster',
   '/shift-types': 'shift-roster',
   '/shift-assignment': 'shift-roster',
@@ -98,6 +100,11 @@ export const ROUTE_TO_RESOURCE: Record<string, string> = {
   '/interview-schedule': 'recruitment',
   '/evaluation': 'recruitment',
   '/appointment-letters': 'recruitment',
+  // Performance
+  '/performance-evaluations': 'performance',
+  '/probation-reviews': 'performance',
+  '/confirmation-reviews': 'performance',
+  '/promotions': 'performance',
   // Reports
   '/reports': 'reports',
   '/reports/department': 'reports',
@@ -107,6 +114,7 @@ export const ROUTE_TO_RESOURCE: Record<string, string> = {
   '/reports/overtime': 'reports',
   '/reports/leave': 'reports',
   '/reports/statistical': 'reports',
+  '/leave': 'leave-application',
   '/leave-types': 'leave-types',
   '/leave-entitlement': 'leave-entitlement',
   '/leave-management': 'leave-management',
@@ -120,6 +128,8 @@ export const ROUTE_TO_RESOURCE: Record<string, string> = {
   '/locations': 'organizations',
   '/zones': 'organizations',
   '/rooms': 'organizations',
+  // Settings (shared resource for future settings modules)
+  '/timeframe-policy': 'settings',
 };
 
 export const ROUTE_REQUIRED_ACTION: Partial<Record<string, string>> = {};

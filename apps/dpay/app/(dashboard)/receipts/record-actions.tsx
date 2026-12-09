@@ -121,7 +121,7 @@ export function ReceiptRecordActions({ row }: ReceiptRecordActionsProps) {
       </Button>
       {canCancel && (
         <CancelActionButton
-          title="Cancel receipt"
+          title="Request receipt cancellation"
           onClick={() => setCancelOpen(true)}
         />
       )}
@@ -133,6 +133,7 @@ export function ReceiptRecordActions({ row }: ReceiptRecordActionsProps) {
         amountPaid={item.amountPaid}
         billNumber={item.billNumber}
         originalPaymentMethod={item.paymentMethod}
+        originalPaymentDetails={item}
       />
     </div>
   );

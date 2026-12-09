@@ -84,8 +84,22 @@ export type DutyBucketCard = {
   toIso: string;
   dutyCount: number;
   staffCount: number;
+  /** Duties flagged leave or covered by approved leave. */
+  leaveCount: number;
+  /** Duties that fall on a gazetted holiday day. */
+  holidayDutyCount: number;
+  /** Gazetted holiday name for a single-day card (Days view). */
+  holidayName: string | null;
   rows: DutyRosterRow[];
 };
+
+function leaveCountFor(rows: DutyRosterRow[]): number {
+  return rows.filter((row) => row.isLeave || row.hasApprovedLeave).length;
+}
+
+function holidayDutyCountFor(rows: DutyRosterRow[]): number {
+  return rows.filter((row) => Boolean(row.holidayName)).length;
+}
 
 function rowDateKey(row: DutyRosterRow): string {
   return String(row.date ?? '').slice(0, 10);
@@ -109,13 +123,15 @@ function staffCountFor(rows: DutyRosterRow[]): number {
 /** One card per calendar day in the month of `dutyDate`. */
 export function buildDutyDayCards(
   dutyDate: Date,
-  rows: DutyRosterRow[]
+  rows: DutyRosterRow[],
+  holidayByDay: Record<string, string> = {}
 ): DutyBucketCard[] {
   const from = startOfMonth(dutyDate);
   const to = endOfMonth(dutyDate);
   return eachDayOfInterval({ start: from, end: to }).map((day) => {
     const iso = format(day, 'yyyy-MM-dd');
     const dayRows = filterRowsInRange(rows, iso, iso);
+    const holidayName = holidayByDay[iso] ?? null;
     return {
       id: iso,
       label: format(day, 'dd'),
@@ -124,6 +140,9 @@ export function buildDutyDayCards(
       toIso: iso,
       dutyCount: dayRows.length,
       staffCount: staffCountFor(dayRows),
+      leaveCount: leaveCountFor(dayRows),
+      holidayDutyCount: holidayName ? dayRows.length : 0,
+      holidayName,
       rows: dayRows
     };
   });
@@ -157,6 +176,9 @@ export function buildDutyWeekCards(
       toIso,
       dutyCount: weekRows.length,
       staffCount: staffCountFor(weekRows),
+      leaveCount: leaveCountFor(weekRows),
+      holidayDutyCount: holidayDutyCountFor(weekRows),
+      holidayName: null,
       rows: weekRows
     });
     cursor = addDays(cursor, 7);
@@ -187,6 +209,9 @@ export function buildDutyMonthCards(
       toIso,
       dutyCount: monthRows.length,
       staffCount: staffCountFor(monthRows),
+      leaveCount: leaveCountFor(monthRows),
+      holidayDutyCount: holidayDutyCountFor(monthRows),
+      holidayName: null,
       rows: monthRows
     };
   });

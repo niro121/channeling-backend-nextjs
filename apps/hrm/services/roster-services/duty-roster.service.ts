@@ -7,16 +7,28 @@ import type { AuditUser } from '@/lib/audit-user';
 import { toAuditUser } from '@/lib/audit-user';
 import { resolveAuthUsers } from '@/lib/helpers/resolve-auth-users.helper';
 import { buildManageRosterFilterOptions } from '@/lib/helpers/roster/manage-roster-filter-options.helper';
-import { assertLeaveSoftWarn } from '@/lib/helpers/roster/leave-roster-soft-warn.helper';
+import {
+  approvedLeaveHitsCoverDuty,
+  assertLeaveSoftWarn,
+  loadApprovedLeaveHitsByStaffInRange
+} from '@/lib/helpers/roster/leave-roster-soft-warn.helper';
 import { assertWeeklyOffSoftWarn } from '@/lib/helpers/roster/weekly-off-soft-warn.helper';
-import { assertStaffDayShiftLimit } from '@/lib/helpers/roster/shifts-per-person-per-day.helper';
-import { shiftsOverlap } from '@/lib/helpers/roster/shift-time-overlap.helper';
+import {
+  assertStaffDayShiftLimit,
+  getShiftsPerPersonPerDayLimit
+} from '@/lib/helpers/roster/shifts-per-person-per-day.helper';
+import { assignmentEffectiveToLowerBound } from '@/lib/helpers/attendance/attendance-timezone.helper';
+import { isDutyInsideStandingWindow } from '@/lib/helpers/roster/roster-day-rules';
+import { assertDutyTimeRules } from '@/lib/helpers/roster/roster-duty-time.helper';
 import { getDepartmentOptions } from '@/services/organization-services/department.service';
 import { getRoomOptions } from '@/services/organization-services/room.service';
+import { getDesignationOptions } from '@/services/hr-admin-services/designation.service';
+import { getStaffGradeOptions } from '@/services/hr-admin-services/staff-grade.service';
 import { saveRosterAllocationDraft } from '@/services/roster-services/shift-roster.service';
 import { getInstitutionName } from '@/types/institution';
 import type {
   DutyAttendance,
+  DutyConflictPreview,
   DutyRosterFilterOptions,
   DutyRosterFormOptions,
   DutyRosterHistoryEntry,
@@ -75,6 +87,106 @@ function todayIso(): string {
   return isoDate(new Date());
 }
 
+function mergeMasterWithLegacy(
+  master: RosterFilterOption[],
+  legacyValues: Array<string | null | undefined>
+): RosterFilterOption[] {
+  const byId = new Map<string, RosterFilterOption>();
+  for (const row of master) {
+    const id = row.id.trim();
+    if (!id) continue;
+    byId.set(id, { id, name: row.name });
+  }
+  for (const raw of legacyValues) {
+    const id = (raw ?? '').trim();
+    if (!id || byId.has(id)) continue;
+    byId.set(id, { id, name: id });
+  }
+  return [...byId.values()].sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+  );
+}
+
+function matchesOrgFilter(
+  stored: string | null | undefined,
+  filterValue: string,
+  nameById: Map<string, string>
+): boolean {
+  const value = (stored ?? '').trim();
+  if (!value) return false;
+  if (value === filterValue) return true;
+  const filterName = nameById.get(filterValue)?.trim();
+  if (filterName && value === filterName) return true;
+  return false;
+}
+
+/**
+ * Staff ids matching Designation / Staff Grade masters (id or legacy name).
+ * Returns null when neither filter is set.
+ */
+async function resolveStaffIdsForOrgFilters(params: {
+  designation?: string;
+  staffGrade?: string;
+}): Promise<string[] | null> {
+  const designation = params.designation?.trim() || '';
+  const staffGrade = params.staffGrade?.trim() || '';
+  if (!designation && !staffGrade) return null;
+
+  const [designationRes, staffGradeRes, staff] = await Promise.all([
+    getDesignationOptions(),
+    getStaffGradeOptions(),
+    prisma.staff.findMany({
+      where: { status: 1 },
+      select: {
+        id: true,
+        employmentDetails: true,
+        shiftAssignments: {
+          where: { status: 'active' },
+          take: 1,
+          orderBy: { effectiveFrom: 'desc' },
+          select: { designation: true }
+        }
+      }
+    })
+  ]);
+
+  const designationNameById = new Map(
+    (designationRes.data ?? []).map((row) => [row.id, row.name])
+  );
+  const staffGradeNameById = new Map(
+    (staffGradeRes.data ?? []).map((row) => [row.id, row.name])
+  );
+
+  return staff
+    .filter((row) => {
+      const employment = (
+        row.employmentDetails as {
+          employment?: {
+            staffDesignation?: string | null;
+            staffGrade?: string | null;
+          };
+        } | null
+      )?.employment;
+      if (designation) {
+        const stored =
+          row.shiftAssignments[0]?.designation?.trim() ||
+          employment?.staffDesignation?.trim() ||
+          '';
+        if (!matchesOrgFilter(stored, designation, designationNameById)) {
+          return false;
+        }
+      }
+      if (staffGrade) {
+        const stored = employment?.staffGrade?.trim() || '';
+        if (!matchesOrgFilter(stored, staffGrade, staffGradeNameById)) {
+          return false;
+        }
+      }
+      return true;
+    })
+    .map((row) => row.id);
+}
+
 function publishedLockError(): {
   success: false;
   error: {
@@ -105,6 +217,7 @@ type AllocationWithShift = {
   department: string;
   unit: string;
   roster: string;
+  shiftRosterId: string;
   status: string;
   isLeave: boolean;
   dutyLocation: string;
@@ -140,10 +253,18 @@ function compareDutyRowsByStaffThenShift(a: DutyRosterRow, b: DutyRosterRow) {
   return (a.startTime ?? '').localeCompare(b.startTime ?? '');
 }
 
-function mapDutyRow(record: AllocationWithShift & {
-  createdUser?: DutyRosterRow['createdUser'];
-  updatedUser?: DutyRosterRow['updatedUser'];
-}): DutyRosterRow {
+function mapDutyRow(
+  record: AllocationWithShift & {
+    createdUser?: DutyRosterRow['createdUser'];
+    updatedUser?: DutyRosterRow['updatedUser'];
+  },
+  publishedPeriodIds: ReadonlySet<string>
+): DutyRosterRow {
+  const status = record.status as RosterAllocationStatus;
+  const writeLocked =
+    status === 'published' ||
+    status === 'amended' ||
+    publishedPeriodIds.has(record.shiftRosterId);
   return {
     id: record.id,
     staffId: record.staffId,
@@ -164,10 +285,13 @@ function mapDutyRow(record: AllocationWithShift & {
     supervisorName: record.supervisorName,
     allocationSource: record.allocationSource || 'adhoc',
     staffShiftAssignmentId: record.staffShiftAssignmentId,
-    status: record.status as RosterAllocationStatus,
+    status,
+    writeLocked,
     attendance: (record.attendance as DutyAttendance | null) ?? null,
     comments: record.comments,
     isLeave: record.isLeave,
+    hasApprovedLeave: false,
+    holidayName: null,
     date: toIsoString(record.date),
     createdAt: toIsoString(record.createdAt),
     updatedAt: toIsoString(record.updatedAt),
@@ -176,6 +300,69 @@ function mapDutyRow(record: AllocationWithShift & {
     createdUser: record.createdUser ?? null,
     updatedUser: record.updatedUser ?? null
   };
+}
+
+/** Gazetted holidays + approved-leave hits for Duty list / card / dialog badges. */
+async function enrichDutyLeaveAndHoliday(
+  rows: DutyRosterRow[],
+  fromUtc: Date,
+  toUtc: Date,
+  sourceById: Map<
+    string,
+    { staffId: string; date: Date; startTime: string }
+  >
+): Promise<{ rows: DutyRosterRow[]; holidayByDay: Record<string, string> }> {
+  const holidayRows = await prisma.holidayCalendar.findMany({
+    where: { date: { gte: fromUtc, lte: toUtc } },
+    select: { date: true, name: true }
+  });
+  const holidayByDay: Record<string, string> = {};
+  for (const row of holidayRows) {
+    holidayByDay[row.date.toISOString().slice(0, 10)] = row.name;
+  }
+
+  const staffIds = [
+    ...new Set(
+      [...sourceById.values()].map((row) => row.staffId).filter(Boolean)
+    )
+  ];
+  const approvedLeaveByStaff = await loadApprovedLeaveHitsByStaffInRange({
+    staffIds,
+    fromDate: fromUtc,
+    toDate: toUtc
+  });
+
+  const enriched = rows.map((row) => {
+    const source = sourceById.get(row.id);
+    const dateKey = String(row.date ?? '').slice(0, 10);
+    const hasApprovedLeave = source
+      ? approvedLeaveHitsCoverDuty({
+          hits: approvedLeaveByStaff.get(source.staffId) ?? [],
+          date: source.date,
+          startTime: source.startTime
+        })
+      : false;
+    return {
+      ...row,
+      hasApprovedLeave,
+      holidayName: holidayByDay[dateKey] ?? null
+    };
+  });
+
+  return { rows: enriched, holidayByDay };
+}
+
+/** Published Shift Roster period ids among the given allocation period FKs. */
+async function loadPublishedPeriodIdSet(
+  shiftRosterIds: string[]
+): Promise<Set<string>> {
+  const ids = [...new Set(shiftRosterIds.filter(Boolean))];
+  if (ids.length === 0) return new Set();
+  const rows = await prisma.shiftRoster.findMany({
+    where: { id: { in: ids }, status: 'published' },
+    select: { id: true }
+  });
+  return new Set(rows.map((row) => row.id));
 }
 
 async function assertWritableAllocation(allocation: {
@@ -276,6 +463,7 @@ const allocationSelect = {
   department: true,
   unit: true,
   roster: true,
+  shiftRosterId: true,
   status: true,
   isLeave: true,
   dutyLocation: true,
@@ -306,7 +494,8 @@ const allocationSelect = {
 function dutyWhere(
   params: GetDutyRosterParams,
   fromUtc: Date,
-  toUtc: Date
+  toUtc: Date,
+  staffIdsForOrgFilters?: string[] | null
 ): Prisma.RosterAllocationWhereInput {
   const where: Prisma.RosterAllocationWhereInput = {
     date:
@@ -318,7 +507,22 @@ function dutyWhere(
   if (params.unit) where.unit = params.unit;
   if (params.roster) where.roster = params.roster;
   if (params.shiftTypeId) where.shiftTypeId = params.shiftTypeId;
-  if (params.staffId?.trim()) where.staffId = params.staffId.trim();
+
+  const explicitStaffId = params.staffId?.trim() || '';
+  if (staffIdsForOrgFilters) {
+    if (explicitStaffId) {
+      where.staffId = staffIdsForOrgFilters.includes(explicitStaffId)
+        ? explicitStaffId
+        : '__no_match__';
+    } else if (staffIdsForOrgFilters.length === 0) {
+      where.staffId = '__no_match__';
+    } else {
+      where.staffId = { in: staffIdsForOrgFilters };
+    }
+  } else if (explicitStaffId) {
+    where.staffId = explicitStaffId;
+  }
+
   if (params.search?.trim()) {
     const q = params.search.trim();
     where.OR = [
@@ -348,6 +552,7 @@ export async function getDutyRoster(params: GetDutyRosterParams): Promise<{
     records: DutyRosterRow[];
     totalRecords: number;
     summary: DutyRosterSummary;
+    holidayByDay: Record<string, string>;
   };
   message?: string;
   error?: { message?: string };
@@ -365,13 +570,20 @@ export async function getDutyRoster(params: GetDutyRosterParams): Promise<{
       200
     );
     const skip = (pageNumber - 1) * pageSize;
-    const where = dutyWhere(params, fromUtc, toUtc);
+    const orgStaffIds = await resolveStaffIdsForOrgFilters({
+      designation: params.designation,
+      staffGrade: params.staffGrade
+    });
+    const where = dutyWhere(params, fromUtc, toUtc, orgStaffIds);
     const takeLimit = view === 'months' ? 5000 : unpaged ? 2000 : pageSize;
 
     const assignmentWhere: Prisma.StaffShiftAssignmentWhereInput = {
       status: 'active',
       effectiveFrom: { lte: toUtc },
-      OR: [{ effectiveTo: null }, { effectiveTo: { gte: fromUtc } }]
+      OR: [
+        { effectiveTo: null },
+        { effectiveTo: { gte: assignmentEffectiveToLowerBound(fromUtc) } }
+      ]
     };
     if (params.department) assignmentWhere.department = params.department;
     if (params.unit) assignmentWhere.unit = params.unit;
@@ -399,7 +611,28 @@ export async function getDutyRoster(params: GetDutyRosterParams): Promise<{
       ]);
 
     const withUsers = await resolveAuthUsers(records);
-    const mapped = withUsers.map(mapDutyRow).sort(compareDutyRowsByStaffThenShift);
+    const publishedPeriodIds = await loadPublishedPeriodIdSet(
+      records.map((row) => row.shiftRosterId)
+    );
+    const sourceById = new Map(
+      withUsers.map((row) => [
+        row.id,
+        {
+          staffId: row.staffId,
+          date: row.date,
+          startTime: row.shiftType.startTime
+        }
+      ])
+    );
+    const mapped = withUsers
+      .map((row) => mapDutyRow(row, publishedPeriodIds))
+      .sort(compareDutyRowsByStaffThenShift);
+    const { rows: enriched, holidayByDay } = await enrichDutyLeaveAndHoliday(
+      mapped,
+      fromUtc,
+      toUtc,
+      sourceById
+    );
 
     const attendanceCounts = await prisma.rosterAllocation.groupBy({
       by: ['attendance'],
@@ -426,7 +659,12 @@ export async function getDutyRoster(params: GetDutyRosterParams): Promise<{
 
     return {
       success: true,
-      data: { records: mapped, totalRecords, summary },
+      data: {
+        records: enriched,
+        totalRecords,
+        summary,
+        holidayByDay
+      },
       message: 'Duty roster loaded'
     };
   } catch (error: any) {
@@ -446,15 +684,38 @@ export async function getDutyRosterForExport(
 }> {
   try {
     const { fromUtc, toUtc } = resolveDutyUtcRange(params);
+    const orgStaffIds = await resolveStaffIdsForOrgFilters({
+      designation: params.designation,
+      staffGrade: params.staffGrade
+    });
     const records = await prisma.rosterAllocation.findMany({
-      where: dutyWhere(params, fromUtc, toUtc),
+      where: dutyWhere(params, fromUtc, toUtc, orgStaffIds),
       select: allocationSelect,
       orderBy: [{ staffCode: 'asc' }, { date: 'asc' }]
     });
     const recordsWithUsers = await resolveAuthUsers(records);
-    const data = recordsWithUsers
-      .map(mapDutyRow)
+    const publishedPeriodIds = await loadPublishedPeriodIdSet(
+      records.map((row) => row.shiftRosterId)
+    );
+    const sourceById = new Map(
+      recordsWithUsers.map((row) => [
+        row.id,
+        {
+          staffId: row.staffId,
+          date: row.date,
+          startTime: row.shiftType.startTime
+        }
+      ])
+    );
+    const mapped = recordsWithUsers
+      .map((row) => mapDutyRow(row, publishedPeriodIds))
       .sort(compareDutyRowsByStaffThenShift);
+    const { rows: data } = await enrichDutyLeaveAndHoliday(
+      mapped,
+      fromUtc,
+      toUtc,
+      sourceById
+    );
     return {
       data,
       totalRecords: data.length
@@ -472,31 +733,69 @@ export async function getDutyRosterFilterOptions(): Promise<{
   error?: { message?: string };
 }> {
   try {
-    const [departmentRes, roomRes, allocations, shiftTypes, staff] =
-      await Promise.all([
-        getDepartmentOptions(),
-        getRoomOptions(),
-        prisma.rosterAllocation.findMany({
-          select: { roster: true },
-          distinct: ['roster']
-        }),
-        prisma.shiftType.findMany({
-          where: { status: 'active' },
-          orderBy: { name: 'asc' },
-          select: { id: true, name: true, code: true }
-        }),
-        prisma.staff.findMany({
-          where: { status: 1 },
-          orderBy: { name: 'asc' },
-          take: 500,
-          select: { id: true, name: true, code: true, employmentDetails: true }
-        })
-      ]);
+    const [
+      departmentRes,
+      roomRes,
+      designationRes,
+      staffGradeRes,
+      allocations,
+      shiftTypes,
+      staff
+    ] = await Promise.all([
+      getDepartmentOptions(),
+      getRoomOptions(),
+      getDesignationOptions(),
+      getStaffGradeOptions(),
+      prisma.rosterAllocation.findMany({
+        select: { roster: true },
+        distinct: ['roster']
+      }),
+      prisma.shiftType.findMany({
+        where: { status: 'active' },
+        orderBy: { name: 'asc' },
+        select: { id: true, name: true, code: true }
+      }),
+      prisma.staff.findMany({
+        where: { status: 1 },
+        orderBy: { name: 'asc' },
+        take: 500,
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          employmentDetails: true,
+          shiftAssignments: {
+            where: { status: 'active' },
+            take: 1,
+            orderBy: { effectiveFrom: 'desc' },
+            select: { designation: true }
+          }
+        }
+      })
+    ]);
 
     const rosterFilterOptions = await buildManageRosterFilterOptions([
       ...allocations.map((row) => row.roster),
       ...staff.map((row) => row.employmentDetails?.employment?.roster)
     ]);
+
+    const legacyDesignations = staff.map(
+      (row) =>
+        row.shiftAssignments[0]?.designation ||
+        (
+          row.employmentDetails as {
+            employment?: { staffDesignation?: string | null };
+          } | null
+        )?.employment?.staffDesignation
+    );
+    const legacyGrades = staff.map(
+      (row) =>
+        (
+          row.employmentDetails as {
+            employment?: { staffGrade?: string | null };
+          } | null
+        )?.employment?.staffGrade
+    );
 
     return {
       success: true,
@@ -504,6 +803,14 @@ export async function getDutyRosterFilterOptions(): Promise<{
         departments: departmentRes.data ?? [],
         units: roomRes.data ?? [],
         rosters: rosterFilterOptions,
+        designations: mergeMasterWithLegacy(
+          designationRes.data ?? [],
+          legacyDesignations
+        ),
+        staffGrades: mergeMasterWithLegacy(
+          staffGradeRes.data ?? [],
+          legacyGrades
+        ),
         shifts: shiftTypes.map((shift) => ({
           id: shift.id,
           name: shift.code ? `${shift.code} — ${shift.name}` : shift.name
@@ -561,7 +868,8 @@ export async function getDutyRosterFormOptions(): Promise<{
             name: true,
             code: true,
             startTime: true,
-            endTime: true
+            endTime: true,
+            durationHours: true
           }
         }),
         prisma.department.findMany({
@@ -657,7 +965,8 @@ export async function getDutyRosterFormOptions(): Promise<{
           id: shift.id,
           name: shift.code ? `${shift.code} — ${shift.name}` : shift.name,
           startTime: shift.startTime,
-          endTime: shift.endTime
+          endTime: shift.endTime,
+          durationHours: shift.durationHours
         })),
         supervisors: staff.map((record) => ({
           id: record.id,
@@ -725,7 +1034,10 @@ export async function getStaffStandingAssignmentsForDuty(
         staffId: id,
         status: { in: ['active', 'pending'] },
         effectiveFrom: { lt: nextDay },
-        OR: [{ effectiveTo: null }, { effectiveTo: { gte: day } }]
+        OR: [
+          { effectiveTo: null },
+          { effectiveTo: { gte: assignmentEffectiveToLowerBound(day) } }
+        ]
       },
       orderBy: [{ effectiveFrom: 'desc' }],
       select: {
@@ -757,6 +1069,13 @@ export async function getStaffStandingAssignmentsForDuty(
 
     const data: DutyRosterStandingAssignmentOption[] = rows
       .filter((row) => row.shiftType.status === 'active')
+      .filter((row) =>
+        isDutyInsideStandingWindow({
+          dutyDate: day,
+          effectiveFrom: row.effectiveFrom,
+          effectiveTo: row.effectiveTo
+        })
+      )
       .map((row) => {
         const shiftLabel = row.shiftType.code
           ? `${row.shiftType.code} — ${row.shiftType.name}`
@@ -861,6 +1180,175 @@ export async function getDutySwapCandidates(
       error: {
         message: error.message || 'Failed to load swap candidates'
       }
+    };
+  }
+}
+
+export async function getDutyConflictPreview(input: {
+  staffId: string;
+  dutyDate: Date | string;
+  shiftTypeId?: string | null;
+  excludeAllocationId?: string | null;
+}): Promise<{
+  success: boolean;
+  data?: DutyConflictPreview;
+  error?: { message?: string };
+}> {
+  try {
+    const staffId = input.staffId?.trim();
+    if (!staffId || !input.dutyDate) {
+      return {
+        success: true,
+        data: {
+          allocations: [],
+          sameShiftTypeExists: false,
+          dayLimit: 1,
+          existingCount: 0,
+          dayLimitReached: false,
+          blocksSave: false,
+          blockReason: null,
+          infoMessage: null,
+          softWarnMessages: []
+        }
+      };
+    }
+
+    const raw =
+      typeof input.dutyDate === 'string'
+        ? parseISO(String(input.dutyDate).slice(0, 10))
+        : input.dutyDate;
+    const dutyUtc = startOfDay(format(raw, 'yyyy-MM-dd'));
+    const shiftTypeId = input.shiftTypeId?.trim() || '';
+    const excludeId = input.excludeAllocationId?.trim() || null;
+
+    const snapshot = await getStaffSnapshot(staffId);
+    const { limit } = await getShiftsPerPersonPerDayLimit(snapshot?.roster);
+    const candidate = shiftTypeId
+      ? await prisma.shiftType.findUnique({
+          where: { id: shiftTypeId },
+          select: { startTime: true, name: true, chipLabel: true, code: true }
+        })
+      : null;
+
+    const dayLimit = await assertStaffDayShiftLimit({
+      staffId,
+      date: dutyUtc,
+      startTime: candidate?.startTime,
+      rosterCode: snapshot?.roster,
+      excludeAllocationId: excludeId,
+      issueField: 'dutyDate'
+    });
+
+    const rows = await prisma.rosterAllocation.findMany({
+      where: {
+        staffId,
+        date: dutyUtc,
+        ...(excludeId ? { id: { not: excludeId } } : {})
+      },
+      select: {
+        id: true,
+        shiftTypeId: true,
+        status: true,
+        shiftType: {
+          select: {
+            name: true,
+            chipLabel: true,
+            code: true,
+            startTime: true,
+            endTime: true
+          }
+        }
+      },
+      orderBy: { createdAt: 'asc' }
+    });
+
+    const allocations = rows.map((row) => ({
+      id: row.id,
+      shiftTypeId: row.shiftTypeId,
+      shiftLabel:
+        row.shiftType.chipLabel ||
+        (row.shiftType.code
+          ? `${row.shiftType.code} — ${row.shiftType.name}`
+          : row.shiftType.name),
+      startTime: row.shiftType.startTime,
+      endTime: row.shiftType.endTime,
+      status: row.status
+    }));
+
+    const sameShiftTypeExists = Boolean(
+      shiftTypeId && allocations.some((row) => row.shiftTypeId === shiftTypeId)
+    );
+
+    let blocksSave = false;
+    let blockReason: string | null = null;
+    let infoMessage: string | null = null;
+
+    if (sameShiftTypeExists) {
+      blocksSave = true;
+      blockReason =
+        'This staff member already has this shift type on the selected date.';
+    } else if (!dayLimit.ok) {
+      blocksSave = true;
+      blockReason = dayLimit.message;
+    } else if (allocations.length > 0) {
+      const labels = allocations
+        .map((row) => `${row.shiftLabel} (${row.startTime}–${row.endTime})`)
+        .join('; ');
+      infoMessage = `Also rostered that day: ${labels}. Day limit ${limit} (currently ${allocations.length}).`;
+    }
+
+    const softWarnMessages: string[] = [];
+    if (!blocksSave) {
+      const leaveWarn = await assertLeaveSoftWarn({
+        staffId,
+        date: dutyUtc,
+        startTime: candidate?.startTime,
+        staffLabel: snapshot
+          ? snapshot.staffCode
+            ? `${snapshot.staffCode} — ${snapshot.staffName}`
+            : snapshot.staffName
+          : undefined,
+        acknowledgedWarnings: false
+      });
+      if (!leaveWarn.ok) {
+        softWarnMessages.push(...leaveWarn.softWarnings);
+      }
+
+      const weeklyOffWarn = await assertWeeklyOffSoftWarn({
+        staffId,
+        date: dutyUtc,
+        startTime: candidate?.startTime,
+        staffLabel: snapshot
+          ? snapshot.staffCode
+            ? `${snapshot.staffCode} — ${snapshot.staffName}`
+            : snapshot.staffName
+          : undefined,
+        acknowledgedWarnings: false
+      });
+      if (!weeklyOffWarn.ok) {
+        softWarnMessages.push(...weeklyOffWarn.softWarnings);
+      }
+    }
+
+    return {
+      success: true,
+      data: {
+        allocations,
+        sameShiftTypeExists,
+        dayLimit: limit,
+        existingCount: allocations.length,
+        dayLimitReached: !dayLimit.ok,
+        blocksSave,
+        blockReason,
+        infoMessage,
+        softWarnMessages
+      }
+    };
+  } catch (error: any) {
+    console.error('getDutyConflictPreview error:', error);
+    return {
+      success: false,
+      error: { message: error.message || 'Failed to check duty conflicts' }
     };
   }
 }
@@ -1047,28 +1535,28 @@ export async function swapDutyAllocations(
         assertLeaveSoftWarn({
           staffId: left.staffId,
           date: dutyUtc,
+          startTime: right.shiftType.startTime,
           acknowledgedWarnings: data.acknowledgedWarnings,
-          startTime: left.shiftType.startTime,
-          endTime: left.shiftType.endTime,
           staffLabel: staffLabel(left)
         }),
         assertLeaveSoftWarn({
           staffId: right.staffId,
           date: dutyUtc,
+          startTime: left.shiftType.startTime,
           acknowledgedWarnings: data.acknowledgedWarnings,
-          startTime: right.shiftType.startTime,
-          endTime: right.shiftType.endTime,
           staffLabel: staffLabel(right)
         }),
         assertWeeklyOffSoftWarn({
           staffId: left.staffId,
           date: dutyUtc,
+          startTime: right.shiftType.startTime,
           acknowledgedWarnings: data.acknowledgedWarnings,
           staffLabel: staffLabel(left)
         }),
         assertWeeklyOffSoftWarn({
           staffId: right.staffId,
           date: dutyUtc,
+          startTime: left.shiftType.startTime,
           acknowledgedWarnings: data.acknowledgedWarnings,
           staffLabel: staffLabel(right)
         })
@@ -1093,6 +1581,45 @@ export async function swapDutyAllocations(
           requiresAck: true
         }
       };
+    }
+
+    const [leftLimit, rightLimit, leftTime, rightTime] = await Promise.all([
+      assertStaffDayShiftLimit({
+        staffId: left.staffId,
+        date: left.date,
+        startTime: right.shiftType.startTime,
+        rosterCode: left.roster,
+        excludeAllocationId: left.id
+      }),
+      assertStaffDayShiftLimit({
+        staffId: right.staffId,
+        date: right.date,
+        startTime: left.shiftType.startTime,
+        rosterCode: right.roster,
+        excludeAllocationId: right.id
+      }),
+      assertDutyTimeRules({
+        staffId: left.staffId,
+        civilDate: left.date,
+        startTime: right.shiftType.startTime,
+        endTime: right.shiftType.endTime,
+        excludeAllocationId: left.id
+      }),
+      assertDutyTimeRules({
+        staffId: right.staffId,
+        civilDate: right.date,
+        startTime: left.shiftType.startTime,
+        endTime: left.shiftType.endTime,
+        excludeAllocationId: right.id
+      })
+    ]);
+    const swapBlocked =
+      (!leftLimit.ok && leftLimit.message) ||
+      (!rightLimit.ok && rightLimit.message) ||
+      (!leftTime.ok && leftTime.message) ||
+      (!rightTime.ok && rightTime.message);
+    if (swapBlocked) {
+      return { success: false, error: { message: swapBlocked } };
     }
 
     const auditUser = toAuditUser(user);
@@ -1242,6 +1769,7 @@ export async function replaceDutyStaff(
     const dayLimit = await assertStaffDayShiftLimit({
       staffId: data.replacementStaffId,
       date: allocation.date,
+      startTime: allocation.shiftType.startTime,
       rosterCode: snapshot.roster || allocation.roster,
       excludeAllocationId: allocation.id,
       issueField: 'replacementStaffId'
@@ -1253,30 +1781,17 @@ export async function replaceDutyStaff(
       };
     }
 
-    const otherDuties = await prisma.rosterAllocation.findMany({
-      where: {
-        staffId: data.replacementStaffId,
-        date: allocation.date,
-        id: { not: allocation.id }
-      },
-      select: {
-        shiftType: { select: { name: true, startTime: true, endTime: true } }
-      }
+    const timeRules = await assertDutyTimeRules({
+      staffId: data.replacementStaffId,
+      civilDate: allocation.date,
+      startTime: allocation.shiftType.startTime,
+      endTime: allocation.shiftType.endTime,
+      excludeAllocationId: allocation.id
     });
-    const overlap = otherDuties.find((row) =>
-      shiftsOverlap({
-        startTime: allocation.shiftType.startTime,
-        endTime: allocation.shiftType.endTime,
-        otherStartTime: row.shiftType.startTime,
-        otherEndTime: row.shiftType.endTime
-      })
-    );
-    if (overlap) {
+    if (!timeRules.ok) {
       return {
         success: false,
-        error: {
-          message: `Replacement staff already has overlapping duty (${overlap.shiftType.name} ${overlap.shiftType.startTime}–${overlap.shiftType.endTime})`
-        }
+        error: { message: timeRules.message }
       };
     }
 
@@ -1291,14 +1806,14 @@ export async function replaceDutyStaff(
       assertLeaveSoftWarn({
         staffId: data.replacementStaffId,
         date: allocation.date,
-        acknowledgedWarnings: data.acknowledgedWarnings,
         startTime: allocation.shiftType.startTime,
-        endTime: allocation.shiftType.endTime,
+        acknowledgedWarnings: data.acknowledgedWarnings,
         staffLabel: replacementLabel
       }),
       assertWeeklyOffSoftWarn({
         staffId: data.replacementStaffId,
         date: allocation.date,
+        startTime: allocation.shiftType.startTime,
         acknowledgedWarnings: data.acknowledgedWarnings,
         staffLabel: replacementLabel
       })

@@ -14,6 +14,7 @@ import {
 import { getDepartmentOptions } from '@/services/organization-services/department.service';
 import { getDesignationOptions } from '@/services/hr-admin-services/designation.service';
 import { getStaffGradeOptions } from '@/services/hr-admin-services/staff-grade.service';
+import { getStaffCategoryOptions } from '@/services/hr-admin-services/staff-category.service';
 import type {
   ApplyChangeStaffPayload,
   ChangeStaffFormOptions,
@@ -86,10 +87,11 @@ export async function getChangeStaffFormOptionsAction(): Promise<{
 }> {
   try {
     await requirePermission('change-staff', 'view');
-    const [deptRes, desigRes, gradeRes] = await Promise.all([
+    const [deptRes, desigRes, gradeRes, categoryRes] = await Promise.all([
       getDepartmentOptions(),
       getDesignationOptions(),
-      getStaffGradeOptions()
+      getStaffGradeOptions(),
+      getStaffCategoryOptions()
     ]);
 
     return {
@@ -97,7 +99,8 @@ export async function getChangeStaffFormOptionsAction(): Promise<{
       data: {
         departments: deptRes.success ? (deptRes.data ?? []) : [],
         designations: desigRes.success ? (desigRes.data ?? []) : [],
-        grades: gradeRes.success ? (gradeRes.data ?? []) : []
+        grades: gradeRes.success ? (gradeRes.data ?? []) : [],
+        categories: categoryRes.success ? (categoryRes.data ?? []) : []
       },
       errors: {}
     };

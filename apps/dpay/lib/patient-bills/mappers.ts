@@ -8,6 +8,8 @@ import type {
 import { calculateSubtotal, isLineItemFilled } from '@/lib/patient-bills/calculations';
 import { computeBillPaymentStatus } from '@/lib/patient-bills/payment-status';
 import { normalizeLineItemStatus } from '@/lib/patient-bills/line-item-status';
+import { normalizeMrn } from '@/lib/patient-bills/mrn';
+import { billPrintState } from '@/lib/patient-bills/print-copies';
 
 type BillWithItems = {
   id: string;
@@ -28,6 +30,9 @@ type BillWithItems = {
 };
 
 type BillDetailRecord = {
+  originalPrintCount?: number | null;
+  duplicatePrintCount?: number | null;
+  approvedOriginalCopies?: number | null;
   id: string;
   bxtNumber: string;
   billNumber: string;
@@ -36,13 +41,17 @@ type BillDetailRecord = {
   customerName: string;
   customerNicPhone: string | null;
   customerAddress: string | null;
+  mrn?: string | null;
   totalAmount: number;
   paidAmount: number;
   outstandingAmount: number;
+  dueAtClose?: number | null;
   status: string;
   cancelReason?: string | null;
   canceledAt?: Date | null;
   canceledByName?: string | null;
+  closedAt?: Date | null;
+  closedByName?: string | null;
   createdAt: Date;
   createdByName?: string | null;
   updatedAt: Date;
@@ -57,6 +66,8 @@ type BillDetailRecord = {
     sortOrder: number;
     status?: string | null;
     doctorPaymentId?: string | null;
+    createdAt?: Date | null;
+    createdByName?: string | null;
     deletedAt?: Date | null;
     deletedByName?: string | null;
     deleteRemark?: string | null;
@@ -102,6 +113,8 @@ function mapLineItems(
       amount: item.amount,
       status: normalizeLineItemStatus(item.status),
       doctorPaymentId: item.doctorPaymentId ?? null,
+      createdAt: item.createdAt?.toISOString() ?? null,
+      createdByName: item.createdByName ?? null,
       deletedAt: item.deletedAt?.toISOString() ?? null,
       deletedByName: item.deletedByName ?? null,
       deleteRemark: item.deleteRemark ?? null,
@@ -173,21 +186,26 @@ export function mapPatientBillDetail(record: BillDetailRecord): PatientBillDetai
     customerName: record.customerName,
     customerNicPhone: record.customerNicPhone,
     customerAddress: record.customerAddress,
+    mrn: record.mrn ?? null,
     admissionDate: record.admissionDate.toISOString(),
     dischargeDate: record.dischargeDate?.toISOString() ?? null,
     totalAmount: record.totalAmount,
     paidAmount: record.paidAmount,
     outstandingAmount: record.outstandingAmount,
+    dueAtClose: record.dueAtClose ?? null,
     status: record.status as PatientBillDetail['status'],
     cancelReason: record.cancelReason ?? null,
     canceledAt: record.canceledAt?.toISOString() ?? null,
     canceledByName: record.canceledByName ?? null,
+    closedAt: record.closedAt?.toISOString() ?? null,
+    closedByName: record.closedByName ?? null,
     createdAt: record.createdAt.toISOString(),
     createdByName: record.createdByName ?? null,
     updatedAt: record.updatedAt.toISOString(),
     updatedByName: record.updatedByName ?? record.createdByName ?? null,
     lineItems: mapLineItems(record.lineItems),
     receipts: mapReceipts(record.receipts),
+    printState: billPrintState(record),
   };
 }
 
@@ -200,6 +218,7 @@ export function recordToDraft(record: PatientBillDetail): PatientBillDraft {
     customerName: record.customerName,
     customerNicPhone: record.customerNicPhone ?? '',
     customerAddress: record.customerAddress ?? '',
+    mrn: record.mrn ?? '',
     lineItems: record.lineItems,
   };
 }
@@ -228,6 +247,7 @@ export function draftToCreatePayload(draft: PatientBillDraft) {
     customerName: draft.customerName.trim(),
     customerNicPhone: draft.customerNicPhone.trim() || null,
     customerAddress: draft.customerAddress.trim() || null,
+    mrn: normalizeMrn(draft.mrn) || null,
     totalAmount,
     paidAmount: 0,
     outstandingAmount: totalAmount,

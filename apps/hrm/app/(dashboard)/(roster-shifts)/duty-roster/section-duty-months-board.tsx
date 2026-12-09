@@ -51,6 +51,7 @@ export default function SectionDutyMonthsBoard({
             </CardTitle>
             <CardDescription>
               Twelve months for the selected year. Click a month to view duties.
+              Leave and holiday counts mirror Shift Roster browse hints.
             </CardDescription>
           </div>
           <SectionDutyViewToolbar
@@ -63,6 +64,8 @@ export default function SectionDutyMonthsBoard({
             {cards.map((card) => {
               const hasDuties = card.dutyCount > 0;
               const isCurrent = card.fromIso === currentMonthIso;
+              const hasLeave = card.leaveCount > 0;
+              const hasHoliday = card.holidayDutyCount > 0;
               return (
                 <button
                   key={card.id}
@@ -73,6 +76,8 @@ export default function SectionDutyMonthsBoard({
                     hasDuties
                       ? 'border-border bg-card hover:border-violet-500/40 hover:bg-violet-50/30'
                       : 'border-dashed border-border bg-muted/20 hover:bg-muted/40',
+                    hasLeave && 'border-amber-300/80 bg-amber-50/40',
+                    hasHoliday && !hasLeave && 'border-rose-300/80 bg-rose-50/40',
                     isCurrent && 'ring-1 ring-violet-500/50'
                   )}
                 >
@@ -82,6 +87,20 @@ export default function SectionDutyMonthsBoard({
                   <p className="mt-1 text-sm text-muted-foreground">
                     {card.subLabel}
                   </p>
+                  {(hasLeave || hasHoliday) && hasDuties ? (
+                    <p className="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]">
+                      {hasLeave ? (
+                        <span className="font-medium text-amber-900">
+                          Leave · {card.leaveCount}
+                        </span>
+                      ) : null}
+                      {hasHoliday ? (
+                        <span className="font-medium text-rose-800">
+                          Holiday · {card.holidayDutyCount}
+                        </span>
+                      ) : null}
+                    </p>
+                  ) : null}
                   <p
                     className={cn(
                       'mt-3 text-xs',

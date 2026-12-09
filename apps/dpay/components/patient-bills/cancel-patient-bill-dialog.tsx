@@ -14,7 +14,15 @@ import {
   Textarea,
   useToast,
 } from '@archmage/ui';
-import { cancelPatientBillAction } from '@/app/actions/patient-bills/patient-bills.actions';
+import { requestBillCancelApprovalAction } from '@/app/actions/patient-bills/bill-approval-request.actions';
+import {
+  emptyBillApprovalConfirmations,
+  type BillApprovalConfirmations
+} from '@/types/patient-bill-approval-request';
+import {
+  BillApprovalConfirmationsField,
+  requiredBillApprovalConfirmationsChecked
+} from './bill-approval-confirmations';
 import {
   hasRecordPaymentErrors,
   validatePaymentMethodFields,
@@ -64,10 +72,14 @@ export function CancelPatientBillDialog({
   );
   const [errors, setErrors] = useState<ReturnType<typeof validatePaymentMethodFields>>({});
   const [loading, setLoading] = useState(false);
+  const [confirmations, setConfirmations] = useState<BillApprovalConfirmations>(() =>
+    emptyBillApprovalConfirmations()
+  );
 
   useEffect(() => {
     if (!open) return;
     setReason('');
+    setConfirmations(emptyBillApprovalConfirmations());
     const allowed = getAllowedRefundPaymentMethodsForReceipts(originalPaymentMethods);
     setRefund(
       emptyRefundMethodValues(
@@ -123,11 +135,21 @@ export function CancelPatientBillDialog({
       }
     }
 
+    if (!requiredBillApprovalConfirmationsChecked(confirmations)) {
+      toast({
+        variant: 'destructive',
+        title: 'Confirmation required',
+        description: 'Tick the checklist before sending the request.',
+      });
+      return;
+    }
+
     setLoading(true);
     try {
-      const result = await cancelPatientBillAction(
+      const result = await requestBillCancelApprovalAction(
         billId,
         trimmed,
+        confirmations,
         hasReceipts
           ? {
               refundPaymentMethod: refund.refundPaymentMethod,
@@ -140,20 +162,16 @@ export function CancelPatientBillDialog({
           : undefined
       );
       if (result.success) {
-        const voided = result.voidedReceiptCount;
         toast({
-          title: 'Patient bill cancelled',
-          description:
-            voided > 0
-              ? `${billNumber} cancelled. ${voided} linked receipt${voided === 1 ? '' : 's'} voided.`
-              : `${billNumber} cancelled.`,
+          title: 'Cancellation requested',
+          description: `An approver must approve cancelling ${billNumber}. Complete it from the bill once it is approved.`,
         });
         onOpenChange(false);
         router.refresh();
       } else {
         toast({
           variant: 'destructive',
-          title: 'Cancel failed',
+          title: 'Request failed',
           description: result.message,
         });
       }
@@ -177,17 +195,17 @@ export function CancelPatientBillDialog({
     >
       <DialogContent className="sm:max-w-md gap-0 p-0 overflow-hidden">
         <DialogHeader className="border-b px-4 py-3">
-          <DialogTitle className="text-base">Cancel patient bill</DialogTitle>
+          <DialogTitle className="text-base">Request bill cancellation</DialogTitle>
         </DialogHeader>
 
         <div className="max-h-[70vh] space-y-3 overflow-y-auto px-4 py-3">
           <p className="text-sm text-muted-foreground">
-            This will cancel bill <strong>{billNumber}</strong>
+            Ask to cancel bill <strong>{billNumber}</strong>
             {hasReceipts
               ? ` and void ${receiptCount} linked receipt${receiptCount === 1 ? '' : 's'} with refund receipts`
               : ''}
-            . The bill cannot be edited or paid afterward. Active receipts are soft-cancelled
-            (not deleted) and linked to refund receipts.
+            . Nothing changes until an approver approves and you complete the cancellation on your
+            own shift. While the request is open the bill cannot be paid or edited.
           </p>
 
           {hasReceipts ? (
@@ -218,6 +236,13 @@ export function CancelPatientBillDialog({
               disabled={loading}
             />
           </div>
+
+          <BillApprovalConfirmationsField
+            idPrefix="cancel-bill"
+            value={confirmations}
+            onChange={setConfirmations}
+            disabled={loading}
+          />
         </div>
 
         <DialogFooter className="border-t bg-muted/20 px-4 py-3 sm:justify-end">
@@ -233,15 +258,19 @@ export function CancelPatientBillDialog({
             type="button"
             variant="destructive"
             onClick={handleCancel}
-            disabled={loading || !reason.trim()}
+            disabled={
+              loading ||
+              !reason.trim() ||
+              !requiredBillApprovalConfirmationsChecked(confirmations)
+            }
           >
             {loading ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Cancelling…
+                Sending…
               </>
             ) : (
-              'Cancel bill'
+              'Request cancellation'
             )}
           </Button>
         </DialogFooter>

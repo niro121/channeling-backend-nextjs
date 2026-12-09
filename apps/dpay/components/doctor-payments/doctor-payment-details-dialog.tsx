@@ -24,7 +24,7 @@ import {
 import { getReceiptLetterheadAction } from '@/app/actions/receipts/receipts.actions';
 import { DoctorPaymentStatusBadge } from '@/components/doctor-payments/status-badge';
 import { formatLkr } from '@/lib/patient-bills/calculations';
-import { paymentMethodLabel, paymentReferenceDisplay } from '@/lib/receipts/helpers';
+import { paymentMethodLabel } from '@/lib/receipts/helpers';
 import { formatIssuedLocation } from '@/lib/location';
 import { printDoctorPayment } from '@/lib/doctor-payments/print-doctor-payment';
 import type { DoctorPaymentDetail } from '@/types/doctor-payment';
@@ -166,19 +166,12 @@ export function DoctorPaymentDetailsDialog({
                   label="Payment Method"
                   value={paymentMethodLabel(detail.paymentMethod)}
                 />
-                <DetailRow
-                  label="Reference"
-                  value={paymentReferenceDisplay({
-                    paymentMethod: detail.paymentMethod,
-                    referenceNumber: detail.referenceNumber ?? null,
-                    bank: detail.bank ?? null,
-                    cardReference: detail.cardReference ?? null,
-                    slipReference: detail.slipReference ?? null,
-                    slipDate: detail.slipDate ?? null,
-                  })}
-                />
                 <DetailRow label="Total Amount" value={formatLkr(detail.totalAmount)} />
                 <DetailRow label="Net Amount" value={formatLkr(detail.netAmount)} highlight />
+                <DetailRow
+                  label="Handed to staff"
+                  value={detail.handedToStaff?.trim() || '—'}
+                />
                 <DetailRow label="Remarks" value={detail.remarks?.trim() || '—'} />
                 {detail.status === 'refund' && detail.cancelReason?.trim() ? (
                   <DetailRow label="Refund Reason" value={detail.cancelReason} />

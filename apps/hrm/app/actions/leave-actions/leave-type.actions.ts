@@ -12,6 +12,7 @@ import {
   getLeaveTypeOptions,
   getLeaveTypes,
   getLeaveTypesForExport,
+  getLieuLeaveType,
   updateLeaveType
 } from '@/services/leave-services/leave-type.service';
 import type { GetLeaveTypesParams, LeaveTypePayload } from '@/types/leave';
@@ -37,8 +38,7 @@ export async function getLeaveTypesAction(params: GetLeaveTypesParams) {
       keyword: params.keyword ?? '',
       status: params.status,
       isPaid: params.isPaid,
-      requiresApproval: params.requiresApproval,
-      allowHalfDay: params.allowHalfDay
+      requiresApproval: params.requiresApproval
     });
 
     if (!result.success) {
@@ -85,6 +85,29 @@ export async function getLeaveTypeByIdAction(id: string) {
       isError: true,
       data: null,
       errors: { message: error.message ?? 'Unable to fetch leave type.' }
+    };
+  }
+}
+
+/** Existing Lieu leave type (at most one), for list CTA / add-lieu redirect. */
+export async function getLieuLeaveTypeAction() {
+  try {
+    await requirePermission('leave-types', 'view');
+    const result = await getLieuLeaveType();
+    if (!result.success) {
+      throw new Error(result.error?.message ?? 'Failed to load Lieu leave type');
+    }
+    return {
+      isError: false,
+      data: result.data ?? null,
+      errors: {}
+    };
+  } catch (error: any) {
+    console.error('getLieuLeaveTypeAction error:', error);
+    return {
+      isError: true,
+      data: null,
+      errors: { message: error.message ?? 'Unable to fetch Lieu leave type.' }
     };
   }
 }
@@ -265,7 +288,6 @@ export async function getLeaveTypesExport(params: {
   status?: string;
   isPaid?: string;
   requiresApproval?: string;
-  allowHalfDay?: string;
 }) {
   await requirePermission('leave-types', 'view');
 
@@ -274,8 +296,7 @@ export async function getLeaveTypesExport(params: {
       keyword: params.keyword ?? '',
       status: params.status,
       isPaid: params.isPaid,
-      requiresApproval: params.requiresApproval,
-      allowHalfDay: params.allowHalfDay
+      requiresApproval: params.requiresApproval
     });
 
     if (!response.data?.length) {

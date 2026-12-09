@@ -1,6 +1,6 @@
 import { withAuth } from "next-auth/middleware";
 import { NextResponse } from "next/server";
-import { userTypes, roleRights } from "@/lib/roles";
+import { userTypes } from "@/lib/roles";
 import { canAccessRoute, getResourceFromRoute } from "@/lib/permissions";
 
 const getSecret = () => {
@@ -21,26 +21,34 @@ export default withAuth(
     const token = request.nextauth.token;
     if (!token) return NextResponse.redirect(new URL('/login', request.url));
 
-    const userType = token.userType;
-    const permissions = token.permissions;
-
-    if (userType === userTypes.admin) return NextResponse.next();
-
-    if (permissions) {
-      const resource = getResourceFromRoute(currentPath);
-      if (resource) {
-        return canAccessRoute(permissions, currentPath)
-          ? NextResponse.next()
-          : NextResponse.rewrite(new URL('/unauthorized-access', request.url));
+    // Previous login superseded by a newer sign-in elsewhere.
+    if (token.error === 'SessionInvalidated') {
+      if (currentPath !== '/session-ended') {
+        return NextResponse.redirect(new URL('/session-ended', request.url));
       }
       return NextResponse.next();
     }
 
-    const allowedRoutes = roleRights.get(userType?.toString());
-    if (allowedRoutes && allowedRoutes.some((route) => currentPath.startsWith(route))) return NextResponse.next();
-    return NextResponse.rewrite(new URL('/unauthorized-access', request.url));
+    if (token.userType === userTypes.admin) return NextResponse.next();
+
+    const resource = getResourceFromRoute(currentPath);
+    if (!resource) return NextResponse.next();
+
+    return canAccessRoute(token.permissions, currentPath)
+      ? NextResponse.next()
+      : NextResponse.rewrite(new URL('/unauthorized-access', request.url));
   },
-  { secret: getSecret(), pages: { signIn: '/login' } }
+  {
+    secret: getSecret(),
+    pages: { signIn: '/login' },
+    callbacks: {
+      authorized: ({ token }) => {
+        // Keep invalidated sessions authorized so middleware can show /session-ended.
+        if (token?.error === 'SessionInvalidated') return true;
+        return !!token;
+      },
+    },
+  }
 );
 
 export const config = {

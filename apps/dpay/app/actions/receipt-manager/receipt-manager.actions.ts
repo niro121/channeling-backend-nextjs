@@ -1,6 +1,7 @@
 'use server';
 
 import { requirePermission } from '@/lib/server-permissions';
+
 import { getReceiptManagerDetail } from '@/services/receipt-manager/get-receipt-manager-detail.service';
 import { getReceipts } from '@/services/receipts/get-receipts.service';
 import type { GetReceiptsParams } from '@/types/receipt';

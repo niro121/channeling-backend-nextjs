@@ -10,9 +10,11 @@ import {
   calcTotalWorkingHours,
   normalizeShiftTime
 } from '@/lib/helpers/roster/shift-duration.helper';
+import { explainShiftTypeWindow } from '@/lib/helpers/timeframe-policy/timeframe-policy.helper';
+import { getActiveTimeframeSettings } from '@/lib/helpers/timeframe-policy/timeframe-policy-store.helper';
 import {
-  SHIFT_TYPE_CATEGORIES,
-  SHIFT_TYPE_CATEGORY_OPTIONS,
+  HOLIDAY_MODES,
+  type HolidayMode,
   SHIFT_TYPE_CODE_PREFIX,
   SHIFT_TYPE_STATUSES,
   type GetShiftTypesParams,
@@ -43,12 +45,15 @@ const optionalChipLabel = z
     return trimmed ? trimmed : null;
   });
 
-const shiftTypePayloadSchema = z.object({
+/**
+ * Plain object schema (no refinements) so the update schema can derive from it
+ * with `.partial()`. Zod 4 refuses `.partial()` on a refined object.
+ */
+const shiftTypeBaseSchema = z.object({
   name: z
     .string()
     .min(1, 'Name is required')
     .max(150, 'Must be less than 150 characters'),
-  category: z.enum(SHIFT_TYPE_CATEGORIES),
   chipLabel: optionalChipLabel,
   startTime: hhmmSchema,
   endTime: hhmmSchema,
@@ -64,10 +69,68 @@ const shiftTypePayloadSchema = z.object({
   isNightShift: z.boolean().optional().default(false),
   isOvernight: z.boolean().optional().default(false),
   holidayEligible: z.boolean().optional().default(false),
+  holidayMode: z.enum(HOLIDAY_MODES).optional().default('observes'),
   status: z.enum(SHIFT_TYPE_STATUSES).optional().default('active')
 });
 
-const shiftTypeUpdatePayloadSchema = shiftTypePayloadSchema.partial().extend({
+/**
+ * A late threshold above 0 defines the Late (Major) tier, which starts after the grace
+ * period. A threshold below the grace period would leave no room for the minor Late tier.
+ */
+const LATE_THRESHOLD_GRACE_MESSAGE =
+  'Late threshold must be 0 or at least the grace period';
+
+function lateThresholdGraceMessage(
+  graceMinutes: number,
+  lateThresholdMinutes: number
+): string | null {
+  return lateThresholdMinutes > 0 && lateThresholdMinutes < graceMinutes
+    ? LATE_THRESHOLD_GRACE_MESSAGE
+    : null;
+}
+
+/** Create payload: base fields plus the roster-day (07:00 to 07:00) window rule. */
+const shiftTypePayloadSchema = shiftTypeBaseSchema.superRefine((data, ctx) => {
+  const windowCheck = explainShiftTypeWindow(data.startTime, data.endTime);
+  if (!windowCheck.ok) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['endTime'],
+      message: windowCheck.message
+    });
+  }
+  const lateMessage = lateThresholdGraceMessage(
+    data.graceMinutes,
+    data.lateThresholdMinutes
+  );
+  if (lateMessage) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['lateThresholdMinutes'],
+      message: lateMessage
+    });
+  }
+});
+
+/** works_through never uses Public Holiday Shifts — eligibility is forced off. */
+function resolveHolidayFlags(input: {
+  holidayMode: HolidayMode | string;
+  holidayEligible: boolean;
+}): { holidayMode: HolidayMode; holidayEligible: boolean } {
+  const holidayMode: HolidayMode =
+    input.holidayMode === 'works_through' ? 'works_through' : 'observes';
+  return {
+    holidayMode,
+    holidayEligible:
+      holidayMode === 'works_through' ? false : Boolean(input.holidayEligible)
+  };
+}
+
+/**
+ * Update payload derives from the plain base. The window rule is checked in
+ * `updateShiftType` on the merged start/end (a partial payload may carry only one).
+ */
+const shiftTypeUpdatePayloadSchema = shiftTypeBaseSchema.partial().extend({
   id: z.string().min(1, 'Shift type ID is required'),
   name: z
     .string()
@@ -83,30 +146,67 @@ function parseYesNoFilter(value?: string): boolean | undefined {
   return undefined;
 }
 
-function resolveCategoryFilter(value?: string): string | undefined {
-  if (!value || value === '__all__') return undefined;
-  const byId = SHIFT_TYPE_CATEGORY_OPTIONS.find(
-    (option) => option.id === value
-  );
-  if (byId) return byId.name;
-  if ((SHIFT_TYPE_CATEGORIES as readonly string[]).includes(value)) {
-    return value;
-  }
-  return undefined;
-}
-
 function toIsoString(value: Date | string | null | undefined): string {
   if (!value) return '';
   if (value instanceof Date) return value.toISOString();
   return String(value);
 }
 
+/**
+ * Which of `ids` are used by assignments, allocations or amendments.
+ * One definition of "in use" for the delete guard, the edit lock and the
+ * register flag, so they cannot drift apart.
+ */
+async function findShiftTypeIdsInUse(ids: string[]): Promise<Set<string>> {
+  const used = new Set<string>();
+  if (ids.length === 0) return used;
+
+  const [assignments, allocations, amendmentsFrom, amendmentsTo] =
+    await Promise.all([
+      prisma.staffShiftAssignment.findMany({
+        where: { shiftTypeId: { in: ids } },
+        select: { shiftTypeId: true },
+        distinct: ['shiftTypeId']
+      }),
+      prisma.rosterAllocation.findMany({
+        where: { shiftTypeId: { in: ids } },
+        select: { shiftTypeId: true },
+        distinct: ['shiftTypeId']
+      }),
+      prisma.rosterAmendment.findMany({
+        where: { originalShiftTypeId: { in: ids } },
+        select: { originalShiftTypeId: true },
+        distinct: ['originalShiftTypeId']
+      }),
+      prisma.rosterAmendment.findMany({
+        where: { amendedShiftTypeId: { in: ids } },
+        select: { amendedShiftTypeId: true },
+        distinct: ['amendedShiftTypeId']
+      })
+    ]);
+
+  for (const row of assignments) used.add(row.shiftTypeId);
+  for (const row of allocations) used.add(row.shiftTypeId);
+  for (const row of amendmentsFrom) {
+    if (row.originalShiftTypeId) used.add(row.originalShiftTypeId);
+  }
+  for (const row of amendmentsTo) {
+    if (row.amendedShiftTypeId) used.add(row.amendedShiftTypeId);
+  }
+  return used;
+}
+
+const SHIFT_TYPE_TIME_LOCK_MESSAGE =
+  'Start and end times cannot be changed while this shift type is used by assignments, allocations, or amendments. Create a new shift type instead.';
+
+const SHIFT_TYPE_RULES_LOCK_MESSAGE =
+  'Break, overnight, night shift and holiday rules cannot be changed while this shift type is used by assignments, allocations, or amendments. Create a new shift type and deactivate this one instead.';
+
 function mapShiftTypeRecord(record: any): ShiftTypeRecord {
   return {
     id: record.id,
     code: record.code,
     name: record.name,
-    category: record.category ?? '',
     chipLabel: record.chipLabel ?? null,
     startTime: record.startTime,
     endTime: record.endTime,
@@ -118,6 +218,7 @@ function mapShiftTypeRecord(record: any): ShiftTypeRecord {
     isNightShift: Boolean(record.isNightShift),
     isOvernight: Boolean(record.isOvernight),
     holidayEligible: Boolean(record.holidayEligible),
+    holidayMode: record.holidayMode === 'works_through' ? 'works_through' : 'observes',
     status: (record.status as ShiftTypeStatus) ?? 'active',
     createdAt: toIsoString(record.createdAt),
     updatedAt: toIsoString(record.updatedAt),
@@ -151,9 +252,6 @@ function buildShiftTypeWhere(
     and.push({ name: { contains: name } });
   }
 
-  const category = resolveCategoryFilter(params.category);
-  if (category) where.category = category;
-
   if (params.status && params.status !== '__all__') {
     if ((SHIFT_TYPE_STATUSES as readonly string[]).includes(params.status)) {
       where.status = params.status;
@@ -168,6 +266,13 @@ function buildShiftTypeWhere(
 
   const holidayEligible = parseYesNoFilter(params.holidayEligible);
   if (holidayEligible !== undefined) where.holidayEligible = holidayEligible;
+
+  if (
+    params.holidayMode &&
+    (HOLIDAY_MODES as readonly string[]).includes(params.holidayMode)
+  ) {
+    where.holidayMode = params.holidayMode;
+  }
 
   if (and.length) {
     where.AND = and;
@@ -227,10 +332,14 @@ export async function getShiftTypes(params: GetShiftTypesParams): Promise<{
     ]);
 
     const recordsWithUsers = await resolveAuthUsers(records);
+    const usedIds = await findShiftTypeIdsInUse(records.map((row) => row.id));
     return {
       success: true,
       data: {
-        records: recordsWithUsers.map(mapShiftTypeRecord),
+        records: recordsWithUsers.map((row) => ({
+          ...mapShiftTypeRecord(row),
+          inUse: usedIds.has(row.id)
+        })),
         totalRecords
       },
       message: 'Shift types fetched successfully'
@@ -285,9 +394,10 @@ export async function getShiftTypeById(id: string): Promise<{
     }
 
     const [record] = await resolveAuthUsers([shiftType]);
+    const usedIds = await findShiftTypeIdsInUse([id]);
     return {
       success: true,
-      data: mapShiftTypeRecord(record),
+      data: { ...mapShiftTypeRecord(record), inUse: usedIds.has(id) },
       message: 'Shift type fetched successfully'
     };
   } catch (error: any) {
@@ -306,7 +416,7 @@ export async function getShiftTypeSummary(): Promise<{
   error?: { message?: string };
 }> {
   try {
-    const [total, active, nightOrOvernight, holidayEligible, categoryRows] =
+    const [total, active, nightOrOvernight, holidayEligible] =
       await Promise.all([
         prisma.shiftType.count(),
         prisma.shiftType.count({ where: { status: 'active' } }),
@@ -315,15 +425,8 @@ export async function getShiftTypeSummary(): Promise<{
             OR: [{ isNightShift: true }, { isOvernight: true }]
           }
         }),
-        prisma.shiftType.count({ where: { holidayEligible: true } }),
-        prisma.shiftType.findMany({
-          select: { category: true }
-        })
+        prisma.shiftType.count({ where: { holidayEligible: true } })
       ]);
-
-    const categories = new Set(
-      categoryRows.map((row) => row.category).filter(Boolean)
-    ).size;
 
     return {
       success: true,
@@ -331,8 +434,7 @@ export async function getShiftTypeSummary(): Promise<{
         total,
         active,
         nightOrOvernight,
-        holidayEligible,
-        categories
+        holidayEligible
       },
       message: 'Shift type summary fetched'
     };
@@ -427,6 +529,22 @@ export async function createShiftType(
     }
 
     const data = parsed.data;
+    const settings = await getActiveTimeframeSettings();
+    const activeWindowCheck = explainShiftTypeWindow(
+      data.startTime,
+      data.endTime,
+      settings
+    );
+    if (!activeWindowCheck.ok) {
+      return {
+        success: false,
+        error: {
+          message: activeWindowCheck.message,
+          issues: { endTime: [activeWindowCheck.message] }
+        }
+      };
+    }
+    const holidayFlags = resolveHolidayFlags(data);
     const auditUser = toAuditUser(user);
     const generated = await generateRecordCode(SHIFT_TYPE_CODE_PREFIX);
     if (!generated.success) {
@@ -442,7 +560,6 @@ export async function createShiftType(
       data: {
         code: generated.code,
         name: data.name,
-        category: data.category,
         chipLabel: data.chipLabel,
         startTime: data.startTime,
         endTime: data.endTime,
@@ -453,7 +570,8 @@ export async function createShiftType(
         earlyExitThresholdMinutes: data.earlyExitThresholdMinutes,
         isNightShift: data.isNightShift,
         isOvernight: data.isOvernight,
-        holidayEligible: data.holidayEligible,
+        holidayEligible: holidayFlags.holidayEligible,
+        holidayMode: holidayFlags.holidayMode,
         status: data.status,
         ...(auditUser?.id && {
           createdBy: auditUser.id,
@@ -517,14 +635,96 @@ export async function updateShiftType(
 
     const startTime = data.startTime ?? existing.startTime;
     const endTime = data.endTime ?? existing.endTime;
+    const settings = await getActiveTimeframeSettings();
+    const windowCheck = explainShiftTypeWindow(startTime, endTime, settings);
+    if (!windowCheck.ok) {
+      return {
+        success: false,
+        error: {
+          message: windowCheck.message,
+          issues: { endTime: [windowCheck.message] }
+        }
+      };
+    }
+
+    const lateMessage = lateThresholdGraceMessage(
+      data.graceMinutes ?? existing.graceMinutes,
+      data.lateThresholdMinutes ?? existing.lateThresholdMinutes
+    );
+    if (lateMessage) {
+      return {
+        success: false,
+        error: {
+          message: lateMessage,
+          issues: { lateThresholdMinutes: [lateMessage] }
+        }
+      };
+    }
+
     const breakMinutes = data.breakMinutes ?? existing.breakMinutes;
-    const isOvernight = data.isOvernight ?? existing.isOvernight;
+    const isOvernight = Boolean(data.isOvernight ?? existing.isOvernight);
+    const isNightShift = Boolean(data.isNightShift ?? existing.isNightShift);
+    const holidayFlags = resolveHolidayFlags({
+      holidayMode: data.holidayMode ?? existing.holidayMode,
+      holidayEligible: data.holidayEligible ?? existing.holidayEligible
+    });
+    const existingHolidayFlags = resolveHolidayFlags({
+      holidayMode: existing.holidayMode,
+      holidayEligible: existing.holidayEligible
+    });
+
+    // Saved duties, assignments and amendments keep pointing at this type and hold
+    // values calculated under its current rules, so the schedule and holiday rules must
+    // not move under them. Same "in use" definition as the delete guard. Only real
+    // changes count: the form posts every field on each save.
+    const lockedChanges: Record<string, string> = {};
+    if (startTime !== existing.startTime) {
+      lockedChanges.startTime = SHIFT_TYPE_TIME_LOCK_MESSAGE;
+    }
+    if (endTime !== existing.endTime) {
+      lockedChanges.endTime = SHIFT_TYPE_TIME_LOCK_MESSAGE;
+    }
+    if (Number(breakMinutes ?? 0) !== Number(existing.breakMinutes ?? 0)) {
+      lockedChanges.breakMinutes = SHIFT_TYPE_RULES_LOCK_MESSAGE;
+    }
+    if (isOvernight !== Boolean(existing.isOvernight)) {
+      lockedChanges.isOvernight = SHIFT_TYPE_RULES_LOCK_MESSAGE;
+    }
+    if (isNightShift !== Boolean(existing.isNightShift)) {
+      lockedChanges.isNightShift = SHIFT_TYPE_RULES_LOCK_MESSAGE;
+    }
+    if (holidayFlags.holidayMode !== existingHolidayFlags.holidayMode) {
+      lockedChanges.holidayMode = SHIFT_TYPE_RULES_LOCK_MESSAGE;
+    }
+    if (holidayFlags.holidayEligible !== existingHolidayFlags.holidayEligible) {
+      lockedChanges.holidayEligible = SHIFT_TYPE_RULES_LOCK_MESSAGE;
+    }
+
+    const lockedKeys = Object.keys(lockedChanges);
+    if (lockedKeys.length > 0) {
+      const usedIds = await findShiftTypeIdsInUse([id]);
+      if (usedIds.has(id)) {
+        const timesOnly = lockedKeys.every(
+          (key) => key === 'startTime' || key === 'endTime'
+        );
+        return {
+          success: false,
+          error: {
+            message: timesOnly
+              ? SHIFT_TYPE_TIME_LOCK_MESSAGE
+              : SHIFT_TYPE_RULES_LOCK_MESSAGE,
+            issues: Object.fromEntries(
+              lockedKeys.map((key) => [key, [lockedChanges[key]!]])
+            )
+          }
+        };
+      }
+    }
 
     const shiftType = await prisma.shiftType.update({
       where: { id },
       data: {
         ...(data.name !== undefined && { name: data.name }),
-        ...(data.category !== undefined && { category: data.category }),
         ...(data.chipLabel !== undefined && { chipLabel: data.chipLabel }),
         ...(data.startTime !== undefined && { startTime: data.startTime }),
         ...(data.endTime !== undefined && { endTime: data.endTime }),
@@ -552,9 +752,8 @@ export async function updateShiftType(
         ...(data.isOvernight !== undefined && {
           isOvernight: data.isOvernight
         }),
-        ...(data.holidayEligible !== undefined && {
-          holidayEligible: data.holidayEligible
-        }),
+        holidayEligible: holidayFlags.holidayEligible,
+        holidayMode: holidayFlags.holidayMode,
         ...(data.status !== undefined && { status: data.status }),
         ...(auditUser?.id && { updatedBy: auditUser.id })
       }
@@ -591,17 +790,8 @@ export async function updateShiftType(
  * assignment / allocation / amendment → ShiftType FKs (Prisma Client emulation on Mongo).
  */
 async function assertShiftTypeDeletable(id: string): Promise<string | null> {
-  const [assignmentCount, allocationCount, amendmentCount] = await Promise.all([
-    prisma.staffShiftAssignment.count({ where: { shiftTypeId: id } }),
-    prisma.rosterAllocation.count({ where: { shiftTypeId: id } }),
-    prisma.rosterAmendment.count({
-      where: {
-        OR: [{ originalShiftTypeId: id }, { amendedShiftTypeId: id }]
-      }
-    })
-  ]);
-
-  if (assignmentCount > 0 || allocationCount > 0 || amendmentCount > 0) {
+  const usedIds = await findShiftTypeIdsInUse([id]);
+  if (usedIds.has(id)) {
     return 'Cannot delete a shift type that is used by assignments, allocations, or amendments.';
   }
 
@@ -652,25 +842,9 @@ export async function deleteShiftTypes(ids: string[]): Promise<{
       };
     }
 
-    const [assignmentCount, allocationCount, amendmentCount] =
-      await Promise.all([
-        prisma.staffShiftAssignment.count({
-          where: { shiftTypeId: { in: ids } }
-        }),
-        prisma.rosterAllocation.count({
-          where: { shiftTypeId: { in: ids } }
-        }),
-        prisma.rosterAmendment.count({
-          where: {
-            OR: [
-              { originalShiftTypeId: { in: ids } },
-              { amendedShiftTypeId: { in: ids } }
-            ]
-          }
-        })
-      ]);
+    const usedIds = await findShiftTypeIdsInUse(ids);
 
-    if (assignmentCount > 0 || allocationCount > 0 || amendmentCount > 0) {
+    if (usedIds.size > 0) {
       return {
         success: false,
         error: {

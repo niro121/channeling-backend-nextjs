@@ -7,7 +7,11 @@
     "db:generate": "prisma generate",
     "start": "next start",
     "type-check": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "smoke:attendance": "node scripts/smoke-attendance-ingest.mjs",
+    "smoke:attendance-permissions": "node scripts/smoke-attendance-permissions.mjs",
+    "gateway:attendance-sample": "node scripts/attendance-gateway/push-sample.mjs",
     "recompute:attendance": "node scripts/recompute-attendance-day.mjs"
   },
   "dependencies": {
@@ -74,7 +78,8 @@
     "@prisma/client": "^6.19.0",
     "@prisma/nextjs-monorepo-workaround-plugin": "^7.8.0",
     "@types/nodemailer": "^8.0.2",
-    "prisma": "^6.19.0"
+    "prisma": "^6.19.0",
+    "vitest": "^5.1.2"
   },
   "prettier": {
     "arrowParens": "always",

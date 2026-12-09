@@ -61,6 +61,11 @@ function RegisterToolbarLeft() {
     openDuplicate(selected[0]);
   };
 
+  // Bulk Activate only makes sense when the selection holds at least one inactive type.
+  const hasInactiveSelected = selectedRecords().some(
+    (row) => row.status !== 'active'
+  );
+
   const handleBulkActivate = async () => {
     const selected = selectedRecords();
     if (selected.length === 0) {
@@ -112,6 +117,12 @@ function RegisterToolbarLeft() {
             size="sm"
             variant="outline"
             className="h-9 gap-1.5"
+            disabled={!hasInactiveSelected}
+            title={
+              hasInactiveSelected
+                ? 'Activate the selected inactive shift types'
+                : 'Select at least one inactive shift type to activate'
+            }
             onClick={() => {
               void handleBulkActivate();
             }}
@@ -167,13 +178,13 @@ export default function SectionShiftTypeRegister({
             columns={[
               'Shift Code',
               'Shift Name',
-              'Category',
               'Start Time',
               'End Time',
               'Duration',
               'Night Shift',
               'Overnight',
               'Holiday Eligible',
+              'Holiday Handling',
               'Status',
               'Updated By',
               'Updated At',
@@ -183,13 +194,13 @@ export default function SectionShiftTypeRegister({
             keys={[
               'code',
               'name',
-              'category',
               'startTime',
               'endTime',
               'durationHours',
               'nightShift',
               'overnight',
               'holidayEligible',
+              'holidayMode',
               'status',
               'updatedBy',
               'updatedAt',

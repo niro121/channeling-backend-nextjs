@@ -29,6 +29,8 @@ type SearchParams = {
     toDate?: string;
     department?: string;
     unit?: string;
+    designation?: string;
+    staffGrade?: string;
     shiftTypeId?: string;
     allocationDate?: string;
     staffSearch?: string;
@@ -68,6 +70,8 @@ export default async function OvernightShiftsPage({ searchParams }: SearchParams
     toDate: params?.toDate,
     department: params?.department,
     unit: params?.unit,
+    designation: params?.designation,
+    staffGrade: params?.staffGrade,
     shiftTypeId: params?.shiftTypeId,
     allocationDate: params?.allocationDate,
     staffSearch: params?.staffSearch,
@@ -79,6 +83,8 @@ export default async function OvernightShiftsPage({ searchParams }: SearchParams
     toDate: params?.toDate ? new Date(params.toDate) : null,
     departmentId: params?.department ?? '',
     unitId: params?.unit ?? '',
+    designationId: params?.designation ?? '',
+    staffGradeId: params?.staffGrade ?? '',
     shiftTypeId: params?.shiftTypeId ?? '',
     allocationId: params?.allocationDate ?? '',
     staffSearch: params?.staffSearch ?? '',
@@ -97,10 +103,20 @@ export default async function OvernightShiftsPage({ searchParams }: SearchParams
     ? EMPTY_SUMMARY
     : (listRes.data?.summary ?? EMPTY_SUMMARY);
   const filterOptions = filterRes.isError
-    ? { departments: [], units: [], shiftTypes: [], allocationOptions: [], statuses: [] }
+    ? {
+        departments: [],
+        units: [],
+        designations: [],
+        staffGrades: [],
+        shiftTypes: [],
+        allocationOptions: [],
+        statuses: []
+      }
     : (filterRes.data ?? {
         departments: [],
         units: [],
+        designations: [],
+        staffGrades: [],
         shiftTypes: [],
         allocationOptions: [],
         statuses: []
@@ -152,6 +168,8 @@ export default async function OvernightShiftsPage({ searchParams }: SearchParams
           : '',
         overnightOt: formatOvernightHours(row.overnightOt),
         overnightAllowance: formatOvernightMoney(row.overnightAllowance),
+        approvedLeave: row.hasApprovedLeave ? 'Yes' : 'No',
+        holiday: row.holidayName ?? '',
         payrollReady: row.payrollReady ? 'Yes' : 'No',
         status: statusLabels[row.status] ?? row.status,
         updatedBy: row.updatedUser?.name ?? '',

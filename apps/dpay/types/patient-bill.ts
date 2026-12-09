@@ -121,6 +121,18 @@ export type PatientBill = {
   updatedByName?: string | null;
 };
 
+/** Which copy of the professional bill a print is. The first print is the original. */
+export type BillCopyKind = 'original' | 'duplicate';
+
+export type BillPrintState = {
+  originalsPrinted: number;
+  /** 1 plus one per approved original copy request. */
+  originalsAllowed: number;
+  duplicatesPrinted: number;
+  /** What the next print will be labelled as. */
+  nextCopy: BillCopyKind;
+};
+
 export type PatientBillDetail = {
   id: string;
   bxtNumber: string;
@@ -128,21 +140,27 @@ export type PatientBillDetail = {
   customerName: string;
   customerNicPhone?: string | null;
   customerAddress?: string | null;
+  mrn?: string | null;
   admissionDate: string;
   dischargeDate?: string | null;
   totalAmount: number;
   paidAmount: number;
   outstandingAmount: number;
+  /** Patient due frozen when the bill was closed; null if never closed or closed fully paid. */
+  dueAtClose?: number | null;
   status: PatientBillStatus;
   cancelReason?: string | null;
   canceledAt?: string | null;
   canceledByName?: string | null;
+  closedAt?: string | null;
+  closedByName?: string | null;
   createdAt: string;
   createdByName?: string | null;
   updatedAt: string;
   updatedByName?: string | null;
   lineItems: BillLineItem[];
   receipts: PatientBillReceipt[];
+  printState: BillPrintState;
 };
 
 export type GetPatientBillsParams = {
@@ -170,6 +188,8 @@ export type BillLineItem = {
   amount: number;
   status?: BillLineItemStatus;
   doctorPaymentId?: string | null;
+  createdAt?: string | null;
+  createdByName?: string | null;
   deletedAt?: string | null;
   deletedByName?: string | null;
   deleteRemark?: string | null;
@@ -221,6 +241,7 @@ export type PatientBillDraft = {
   customerName: string;
   customerNicPhone: string;
   customerAddress: string;
+  mrn: string;
   lineItems: BillLineItem[];
 };
 
@@ -233,7 +254,9 @@ export type PatientBillSummary = {
 
 export type PatientBillFormErrors = {
   bxtNumber?: string;
+  mrn?: string;
   admissionDate?: string;
+  dischargeDate?: string;
   customerName?: string;
   lineItems?: Record<string, LineItemFormErrors>;
 };

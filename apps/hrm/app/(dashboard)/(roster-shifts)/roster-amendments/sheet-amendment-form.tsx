@@ -117,7 +117,12 @@ function typeMeta(type: string) {
     needsSwapStaff: type === 'staff_replacement' || type === 'shift_swap',
     needsDutyLocation: type === 'location_change',
     needsPublishedCell: type !== 'extra_duty',
-    needsConflictStrip: type === 'extra_duty' || type === 'shift_change',
+    needsConflictStrip:
+      type === 'extra_duty' ||
+      type === 'shift_change' ||
+      type === 'staff_replacement' ||
+      type === 'shift_swap' ||
+      type === 'duty_cancellation',
     needsPublishedDutySelect:
       type === 'duty_cancellation' ||
       type === 'shift_change' ||
@@ -869,6 +874,49 @@ function StandingAssignmentLoader({
   return null;
 }
 
+function mergeAmendmentConflictPreviews(
+  primary: RosterAmendmentConflictPreview | null,
+  secondary: RosterAmendmentConflictPreview | null,
+  labels?: { primary?: string; secondary?: string }
+): RosterAmendmentConflictPreview | null {
+  if (!primary && !secondary) return null;
+  if (primary && !secondary) return primary;
+  if (secondary && !primary) return secondary;
+
+  const a = primary!;
+  const b = secondary!;
+  const primaryLabel = labels?.primary?.trim() || 'Primary';
+  const secondaryLabel = labels?.secondary?.trim() || 'Partner';
+
+  let blocksSave = false;
+  let blockReason: string | null = null;
+  if (a.blocksSave && b.blocksSave) {
+    blocksSave = true;
+    blockReason = `${primaryLabel}: ${a.blockReason ?? 'Blocked.'} ${secondaryLabel}: ${b.blockReason ?? 'Blocked.'}`;
+  } else if (a.blocksSave) {
+    blocksSave = true;
+    blockReason = `${primaryLabel}: ${a.blockReason ?? 'Blocked.'}`;
+  } else if (b.blocksSave) {
+    blocksSave = true;
+    blockReason = `${secondaryLabel}: ${b.blockReason ?? 'Blocked.'}`;
+  }
+
+  const infoParts = [a.infoMessage, b.infoMessage].filter(
+    (value): value is string => Boolean(value?.trim())
+  );
+
+  return {
+    allocations: [...a.allocations, ...b.allocations],
+    sameShiftTypeExists: a.sameShiftTypeExists || b.sameShiftTypeExists,
+    dayLimit: Math.min(a.dayLimit, b.dayLimit),
+    existingCount: Math.max(a.existingCount, b.existingCount),
+    dayLimitReached: a.dayLimitReached || b.dayLimitReached,
+    blocksSave,
+    blockReason,
+    infoMessage: infoParts.length ? infoParts.join(' ') : null
+  };
+}
+
 function ConflictPreviewEffect({
   open,
   enabled,
@@ -876,6 +924,7 @@ function ConflictPreviewEffect({
   rosterDate,
   shiftTypeId,
   excludeAllocationId,
+  mode = 'mutate',
   onPreview
 }: {
   open: boolean;
@@ -884,6 +933,7 @@ function ConflictPreviewEffect({
   rosterDate: Date | null;
   shiftTypeId: string;
   excludeAllocationId?: string | null;
+  mode?: 'mutate' | 'info';
   onPreview: (preview: RosterAmendmentConflictPreview | null) => void;
 }) {
   useEffect(() => {
@@ -899,7 +949,8 @@ function ConflictPreviewEffect({
           staffId,
           dutyDate: format(rosterDate, 'yyyy-MM-dd'),
           shiftTypeId: shiftTypeId || null,
-          excludeAllocationId
+          excludeAllocationId,
+          mode
         });
         if (cancelled) return;
         if (response.isError || !response.data) {
@@ -917,6 +968,7 @@ function ConflictPreviewEffect({
   }, [
     enabled,
     excludeAllocationId,
+    mode,
     onPreview,
     open,
     rosterDate,
@@ -950,7 +1002,9 @@ export default function SheetAmendmentForm({
   >([]);
   const [replacementStanding, setReplacementStanding] =
     useState<DutyRosterStandingAssignmentOption | null>(null);
-  const [conflictPreview, setConflictPreview] =
+  const [conflictPreviewPrimary, setConflictPreviewPrimary] =
+    useState<RosterAmendmentConflictPreview | null>(null);
+  const [conflictPreviewSecondary, setConflictPreviewSecondary] =
     useState<RosterAmendmentConflictPreview | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmDescription, setConfirmDescription] = useState('');
@@ -1032,6 +1086,16 @@ export default function SheetAmendmentForm({
     [formOptions.staff]
   );
 
+  const conflictPreview = useMemo(
+    () =>
+      mergeAmendmentConflictPreviews(
+        conflictPreviewPrimary,
+        conflictPreviewSecondary,
+        { primary: 'Primary staff', secondary: 'Swap partner' }
+      ),
+    [conflictPreviewPrimary, conflictPreviewSecondary]
+  );
+
   useEffect(() => {
     if (!open) {
       setPrimaryLookup(null);
@@ -1039,7 +1103,8 @@ export default function SheetAmendmentForm({
       setSwapCandidates([]);
       setOccupiedStaffIds(new Set());
       setReplacementStanding(null);
-      setConflictPreview(null);
+      setConflictPreviewPrimary(null);
+      setConflictPreviewSecondary(null);
       pendingSubmitRef.current = null;
       pendingAckRef.current = false;
       setConfirmOpen(false);
@@ -1236,14 +1301,53 @@ export default function SheetAmendmentForm({
                     (row) => row.id === formik.values.replacementStaffId
                   ) ?? null
                 : null;
-              const conflictShiftId = meta.isExtraDuty
+              const originalShiftId =
+                formik.values.originalShiftTypeId ||
+                primaryLookup?.originalShiftTypeId ||
+                '';
+              /** Primary strip: change/extra on staff; replacement on incoming; cancel info; swap = partner gets primary shift. */
+              const primaryConflictStaffId = meta.isStaffReplacement
+                ? formik.values.replacementStaffId
+                : meta.isShiftSwap
+                  ? formik.values.replacementStaffId
+                  : formik.values.staffId;
+              const primaryConflictShiftId = meta.isExtraDuty
                 ? formik.values.amendedShiftId
                 : meta.isShiftChange
                   ? formik.values.amendedShiftId
-                  : '';
-              const excludeAllocationId = meta.isShiftChange
-                ? primaryLookup?.allocationId
-                : null;
+                  : meta.isStaffReplacement || meta.isShiftSwap
+                    ? originalShiftId
+                    : '';
+              const primaryExcludeAllocationId = meta.isShiftChange
+                ? primaryLookup?.allocationId ?? null
+                : meta.isCancellation
+                  ? primaryLookup?.allocationId ?? null
+                  : meta.isShiftSwap
+                    ? selectedPartner?.allocationId ?? null
+                    : null;
+              const primaryConflictMode = meta.isCancellation
+                ? 'info'
+                : 'mutate';
+              const primaryConflictEnabled =
+                meta.needsConflictStrip &&
+                Boolean(primaryConflictStaffId) &&
+                (meta.isCancellation ||
+                  meta.isExtraDuty ||
+                  meta.isShiftChange ||
+                  ((meta.isStaffReplacement || meta.isShiftSwap) &&
+                    Boolean(primaryConflictShiftId)));
+
+              /** Secondary strip (swap only): primary staff receives partner shift. */
+              const secondaryConflictEnabled =
+                meta.isShiftSwap &&
+                Boolean(formik.values.staffId) &&
+                Boolean(
+                  selectedPartner?.shiftTypeId || formik.values.amendedShiftId
+                );
+              const secondaryConflictShiftId =
+                selectedPartner?.shiftTypeId ||
+                formik.values.amendedShiftId ||
+                '';
 
               return (
                 <Form className="flex min-h-0 flex-1 flex-col">
@@ -1295,12 +1399,23 @@ export default function SheetAmendmentForm({
                   />
                   <ConflictPreviewEffect
                     open={open}
-                    enabled={meta.needsConflictStrip}
+                    enabled={primaryConflictEnabled}
+                    staffId={primaryConflictStaffId}
+                    rosterDate={formik.values.rosterDate}
+                    shiftTypeId={primaryConflictShiftId}
+                    excludeAllocationId={primaryExcludeAllocationId}
+                    mode={primaryConflictMode}
+                    onPreview={setConflictPreviewPrimary}
+                  />
+                  <ConflictPreviewEffect
+                    open={open}
+                    enabled={secondaryConflictEnabled}
                     staffId={formik.values.staffId}
                     rosterDate={formik.values.rosterDate}
-                    shiftTypeId={conflictShiftId}
-                    excludeAllocationId={excludeAllocationId}
-                    onPreview={setConflictPreview}
+                    shiftTypeId={secondaryConflictShiftId}
+                    excludeAllocationId={primaryLookup?.allocationId ?? null}
+                    mode="mutate"
+                    onPreview={setConflictPreviewSecondary}
                   />
 
                   <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
@@ -1637,8 +1752,7 @@ export default function SheetAmendmentForm({
                       open={open}
                       staffId={formik.values.staffId}
                       date={formik.values.rosterDate}
-                      startTime={primaryLookup?.startTime}
-                      endTime={primaryLookup?.endTime}
+                      startTime={primaryLookup?.startTime || undefined}
                       staffLabel={
                         formOptions.staff.find(
                           (s) => s.id === formik.values.staffId
@@ -1650,8 +1764,7 @@ export default function SheetAmendmentForm({
                         open={open}
                         staffId={formik.values.replacementStaffId}
                         date={formik.values.rosterDate}
-                        startTime={selectedPartner?.startTime}
-                        endTime={selectedPartner?.endTime}
+                        startTime={primaryLookup?.startTime || undefined}
                         staffLabel={selectedPartner?.staffName}
                       />
                     ) : null}
@@ -1660,8 +1773,7 @@ export default function SheetAmendmentForm({
                         open={open}
                         staffId={formik.values.replacementStaffId}
                         date={formik.values.rosterDate}
-                        startTime={primaryLookup?.startTime}
-                        endTime={primaryLookup?.endTime}
+                        startTime={primaryLookup?.startTime || undefined}
                         staffLabel={selectedReplacement?.name}
                       />
                     ) : null}
@@ -1736,7 +1848,13 @@ export default function SheetAmendmentForm({
                       }
                       className={buttonStyles.save}
                     >
-                      {isEdit ? 'Save Changes' : 'Save Amendment'}
+                      {loading
+                        ? isEdit
+                          ? 'Updating...'
+                          : 'Saving...'
+                        : isEdit
+                          ? 'Update'
+                          : 'Save Amendment'}
                     </Button>
                   </SheetFooter>
                 </Form>

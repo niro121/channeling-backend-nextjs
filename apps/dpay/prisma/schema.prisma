@@ -25,14 +25,21 @@ model PatientBill {
   customerName      String
   customerNicPhone  String?
   customerAddress   String?
+  /// Patient Medical Record Number (free-form, required on new bills). Optional only for legacy bills.
+  mrn               String?
   totalAmount       Float
   paidAmount        Float    @default(0)
   outstandingAmount Float
+  /// Patient balance (patient due) recorded when the bill was closed. Null for bills closed while fully paid or never closed.
+  dueAtClose        Float?
   status            String   @default("draft")
   cancelReason      String?
   canceledAt        DateTime?
   canceledBy        String?  @db.ObjectId
   canceledByName    String?
+  closedAt          DateTime?
+  closedBy          String?  @db.ObjectId
+  closedByName      String?
   createdBy         String?  @db.ObjectId
   createdByName     String?
   createdAt         DateTime @default(now())
@@ -43,9 +50,105 @@ model PatientBill {
   /// Channeling shift that was active when this bill was issued.
   shiftId             String?
 
+  /// Professional bill copies printed. The first print is the original; later prints are duplicates.
+  /// Missing on older bills means not printed yet.
+  originalPrintCount     Int?
+  duplicatePrintCount    Int?
+  /// Extra original copies allowed by approved `original_copy` requests (one per approval).
+  approvedOriginalCopies Int?
+
   lineItems           PatientBillItem[]
   receipts            PatientBillReceipt[]
   doctorPaymentItems  DoctorPaymentItem[]
+  editRequests        PatientBillEditRequest[]
+  approvalRequests    PatientBillApprovalRequest[]
+}
+
+/// Approval for a bill cancel, a single payment (receipt) cancel, or an excess refund.
+/// Same flow as Channeling's ApprovalRequest: request -> approve -> the requester completes it
+/// on their own active shift (nothing is posted until then).
+/// type: bill_cancel | receipt_cancel | overpayment_refund | original_copy
+/// status: 0=PENDING, 1=APPROVED, 2=REJECTED, 3=WITHDRAWN, 4=COMPLETED
+model PatientBillApprovalRequest {
+  id                  String    @id @default(auto()) @map("_id") @db.ObjectId
+  type                String
+  status              Int       @default(0)
+  billId              String    @db.ObjectId
+  /// Set for receipt_cancel.
+  receiptId           String?   @db.ObjectId
+  /// Channeling shift of the requester when the request was made.
+  shiftId             String?
+  /// Amount that will be refunded.
+  amount              Float
+  remarks             String
+  /// Refund method code (shared RECEIPT_PAYMENT_METHOD). Empty for a bill cancel with no payments.
+  refundPaymentMethod Int?
+  bank                String?
+  bankId              String?
+  cardReference       String?
+  slipReference       String?
+  slipDate            String?
+  /// Checklist ticked by the requester, e.g. { receipt: true }.
+  confirmations       Json?
+
+  requestedBy         String    @db.ObjectId
+  requestedByName     String?
+  approvedBy          String?   @db.ObjectId
+  approvedByName      String?
+  approvedAt          DateTime?
+  rejectedBy          String?   @db.ObjectId
+  rejectedByName      String?
+  rejectedAt          DateTime?
+  rejectReason        String?
+  withdrawnAt         DateTime?
+  completedAt         DateTime?
+  /// Refund receipt number(s) created when the request was completed.
+  completedReference  String?
+
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  bill PatientBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@index([billId, status])
+  @@index([type, status, createdAt(sort: Desc)])
+  @@index([requestedBy, status])
+}
+
+/// Approval request to change the guarded header fields of a bill (BHT, dates, customer details).
+/// The bill is only changed when an approver approves; admins need approval too.
+/// status: pending | approved | rejected | withdrawn
+model PatientBillEditRequest {
+  id              String    @id @default(auto()) @map("_id") @db.ObjectId
+  billId          String    @db.ObjectId
+  status          String    @default("pending")
+  /// Guarded fields on the bill when the request was made (used to detect drift on approve).
+  previousValues  Json
+  proposedValues  Json
+  changedFields   String[]
+  remarks         String
+
+  requestedBy     String    @db.ObjectId
+  requestedByName String?
+  approvedBy      String?   @db.ObjectId
+  approvedByName  String?
+  approvedAt      DateTime?
+  rejectedBy      String?   @db.ObjectId
+  rejectedByName  String?
+  rejectedAt      DateTime?
+  rejectReason    String?
+  withdrawnAt     DateTime?
+  /// Set when the system closes a pending request (bill cancelled or closed).
+  closedReason    String?
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  bill PatientBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@index([billId, status])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([requestedBy, createdAt(sort: Desc)])
 }
 
 model PatientBillItem {
@@ -177,6 +280,8 @@ model DoctorPayment {
   slipReference        String?
   slipDate             DateTime?
   remarks              String?
+  /// Staff the payment was handed to, stored as "Name (CODE)".
+  handedToStaff        String?
   locationId           String?
   locationCode         String?
   /// Denormalized location name (same pattern as patient bill receipts).
@@ -227,4 +332,23 @@ model DoctorPaymentItem {
 
   doctorPayment DoctorPayment @relation(fields: [doctorPaymentId], references: [id], onDelete: Cascade)
   patientBill   PatientBill   @relation(fields: [patientBillId], references: [id])
+}
+
+/// In-app notification center (approval requested / decided / completed).
+/// userId is an Auth User id (same id stored on approval rows as requestedBy / approvedBy).
+model Notification {
+  id            String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId        String    @db.ObjectId
+  type          String
+  title         String
+  message       String?
+  referenceType String?
+  referenceId   String?   @db.ObjectId
+  /// null / missing = unread
+  readAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([userId])
+  @@index([userId, readAt])
+  @@index([createdAt(sort: Desc)])
 }
