@@ -12,6 +12,7 @@ import {
   getExtraTimeRecordsForExport,
   updateExtraTimeRecord
 } from '@/services/overtime-services/overtime-extra-time.service';
+import { processStaffShiftForOvertime } from '@/services/overtime-services/overtime-process-staff-shift.service';
 import type { ExtraTimePayload, GetExtraTimeParams } from '@/types/overtime';
 
 function stripAuditFields<T extends Record<string, unknown>>(data: T): T {
@@ -88,6 +89,43 @@ export async function getExtraTimeFormOptionsAction() {
       data: { staff: [], approvers: [] },
       errors: {
         message: error.message ?? 'Failed to load form options'
+      }
+    };
+  }
+}
+
+export async function processStaffShiftAction(input: {
+  staffId: string;
+  shiftDate: Date | string;
+}) {
+  try {
+    await requirePermission('overtime-requests', 'view');
+    const result = await processStaffShiftForOvertime(input);
+    if (!result.success || !result.data) {
+      return {
+        isError: true,
+        data: null,
+        errors: {
+          message:
+            result.error?.message ?? 'Failed to process staff shift'
+        }
+      };
+    }
+    return {
+      isError: false,
+      data: result.data,
+      errors: {}
+    };
+  } catch (error: unknown) {
+    console.error('processStaffShiftAction error:', error);
+    return {
+      isError: true,
+      data: null,
+      errors: {
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Failed to process staff shift'
       }
     };
   }

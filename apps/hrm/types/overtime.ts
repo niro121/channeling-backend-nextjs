@@ -164,6 +164,8 @@ export type ExtraTimePayload = {
   shiftId?: string | null;
   shiftTypeId?: string | null;
   shiftLabel?: string | null;
+  shiftStart?: string | null;
+  shiftEnd?: string | null;
   timeType: ExtraTimeTimeType;
   fromAt: Date;
   toAt: Date;

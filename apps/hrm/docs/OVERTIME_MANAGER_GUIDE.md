@@ -372,7 +372,7 @@ Staff 1──* OvertimeExtraShiftNormal
 | Hours | **Float**; Extra Time / Day Off / Extra Shift **derive** from `toAt - fromAt` |
 | Department / roster | Snapshot strings at save time |
 | Cost | **Do not store.** Summary card stays placeholder until payroll/rate exists |
-| Process Staff Shift | Toast + sample fill until roster-backed service (next implementation phase) |
+| Process Staff Shift | Loads published/amended `RosterAllocation` duties for staff + date (Extra Time wired) |
 | Workflow | Same on all four: `pending` → `approved` \| `rejected` \| `cancelled` |
 | Soft links | `rosterAllocationId?` on Extra Time / Day Off/PH / Extra Shift (no Prisma relation) |
 | Master relations | `shiftType` on Extra Time / Extra Shift; `holiday` on Day Off/PH — both `onDelete: Restrict` |

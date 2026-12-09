@@ -5,6 +5,7 @@ import prisma, { Prisma } from '@/lib/prisma';
 import type { AuditUser } from '@/lib/audit-user';
 import { toAuditUser } from '@/lib/audit-user';
 import { generateRecordCode } from '@/lib/conventions/record-code-generator';
+import { colomboCivilDayUtc } from '@/lib/helpers/attendance/attendance-timezone.helper';
 import { resolveAuthUsers } from '@/lib/helpers/resolve-auth-users.helper';
 import {
   EXTRA_TIME_CODE_PREFIX,
@@ -26,10 +27,12 @@ const extraTimePayloadSchema = z
   .object({
     staffId: z.string().min(1, 'Staff is required'),
     shiftDate: z.coerce.date(),
-    rosterAllocationId: z.string().nullable().optional(),
+    rosterAllocationId: z.string().min(1, 'Rostered shift is required'),
     shiftId: z.string().nullable().optional(),
     shiftTypeId: z.string().nullable().optional(),
     shiftLabel: z.string().nullable().optional(),
+    shiftStart: z.string().nullable().optional(),
+    shiftEnd: z.string().nullable().optional(),
     timeType: z.enum(EXTRA_TIME_TIME_TYPES),
     fromAt: z.coerce.date(),
     toAt: z.coerce.date(),
@@ -45,6 +48,72 @@ const extraTimePayloadSchema = z
       });
     }
   });
+
+async function resolveLinkedAllocation(input: {
+  rosterAllocationId: string;
+  staffId: string;
+  shiftDate: Date;
+}): Promise<
+  | {
+      ok: true;
+      allocation: {
+        id: string;
+        shiftTypeId: string;
+        roster: string;
+        shiftLabel: string;
+        shiftStart: string;
+        shiftEnd: string;
+      };
+    }
+  | { ok: false; message: string; issues?: Record<string, string[]> }
+> {
+  const civilDay = colomboCivilDayUtc(input.shiftDate);
+  const allocation = await prisma.rosterAllocation.findFirst({
+    where: {
+      id: input.rosterAllocationId,
+      staffId: input.staffId,
+      date: civilDay,
+      status: { in: ['published', 'amended'] }
+    },
+    include: {
+      shiftType: {
+        select: { code: true, name: true, startTime: true, endTime: true }
+      }
+    }
+  });
+
+  if (!allocation) {
+    return {
+      ok: false,
+      message: 'Selected roster duty was not found for this staff and date',
+      issues: {
+        rosterAllocationId: [
+          'Process staff shift again and pick a published roster duty'
+        ]
+      }
+    };
+  }
+
+  const startTime = allocation.shiftType?.startTime?.trim() ?? '';
+  const endTime = allocation.shiftType?.endTime?.trim() ?? '';
+  const code = allocation.shiftType?.code?.trim() ?? '';
+  const name = allocation.shiftType?.name?.trim() ?? '';
+  const base = code && name ? `${code} — ${name}` : code || name || 'Shift';
+  const shiftLabel =
+    startTime && endTime ? `${base} (${startTime}–${endTime})` : base;
+
+  return {
+    ok: true,
+    allocation: {
+      id: allocation.id,
+      shiftTypeId: allocation.shiftTypeId,
+      roster: allocation.roster ?? '',
+      shiftLabel,
+      shiftStart: startTime,
+      shiftEnd: endTime
+    }
+  };
+}
 
 function parseOptionalDate(value?: string): Date | undefined {
   if (!value) return undefined;
@@ -241,6 +310,18 @@ export async function createExtraTimeRecord(
       };
     }
 
+    const linked = await resolveLinkedAllocation({
+      rosterAllocationId: data.rosterAllocationId,
+      staffId: data.staffId,
+      shiftDate: data.shiftDate
+    });
+    if (!linked.ok) {
+      return {
+        success: false,
+        error: { message: linked.message, issues: linked.issues }
+      };
+    }
+
     const generated = await generateRecordCode(EXTRA_TIME_CODE_PREFIX);
     if (!generated.success) {
       return {
@@ -261,10 +342,11 @@ export async function createExtraTimeRecord(
     }
 
     const hours = computeOvertimeHours(data.fromAt, data.toAt);
-    const shiftLabel = data.shiftLabel?.trim() || '';
-    const [shiftStart, shiftEnd] = shiftLabel.includes('-')
-      ? shiftLabel.split('-').map((part) => part.trim())
-      : ['', ''];
+    const shiftLabel =
+      data.shiftLabel?.trim() || linked.allocation.shiftLabel;
+    const shiftStart =
+      data.shiftStart?.trim() || linked.allocation.shiftStart;
+    const shiftEnd = data.shiftEnd?.trim() || linked.allocation.shiftEnd;
 
     const record = await prisma.overtimeExtraTime.create({
       data: {
@@ -272,11 +354,11 @@ export async function createExtraTimeRecord(
         staffId: data.staffId,
         staffCode: staff.code,
         staffName: staff.name,
-        roster: staffRosterSnapshot(staff),
+        roster: linked.allocation.roster || staffRosterSnapshot(staff),
         shiftDate: data.shiftDate,
-        rosterAllocationId: data.rosterAllocationId || null,
-        shiftId: data.shiftId ?? '',
-        shiftTypeId: data.shiftTypeId || null,
+        rosterAllocationId: linked.allocation.id,
+        shiftId: data.shiftId ?? linked.allocation.shiftTypeId,
+        shiftTypeId: data.shiftTypeId || linked.allocation.shiftTypeId,
         shiftLabel,
         shiftStart,
         shiftEnd,
@@ -381,6 +463,18 @@ export async function updateExtraTimeRecord(
       };
     }
 
+    const linked = await resolveLinkedAllocation({
+      rosterAllocationId: data.rosterAllocationId,
+      staffId: data.staffId,
+      shiftDate: data.shiftDate
+    });
+    if (!linked.ok) {
+      return {
+        success: false,
+        error: { message: linked.message, issues: linked.issues }
+      };
+    }
+
     const approverName = await resolveApproverName(data.approverId);
     if (data.approverId && !approverName) {
       return {
@@ -393,10 +487,11 @@ export async function updateExtraTimeRecord(
     }
 
     const hours = computeOvertimeHours(data.fromAt, data.toAt);
-    const shiftLabel = data.shiftLabel?.trim() || '';
-    const [shiftStart, shiftEnd] = shiftLabel.includes('-')
-      ? shiftLabel.split('-').map((part) => part.trim())
-      : ['', ''];
+    const shiftLabel =
+      data.shiftLabel?.trim() || linked.allocation.shiftLabel;
+    const shiftStart =
+      data.shiftStart?.trim() || linked.allocation.shiftStart;
+    const shiftEnd = data.shiftEnd?.trim() || linked.allocation.shiftEnd;
 
     const record = await prisma.overtimeExtraTime.update({
       where: { id },
@@ -404,11 +499,11 @@ export async function updateExtraTimeRecord(
         staffId: data.staffId,
         staffCode: staff.code,
         staffName: staff.name,
-        roster: staffRosterSnapshot(staff),
+        roster: linked.allocation.roster || staffRosterSnapshot(staff),
         shiftDate: data.shiftDate,
-        rosterAllocationId: data.rosterAllocationId || null,
-        shiftId: data.shiftId ?? '',
-        shiftTypeId: data.shiftTypeId || null,
+        rosterAllocationId: linked.allocation.id,
+        shiftId: data.shiftId ?? linked.allocation.shiftTypeId,
+        shiftTypeId: data.shiftTypeId || linked.allocation.shiftTypeId,
         shiftLabel,
         shiftStart,
         shiftEnd,

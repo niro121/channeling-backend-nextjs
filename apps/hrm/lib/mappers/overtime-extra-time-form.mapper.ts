@@ -15,6 +15,7 @@ export type ExtraTimeFormValueInput = {
   comment: string;
   rosterAllocationId?: string;
   shiftTypeId?: string;
+  shiftLabel?: string;
 };
 
 export function extraTimeFormValuesToPayload(
@@ -23,6 +24,8 @@ export function extraTimeFormValuesToPayload(
     shiftLabel?: string | null;
     rosterAllocationId?: string | null;
     shiftTypeId?: string | null;
+    shiftStart?: string | null;
+    shiftEnd?: string | null;
   }
 ): ExtraTimePayload | { error: string } {
   if (!values.shiftDate) {
@@ -50,7 +53,9 @@ export function extraTimeFormValuesToPayload(
     rosterAllocationId: rosterAllocationId || null,
     shiftId: values.shiftId || null,
     shiftTypeId: shiftTypeId || null,
-    shiftLabel: extras?.shiftLabel ?? null,
+    shiftLabel: extras?.shiftLabel ?? values.shiftLabel ?? null,
+    shiftStart: extras?.shiftStart ?? null,
+    shiftEnd: extras?.shiftEnd ?? null,
     timeType,
     fromAt,
     toAt,
