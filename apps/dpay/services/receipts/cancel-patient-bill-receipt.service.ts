@@ -9,6 +9,8 @@ import { isVoidablePaymentReceipt } from '@/lib/receipts/helpers';
 import type { Prisma } from '@/lib/generated/prisma';
 import type { PatientBillPaymentMethod } from '@/types/patient-bill';
 import { generateCancelReceiptNumber } from '@/services/patient-bills/generate-receipt-number.service';
+import { postTillJournal, requireActiveShift } from '@/lib/dpay-shift';
+import { parsePayableShares } from '@/lib/patient-bills/payable-shares';
 
 async function sumActiveReceiptPaidAmount(
   tx: Prisma.TransactionClient,
@@ -59,7 +61,7 @@ export type CancelPatientBillReceiptResult =
  * - Creates a separate refund receipt (`{code}DPAY-REF/########`)
  * - Links original ↔ refund (cancelReceiptNumber / refundOfReceiptId)
  * - Recalculates bill from remaining active receipts
- * Blocked if already cancelled / already has a refund link / bill locked / doctor paid.
+ * Blocked if already cancelled / already has a refund link / bill locked.
  */
 export async function cancelPatientBillReceipt(
   input: CancelPatientBillReceiptInput
@@ -94,6 +96,7 @@ export async function cancelPatientBillReceipt(
       cancelReceiptNumber: true,
       refundOfReceiptId: true,
       paymentMethod: true,
+      payableShares: true,
       billId: true,
       bill: {
         select: {
@@ -101,12 +104,6 @@ export async function cancelPatientBillReceipt(
           billNumber: true,
           status: true,
           totalAmount: true,
-          lineItems: {
-            select: {
-              doctorPaymentId: true,
-              doctorPayment: { select: { status: true } },
-            },
-          },
         },
       },
     },
@@ -145,17 +142,6 @@ export async function cancelPatientBillReceipt(
     };
   }
 
-  const activeDoctorPayment = receipt.bill.lineItems.find(
-    (item) => item.doctorPaymentId && item.doctorPayment?.status === 'paid'
-  );
-  if (activeDoctorPayment) {
-    return {
-      success: false,
-      message:
-        'Cannot cancel this receipt because doctor fees have already been paid for this bill. Cancel the related doctor payment first.',
-    };
-  }
-
   const refundMethodError = validateRefundPaymentMethodMessage(
     receipt.paymentMethod,
     input.refundPaymentMethod
@@ -172,6 +158,27 @@ export async function cancelPatientBillReceipt(
     slipReference: input.slipReference,
     slipDate: input.slipDate,
   });
+
+  const shares = parsePayableShares(receipt.payableShares);
+  if (!shares.length) {
+    return {
+      success: false,
+      message: 'This receipt has no doctor shares to reverse, so the till cannot be updated.',
+    };
+  }
+
+  const shiftGate = await requireActiveShift(input.canceledBy);
+  if (!shiftGate.success) return { success: false, message: shiftGate.message };
+
+  const journal = await postTillJournal({
+    shift: shiftGate.shift,
+    kind: 'patient_refund',
+    referenceId: receipt.id,
+    description: `DPAY refund ${receipt.receiptNumber}`,
+    paymentMethod: input.refundPaymentMethod,
+    shares,
+  });
+  if (!journal.success) return { success: false, message: journal.message };
 
   const canceledAt = new Date();
 
@@ -199,6 +206,8 @@ export async function cancelPatientBillReceipt(
           outstandingAfter: 0, // set after bill recalc below
           paymentDate: canceledAt,
           status: 'refund',
+          shiftId: shiftGate.shift.shiftId,
+          payableShares: shares,
           refundOfReceiptId: receipt.id,
           cancelReason: reason,
           createdBy: input.canceledBy ?? undefined,
@@ -251,6 +260,14 @@ export async function cancelPatientBillReceipt(
 
     return { success: true, ...result };
   } catch (error) {
+    await postTillJournal({
+      shift: shiftGate.shift,
+      kind: 'patient_payment',
+      referenceId: receipt.id,
+      description: `Reverse failed DPAY refund ${receipt.receiptNumber}`,
+      paymentMethod: input.refundPaymentMethod,
+      shares,
+    });
     console.error('cancelPatientBillReceipt failed', error);
     const message =
       error instanceof Error && error.message

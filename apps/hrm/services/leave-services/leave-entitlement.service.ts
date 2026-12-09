@@ -9,8 +9,10 @@ import {
   computeEntitlementRemaining,
   LEAVE_ENTITLEMENT_STATUSES,
   type GetLeaveEntitlementsParams,
+  type GetLeaveEntitlementsReturn,
   type LeaveEntitlementBalanceSummary,
-  type LeaveEntitlementPayload
+  type LeaveEntitlementPayload,
+  type LeaveEntitlementRecord
 } from '@/types/leave';
 
 const dayAmountSchema = z.coerce
@@ -76,7 +78,22 @@ function buildEntitlementWhere(
     where.leaveTypeId = params.leaveTypeId;
   }
 
-  // departmentId reserved for when department master exists
+  const departmentId = params.departmentId?.trim();
+  if (departmentId && departmentId !== '__all__') {
+    where.staff = {
+      is: {
+        employmentDetails: {
+          is: {
+            employment: {
+              is: {
+                department: departmentId
+              }
+            }
+          }
+        }
+      }
+    };
+  }
 
   const fromDate = parseOptionalDate(params.fromDate);
   const toDate = parseOptionalDate(params.toDate);
@@ -92,13 +109,158 @@ function buildEntitlementWhere(
   return where;
 }
 
+const OVERLAP_CONFLICT_MESSAGE =
+  'An entitlement already exists for this employee, leave type, and overlapping date range.';
+
+type LeaveTypePolicy = {
+  id: string;
+  status: number;
+  maxDaysPerYear: number | null;
+  carryForwardAllowed: boolean;
+  maxCarryForwardDays: number | null;
+};
+
+/**
+ * Caps from Leave Type:
+ * - entitled ≤ maxDaysPerYear (when set)
+ * - carryForward = 0 when CF not allowed
+ * - carryForward ≤ maxCarryForwardDays (when CF allowed and max set)
+ */
+function applyLeaveTypeEntitlementCaps(input: {
+  entitled: number;
+  carryForward: number;
+  leaveType: LeaveTypePolicy;
+}):
+  | { ok: true; entitled: number; carryForward: number }
+  | { ok: false; message: string; issues: Record<string, string[]> } {
+  const { entitled, leaveType } = input;
+  let carryForward = input.carryForward;
+
+  if (
+    leaveType.maxDaysPerYear != null &&
+    entitled > leaveType.maxDaysPerYear
+  ) {
+    const message = `Entitled days cannot exceed the leave type maximum (${leaveType.maxDaysPerYear}).`;
+    return {
+      ok: false,
+      message,
+      issues: { entitled: [message] }
+    };
+  }
+
+  if (!leaveType.carryForwardAllowed) {
+    if (carryForward > 0) {
+      const message =
+        'Carry forward is not allowed for this leave type. Set carry forward days to 0.';
+      return {
+        ok: false,
+        message,
+        issues: { carryForward: [message] }
+      };
+    }
+    carryForward = 0;
+  } else if (
+    leaveType.maxCarryForwardDays != null &&
+    carryForward > leaveType.maxCarryForwardDays
+  ) {
+    const message = `Carry forward days cannot exceed the leave type maximum (${leaveType.maxCarryForwardDays}).`;
+    return {
+      ok: false,
+      message,
+      issues: { carryForward: [message] }
+    };
+  }
+
+  return { ok: true, entitled, carryForward };
+}
+
+async function findOverlappingLeaveEntitlement(params: {
+  staffId: string;
+  leaveTypeId: string;
+  fromDate: Date;
+  toDate: Date;
+  excludeId?: string;
+}) {
+  return prisma.leaveEntitlement.findFirst({
+    where: {
+      staffId: params.staffId,
+      leaveTypeId: params.leaveTypeId,
+      fromDate: { lte: params.toDate },
+      toDate: { gte: params.fromDate },
+      ...(params.excludeId ? { id: { not: params.excludeId } } : {})
+    },
+    select: {
+      id: true,
+      fromDate: true,
+      toDate: true,
+      status: true
+    },
+    orderBy: { fromDate: 'desc' }
+  });
+}
+
+async function assertLeaveEntitlementDeletable(
+  id: string
+): Promise<string | null> {
+  const entitlement = await prisma.leaveEntitlement.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      staffId: true,
+      leaveTypeId: true,
+      fromDate: true,
+      toDate: true
+    }
+  });
+  if (!entitlement) {
+    return 'Leave entitlement not found';
+  }
+
+  const [grantCount, applicationCount] = await Promise.all([
+    prisma.lieuLeaveGrant.count({ where: { entitlementId: id } }),
+    prisma.leaveApplication.count({
+      where: {
+        staffId: entitlement.staffId,
+        leaveTypeId: entitlement.leaveTypeId,
+        status: { in: ['pending', 'approved'] },
+        fromDate: { lte: entitlement.toDate },
+        toDate: { gte: entitlement.fromDate }
+      }
+    })
+  ]);
+
+  if (grantCount > 0) {
+    return 'Cannot delete an entitlement that has lieu leave grants. Reverse those grants first.';
+  }
+  if (applicationCount > 0) {
+    return 'Cannot delete an entitlement that is used by pending or approved leave applications.';
+  }
+
+  return null;
+}
+
 function mapEntitlementRecord(record: any) {
   return {
     ...record,
     leaveTypeName: record.leaveType?.name ?? '',
     leaveTypeCode: record.leaveType?.code ?? '',
+    isLieuLeave: Boolean(record.leaveType?.isLieuLeave),
     staffName: record.staff?.name ?? '',
     staffCode: record.staff?.code ?? ''
+  };
+}
+
+const LIEU_MANUAL_ENTITLEMENT_MESSAGE =
+  'Lieu leave entitlement is managed by Public Holiday Grant Lieu — it cannot be created or edited here.';
+
+function rejectManualLieuEntitlement(isLieuLeave: boolean) {
+  if (!isLieuLeave) return null;
+  return {
+    success: false as const,
+    error: {
+      message: LIEU_MANUAL_ENTITLEMENT_MESSAGE,
+      issues: { leaveTypeId: [LIEU_MANUAL_ENTITLEMENT_MESSAGE] }
+    }
   };
 }
 
@@ -140,7 +302,9 @@ export async function getLeaveEntitlements(
         take: pageSize,
         orderBy: [{ fromDate: 'desc' }, { createdAt: 'desc' }],
         include: {
-          leaveType: { select: { id: true, name: true, code: true } },
+          leaveType: {
+            select: { id: true, name: true, code: true, isLieuLeave: true }
+          },
           staff: { select: { id: true, name: true, code: true } }
         }
       }),
@@ -165,38 +329,51 @@ export async function getLeaveEntitlements(
   }
 }
 
-export async function getLeaveEntitlementsForExport(
-  params: Omit<GetLeaveEntitlementsParams, 'page' | 'limit'>
-): Promise<{
-  success: boolean;
-  data?: any[];
-  message?: string;
-  error?: { message?: string };
-}> {
+export async function getLeaveEntitlementsForExport({
+  staffId,
+  leaveTypeId,
+  departmentId,
+  fromDate,
+  toDate
+}: {
+  staffId?: string;
+  leaveTypeId?: string;
+  departmentId?: string;
+  fromDate?: string;
+  toDate?: string;
+}): Promise<GetLeaveEntitlementsReturn> {
   try {
-    const where = buildEntitlementWhere(params);
-    const exportLimit =
-      Number.parseInt(process.env.EXPORT_LIMIT ?? '1000', 10) || 1000;
+    const where = buildEntitlementWhere({
+      staffId,
+      leaveTypeId,
+      departmentId,
+      fromDate,
+      toDate
+    });
+
     const records = await prisma.leaveEntitlement.findMany({
       where,
       orderBy: [{ fromDate: 'desc' }, { createdAt: 'desc' }],
-      take: exportLimit,
       include: {
-        leaveType: { select: { id: true, name: true, code: true } },
+        leaveType: {
+          select: { id: true, name: true, code: true, isLieuLeave: true }
+        },
         staff: { select: { id: true, name: true, code: true } }
       }
     });
+
+    const recordsWithUsers = await resolveAuthUsers(records);
+    const data = recordsWithUsers.map(
+      mapEntitlementRecord
+    ) as LeaveEntitlementRecord[];
+
     return {
-      success: true,
-      data: records.map(mapEntitlementRecord),
-      message: 'Leave entitlements export fetched successfully'
+      data,
+      totalRecords: data.length
     };
-  } catch (error: any) {
-    console.error('getLeaveEntitlementsForExport error:', error);
-    return {
-      success: false,
-      error: { message: error.message || 'Failed to export leave entitlements' }
-    };
+  } catch (error) {
+    console.error('getLeaveEntitlementsForExport error', error);
+    throw new Error('Error getting data');
   }
 }
 
@@ -214,7 +391,9 @@ export async function getLeaveEntitlementById(id: string): Promise<{
     const record = await prisma.leaveEntitlement.findUnique({
       where: { id },
       include: {
-        leaveType: { select: { id: true, name: true, code: true } },
+        leaveType: {
+          select: { id: true, name: true, code: true, isLieuLeave: true }
+        },
         staff: { select: { id: true, name: true, code: true } }
       }
     });
@@ -239,7 +418,8 @@ export async function getLeaveEntitlementById(id: string): Promise<{
 }
 
 export async function getLeaveEntitlementBalance(
-  staffId: string
+  staffId: string,
+  range?: { fromDate?: Date | string | null; toDate?: Date | string | null }
 ): Promise<{
   success: boolean;
   data?: LeaveEntitlementBalanceSummary;
@@ -255,33 +435,81 @@ export async function getLeaveEntitlementBalance(
           used: 0,
           remaining: 0,
           carryForward: 0,
+          leaveTypes: [],
           utilisations: []
         }
       };
     }
 
+    const fromDate = range?.fromDate ? new Date(range.fromDate) : null;
+    const toDate = range?.toDate ? new Date(range.toDate) : null;
+    const hasValidFrom =
+      fromDate !== null && !Number.isNaN(fromDate.getTime());
+    const hasValidTo = toDate !== null && !Number.isNaN(toDate.getTime());
+
     const records = await prisma.leaveEntitlement.findMany({
-      where: { staffId, status: { in: ['active', 'pending'] } },
+      where: {
+        staffId,
+        status: { in: ['active', 'pending'] },
+        ...(hasValidFrom || hasValidTo
+          ? {
+              // Overlap: entitlement.fromDate <= range.to && entitlement.toDate >= range.from
+              ...(hasValidTo ? { fromDate: { lte: toDate! } } : {}),
+              ...(hasValidFrom ? { toDate: { gte: fromDate! } } : {})
+            }
+          : {})
+      },
       include: {
-        leaveType: { select: { name: true } }
-      }
+        leaveType: {
+          select: { id: true, name: true, code: true, isLieuLeave: true }
+        }
+      },
+      orderBy: { fromDate: 'desc' }
     });
 
-    const totalEntitlement = records.reduce((sum, row) => sum + row.entitled, 0);
-    const used = records.reduce((sum, row) => sum + row.used, 0);
-    const remaining = records.reduce((sum, row) => sum + row.remaining, 0);
-    const carryForward = records.reduce(
+    // One row per leave type (latest overlapping entitlement period).
+    const byLeaveType = new Map<string, (typeof records)[number]>();
+    for (const row of records) {
+      if (!byLeaveType.has(row.leaveTypeId)) {
+        byLeaveType.set(row.leaveTypeId, row);
+      }
+    }
+    const uniqueRecords = Array.from(byLeaveType.values());
+
+    const totalEntitlement = uniqueRecords.reduce(
+      (sum, row) => sum + row.entitled,
+      0
+    );
+    const used = uniqueRecords.reduce((sum, row) => sum + row.used, 0);
+    const remaining = uniqueRecords.reduce(
+      (sum, row) => sum + row.remaining,
+      0
+    );
+    const carryForward = uniqueRecords.reduce(
       (sum, row) => sum + row.carryForward,
       0
     );
 
-    const utilisations = records
+    const leaveTypes = uniqueRecords.map((row) => ({
+      leaveTypeId: row.leaveTypeId,
+      leaveTypeName: row.leaveType?.name
+        ? row.leaveType.code
+          ? `${row.leaveType.code} — ${row.leaveType.name}`
+          : row.leaveType.name
+        : 'Leave',
+      entitled: row.entitled,
+      used: row.used,
+      remaining: row.remaining,
+      carryForward: row.carryForward
+    }));
+
+    const utilisations = leaveTypes
       .map((row) => {
         const base = row.entitled + row.carryForward;
         const percent =
           base > 0 ? Math.round((row.used / base) * 100) : 0;
         return {
-          label: `${row.leaveType?.name ?? 'Leave'} Utilisation`,
+          label: `${row.leaveTypeName} Utilisation`,
           percent: Math.min(100, Math.max(0, percent))
         };
       })
@@ -294,6 +522,7 @@ export async function getLeaveEntitlementBalance(
         used,
         remaining,
         carryForward,
+        leaveTypes,
         utilisations
       }
     };
@@ -330,11 +559,18 @@ export async function createLeaveEntitlement(
     const data = parsed.data;
     const auditUser = toAuditUser(user);
 
-    const [staff, leaveType] = await Promise.all([
+    const [staff, leaveTypeRow] = await Promise.all([
       prisma.staff.findUnique({ where: { id: data.staffId }, select: { id: true } }),
       prisma.leaveType.findUnique({
         where: { id: data.leaveTypeId },
-        select: { id: true, status: true }
+        select: {
+          id: true,
+          status: true,
+          isLieuLeave: true,
+          maxDaysPerYear: true,
+          carryForwardAllowed: true,
+          maxCarryForwardDays: true
+        }
       })
     ]);
 
@@ -348,7 +584,7 @@ export async function createLeaveEntitlement(
       };
     }
 
-    if (!leaveType) {
+    if (!leaveTypeRow) {
       return {
         success: false,
         error: {
@@ -358,10 +594,60 @@ export async function createLeaveEntitlement(
       };
     }
 
+    const lieuBlocked = rejectManualLieuEntitlement(
+      Boolean(leaveTypeRow.isLieuLeave)
+    );
+    if (lieuBlocked) return lieuBlocked;
+
+    const leaveType: LeaveTypePolicy = {
+      id: leaveTypeRow.id,
+      status: leaveTypeRow.status,
+      maxDaysPerYear:
+        leaveTypeRow.maxDaysPerYear == null
+          ? null
+          : Number(leaveTypeRow.maxDaysPerYear),
+      carryForwardAllowed: Boolean(leaveTypeRow.carryForwardAllowed),
+      maxCarryForwardDays:
+        leaveTypeRow.maxCarryForwardDays == null
+          ? null
+          : Number(leaveTypeRow.maxCarryForwardDays)
+    };
+
+    const caps = applyLeaveTypeEntitlementCaps({
+      entitled: data.entitled,
+      carryForward: data.carryForward,
+      leaveType
+    });
+    if (!caps.ok) {
+      return {
+        success: false,
+        error: { message: caps.message, issues: caps.issues }
+      };
+    }
+
+    const overlapping = await findOverlappingLeaveEntitlement({
+      staffId: data.staffId,
+      leaveTypeId: data.leaveTypeId,
+      fromDate: data.fromDate,
+      toDate: data.toDate
+    });
+    if (overlapping) {
+      return {
+        success: false,
+        error: {
+          message: OVERLAP_CONFLICT_MESSAGE,
+          issues: {
+            fromDate: [OVERLAP_CONFLICT_MESSAGE],
+            toDate: [OVERLAP_CONFLICT_MESSAGE]
+          }
+        }
+      };
+    }
+
     const used = 0;
     const remaining = computeEntitlementRemaining(
-      data.entitled,
-      data.carryForward,
+      caps.entitled,
+      caps.carryForward,
       used
     );
 
@@ -371,10 +657,10 @@ export async function createLeaveEntitlement(
         leaveTypeId: data.leaveTypeId,
         fromDate: data.fromDate,
         toDate: data.toDate,
-        entitled: data.entitled,
+        entitled: caps.entitled,
         used,
         remaining,
-        carryForward: data.carryForward,
+        carryForward: caps.carryForward,
         status: data.status,
         ...(auditUser?.id && {
           createdBy: auditUser.id,
@@ -382,7 +668,9 @@ export async function createLeaveEntitlement(
         })
       },
       include: {
-        leaveType: { select: { id: true, name: true, code: true } },
+        leaveType: {
+          select: { id: true, name: true, code: true, isLieuLeave: true }
+        },
         staff: { select: { id: true, name: true, code: true } }
       }
     });
@@ -398,8 +686,11 @@ export async function createLeaveEntitlement(
       return {
         success: false,
         error: {
-          message:
-            'An entitlement already exists for this employee, leave type, and date range.'
+          message: OVERLAP_CONFLICT_MESSAGE,
+          issues: {
+            fromDate: [OVERLAP_CONFLICT_MESSAGE],
+            toDate: [OVERLAP_CONFLICT_MESSAGE]
+          }
         }
       };
     }
@@ -445,11 +736,6 @@ export async function updateLeaveEntitlement(
       return { success: false, error: { message: 'Leave entitlement not found' } };
     }
 
-    const entitled = data.entitled ?? existing.entitled;
-    const carryForward = data.carryForward ?? existing.carryForward;
-    const used = existing.used;
-    const remaining = computeEntitlementRemaining(entitled, carryForward, used);
-
     const fromDate = data.fromDate ?? existing.fromDate;
     const toDate = data.toDate ?? existing.toDate;
     if (toDate < fromDate) {
@@ -462,6 +748,88 @@ export async function updateLeaveEntitlement(
       };
     }
 
+    const staffId = data.staffId ?? existing.staffId;
+    const leaveTypeId = data.leaveTypeId ?? existing.leaveTypeId;
+
+    const leaveTypeRow = await prisma.leaveType.findUnique({
+      where: { id: leaveTypeId },
+      select: {
+        id: true,
+        status: true,
+        isLieuLeave: true,
+        maxDaysPerYear: true,
+        carryForwardAllowed: true,
+        maxCarryForwardDays: true
+      }
+    });
+    if (!leaveTypeRow) {
+      return {
+        success: false,
+        error: {
+          message: 'Leave type not found',
+          issues: { leaveTypeId: ['Selected leave type was not found'] }
+        }
+      };
+    }
+
+    const lieuBlocked = rejectManualLieuEntitlement(
+      Boolean(leaveTypeRow.isLieuLeave)
+    );
+    if (lieuBlocked) return lieuBlocked;
+
+    const leaveType: LeaveTypePolicy = {
+      id: leaveTypeRow.id,
+      status: leaveTypeRow.status,
+      maxDaysPerYear:
+        leaveTypeRow.maxDaysPerYear == null
+          ? null
+          : Number(leaveTypeRow.maxDaysPerYear),
+      carryForwardAllowed: Boolean(leaveTypeRow.carryForwardAllowed),
+      maxCarryForwardDays:
+        leaveTypeRow.maxCarryForwardDays == null
+          ? null
+          : Number(leaveTypeRow.maxCarryForwardDays)
+    };
+
+    const caps = applyLeaveTypeEntitlementCaps({
+      entitled: data.entitled ?? existing.entitled,
+      carryForward: data.carryForward ?? existing.carryForward,
+      leaveType
+    });
+    if (!caps.ok) {
+      return {
+        success: false,
+        error: { message: caps.message, issues: caps.issues }
+      };
+    }
+
+    const used = existing.used;
+    const remaining = computeEntitlementRemaining(
+      caps.entitled,
+      caps.carryForward,
+      used
+    );
+
+    const overlapping = await findOverlappingLeaveEntitlement({
+      staffId,
+      leaveTypeId,
+      fromDate,
+      toDate,
+      excludeId: id
+    });
+    if (overlapping) {
+      return {
+        success: false,
+        error: {
+          message: OVERLAP_CONFLICT_MESSAGE,
+          issues: {
+            fromDate: [OVERLAP_CONFLICT_MESSAGE],
+            toDate: [OVERLAP_CONFLICT_MESSAGE]
+          }
+        }
+      };
+    }
+
     const record = await prisma.leaveEntitlement.update({
       where: { id },
       data: {
@@ -469,14 +837,16 @@ export async function updateLeaveEntitlement(
         ...(data.leaveTypeId !== undefined && { leaveTypeId: data.leaveTypeId }),
         fromDate,
         toDate,
-        entitled,
-        carryForward,
+        entitled: caps.entitled,
+        carryForward: caps.carryForward,
         remaining,
         ...(data.status !== undefined && { status: data.status }),
         ...(auditUser?.id && { updatedBy: auditUser.id })
       },
       include: {
-        leaveType: { select: { id: true, name: true, code: true } },
+        leaveType: {
+          select: { id: true, name: true, code: true, isLieuLeave: true }
+        },
         staff: { select: { id: true, name: true, code: true } }
       }
     });
@@ -492,8 +862,11 @@ export async function updateLeaveEntitlement(
       return {
         success: false,
         error: {
-          message:
-            'An entitlement already exists for this employee, leave type, and date range.'
+          message: OVERLAP_CONFLICT_MESSAGE,
+          issues: {
+            fromDate: [OVERLAP_CONFLICT_MESSAGE],
+            toDate: [OVERLAP_CONFLICT_MESSAGE]
+          }
         }
       };
     }
@@ -513,12 +886,26 @@ export async function deleteLeaveEntitlement(id: string): Promise<{
   error?: { message?: string };
 }> {
   try {
+    const blocked = await assertLeaveEntitlementDeletable(id);
+    if (blocked) {
+      return { success: false, error: { message: blocked } };
+    }
+
     await prisma.leaveEntitlement.delete({ where: { id } });
     return { success: true, message: 'Leave entitlement deleted successfully' };
   } catch (error: any) {
     console.error('deleteLeaveEntitlement error:', error);
     if (error.code === 'P2025') {
       return { success: false, error: { message: 'Leave entitlement not found' } };
+    }
+    if (error.code === 'P2014' || error.code === 'P2003') {
+      return {
+        success: false,
+        error: {
+          message:
+            'Cannot delete an entitlement that is still referenced by related records.'
+        }
+      };
     }
     return {
       success: false,

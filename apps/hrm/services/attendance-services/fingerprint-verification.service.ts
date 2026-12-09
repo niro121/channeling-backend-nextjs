@@ -11,8 +11,9 @@ import {
   colomboWallTimeToUtc,
   parseHhMmToMinutes,
   toColomboDateIso
-} from '@/lib/helpers/attendance-timezone.helper';
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
 import { recomputeAttendanceDaysForDate } from '@/services/attendance-services/attendance-day.service';
+import { lateLevelFromMinutes } from '@/lib/helpers/attendance/attendance-lateness.helper';
 import type {
   FingerprintRowStatus,
   FingerprintVerificationFilterOptions,
@@ -107,6 +108,7 @@ function computeRowStatus(input: {
   shiftStartTime: string;
   shiftEndTime: string;
   graceMinutes: number;
+  lateThresholdMinutes: number;
   earlyExitThresholdMinutes: number;
 }): { status: FingerprintRowStatus; exceptionCode: string } {
   if ((input.isLeave || input.isDayOff) && !input.verifiedStart && !input.verifiedEnd) {
@@ -124,8 +126,14 @@ function computeRowStatus(input: {
     const startMins = parseHhMmToMinutes(input.shiftStartTime);
     if (startMins != null) {
       const arrival = startParts.hours * 60 + startParts.minutes;
-      if (arrival > startMins + Math.max(0, input.graceMinutes || 0)) {
-        return { status: 'late', exceptionCode: 'L' };
+      const level = lateLevelFromMinutes({
+        minutesAfterStart: arrival - startMins,
+        graceMinutes: input.graceMinutes,
+        lateThresholdMinutes: input.lateThresholdMinutes
+      });
+      if (level === 'late') return { status: 'late', exceptionCode: 'L' };
+      if (level === 'late_major') {
+        return { status: 'late_major', exceptionCode: 'LM' };
       }
     }
   }
@@ -153,6 +161,8 @@ function statusLabel(status: string): string {
       return 'Missing';
     case 'late':
       return 'Late';
+    case 'late_major':
+      return 'Late (Major)';
     case 'early_out':
       return 'Early Out';
     default:
@@ -165,7 +175,8 @@ function summarize(
 ): FingerprintVerificationSummary {
   return {
     verified: rows.filter((r) => r.status === 'ok').length,
-    late: rows.filter((r) => r.status === 'late').length,
+    late: rows.filter((r) => r.status === 'late' || r.status === 'late_major')
+      .length,
     missingPunch: rows.filter((r) => r.status === 'missing').length,
     earlyOut: rows.filter((r) => r.status === 'early_out').length
   };
@@ -227,6 +238,7 @@ function mapAllocationRow(input: {
       startTime: string;
       endTime: string;
       graceMinutes: number;
+      lateThresholdMinutes: number;
       earlyExitThresholdMinutes: number;
       durationHours: number;
     } | null;
@@ -289,6 +301,7 @@ function mapAllocationRow(input: {
     shiftStartTime: shift?.startTime ?? '',
     shiftEndTime: shift?.endTime ?? '',
     graceMinutes: shift?.graceMinutes ?? 0,
+    lateThresholdMinutes: shift?.lateThresholdMinutes ?? 0,
     earlyExitThresholdMinutes: shift?.earlyExitThresholdMinutes ?? 0
   });
 
@@ -316,6 +329,7 @@ function mapAllocationRow(input: {
     shiftStartTime: shift?.startTime ?? '',
     shiftEndTime: shift?.endTime ?? '',
     graceMinutes: shift?.graceMinutes ?? 0,
+    lateThresholdMinutes: shift?.lateThresholdMinutes ?? 0,
     earlyExitThresholdMinutes: shift?.earlyExitThresholdMinutes ?? 0
   };
 }
@@ -405,6 +419,7 @@ export async function getFingerprintVerificationWorkspace(
             startTime: true,
             endTime: true,
             graceMinutes: true,
+            lateThresholdMinutes: true,
             earlyExitThresholdMinutes: true,
             durationHours: true
           }
@@ -497,6 +512,7 @@ function deriveDayStatusFromVerified(input: {
   shiftStartTime: string;
   shiftEndTime: string;
   graceMinutes: number;
+  lateThresholdMinutes: number;
   earlyExitThresholdMinutes: number;
 }): { status: string; flags: string[] } {
   if (input.isLeave) {
@@ -519,9 +535,13 @@ function deriveDayStatusFromVerified(input: {
   const startMins = parseHhMmToMinutes(input.shiftStartTime);
   if (startMins != null) {
     const arrival = colomboMinutesFromMidnight(input.verifiedFirstInAt);
-    if (arrival > startMins + Math.max(0, input.graceMinutes || 0)) {
-      status = 'late';
-    }
+    const level = lateLevelFromMinutes({
+      minutesAfterStart: arrival - startMins,
+      graceMinutes: input.graceMinutes,
+      lateThresholdMinutes: input.lateThresholdMinutes
+    });
+    if (level === 'late') status = 'late';
+    if (level === 'late_major') status = 'late_major';
   }
 
   const endMins = parseHhMmToMinutes(input.shiftEndTime);
@@ -575,6 +595,7 @@ export async function saveFingerprintVerificationRows(
           startTime: string;
           endTime: string;
           graceMinutes: number;
+          lateThresholdMinutes: number;
           earlyExitThresholdMinutes: number;
         } | null;
       } | null = null;
@@ -595,6 +616,7 @@ export async function saveFingerprintVerificationRows(
                 startTime: true,
                 endTime: true,
                 graceMinutes: true,
+                lateThresholdMinutes: true,
                 earlyExitThresholdMinutes: true
               }
             }
@@ -609,6 +631,7 @@ export async function saveFingerprintVerificationRows(
         shiftStartTime: allocation?.shiftType?.startTime ?? '',
         shiftEndTime: allocation?.shiftType?.endTime ?? '',
         graceMinutes: allocation?.shiftType?.graceMinutes ?? 0,
+        lateThresholdMinutes: allocation?.shiftType?.lateThresholdMinutes ?? 0,
         earlyExitThresholdMinutes:
           allocation?.shiftType?.earlyExitThresholdMinutes ?? 0
       });

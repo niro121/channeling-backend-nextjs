@@ -12,6 +12,8 @@ import {
 import { Button, useToast } from '@archmage/ui';
 import { CommonManagerHeader } from '@/components/common/common-manager-header';
 import { usePermissions } from '@/components/hooks/use-permissions';
+import { lateLevelFromMinutes } from '@/lib/helpers/attendance/attendance-lateness.helper';
+import { buttonStyles } from '@/lib/utils/common-styles';
 import { saveFingerprintVerificationAction } from '@/app/actions/attendance-actions/fingerprint-verification.actions';
 import type {
   FingerprintVerificationFilterOptions,
@@ -88,8 +90,20 @@ function recomputeRowStatus(
     const startMins = parseHhMm(row.shiftStartTime);
     if (startMins != null) {
       const arrival = startParts.hours * 60 + startParts.minutes;
-      if (arrival > startMins + Math.max(0, row.graceMinutes || 0)) {
+      const level = lateLevelFromMinutes({
+        minutesAfterStart: arrival - startMins,
+        graceMinutes: row.graceMinutes,
+        lateThresholdMinutes: row.lateThresholdMinutes
+      });
+      if (level === 'late') {
         return { status: 'late', statusLabel: 'Late', exceptionCode: 'L' };
+      }
+      if (level === 'late_major') {
+        return {
+          status: 'late_major',
+          statusLabel: 'Late (Major)',
+          exceptionCode: 'LM'
+        };
       }
     }
   }
@@ -116,7 +130,8 @@ function recomputeRowStatus(
 function summarize(rows: FingerprintVerificationRow[]): FingerprintVerificationSummary {
   return {
     verified: rows.filter((r) => r.status === 'ok').length,
-    late: rows.filter((r) => r.status === 'late').length,
+    late: rows.filter((r) => r.status === 'late' || r.status === 'late_major')
+      .length,
     missingPunch: rows.filter((r) => r.status === 'missing').length,
     earlyOut: rows.filter((r) => r.status === 'early_out').length
   };
@@ -279,7 +294,13 @@ export default function FingerprintVerificationWorkspace({
         description={`Reconcile device punches against the roster for ${rangeLabel}.`}
         actions={
           <>
-            <Button type="button" variant="outline" size="sm" className="h-9" asChild>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={buttonStyles.saveAndClose}
+              asChild
+            >
               <Link href="/duty-roster">Roster Table</Link>
             </Button>
             {canEdit ? (
@@ -288,7 +309,7 @@ export default function FingerprintVerificationWorkspace({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-9 gap-1.5"
+                  className={`gap-1.5 ${buttonStyles.saveAndClose}`}
                   disabled={!rows.length}
                   onClick={() => handleFill('all')}
                 >
@@ -299,7 +320,7 @@ export default function FingerprintVerificationWorkspace({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-9 gap-1.5"
+                  className={`gap-1.5 ${buttonStyles.saveAndClose}`}
                   disabled={!rows.length}
                   onClick={() => handleFill('additional')}
                 >
@@ -309,7 +330,7 @@ export default function FingerprintVerificationWorkspace({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-9 gap-1.5"
+                  className={`gap-1.5 ${buttonStyles.saveAndClose}`}
                   disabled={!rows.length}
                   onClick={handleResetAndFill}
                 >
@@ -320,7 +341,7 @@ export default function FingerprintVerificationWorkspace({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-9 gap-1.5"
+                  className={`gap-1.5 ${buttonStyles.cancel.normal}`}
                   disabled={!rows.length}
                   onClick={handleClearAll}
                 >
@@ -330,7 +351,7 @@ export default function FingerprintVerificationWorkspace({
                 <Button
                   type="button"
                   size="sm"
-                  className="h-9 gap-1.5"
+                  className={`gap-1.5 ${buttonStyles.save}`}
                   disabled={saving || !rows.length}
                   onClick={() => {
                     void handleSave();

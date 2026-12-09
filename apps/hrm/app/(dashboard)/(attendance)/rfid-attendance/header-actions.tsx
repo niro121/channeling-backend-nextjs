@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Plus, RefreshCw } from 'lucide-react';
 import { Button } from '@archmage/ui';
 import { ExportWrapper } from '@/app/(dashboard)/export-wrapper';
+import { buttonStyles } from '@/lib/utils/common-styles';
 
 type RfidAttendanceHeaderActionsProps = {
   onExport: () => Promise<{
@@ -68,7 +69,12 @@ export function RfidAttendanceHeaderActions({
         fileName="rfid-attendance-punches"
         showPrintButton={false}
       />
-      <Button type="button" size="sm" className="h-9 gap-1.5" asChild>
+      <Button
+        type="button"
+        size="sm"
+        className={`gap-1.5 ${buttonStyles.save}`}
+        asChild
+      >
         <Link href="/attendance-corrections">
           <Plus className="h-4 w-4" />
           Add Correction

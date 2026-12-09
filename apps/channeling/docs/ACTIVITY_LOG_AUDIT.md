@@ -67,6 +67,7 @@ This document lists all user activities recorded in the application’s activity
 | `session.created.bulk` | High | Sessions created (e.g. bulk creation) |
 | `session.updated` | High | Session updated |
 | `session.deleted` | High | Session deleted |
+| `sessions.sessions.bulkDeleted` | High | User bulk-deletes sessions |
 | `session.sms_sent` | High | SMS sent to session (e.g. reminder) |
 
 ---
@@ -346,12 +347,17 @@ This document lists all user activities recorded in the application’s activity
 | Action | Importance | When |
 |--------|------------|------|
 | `reports.visited` | Low | User opens Reports (index) page |
+| `reports.dpay-doctor-balance.viewed` | Low | User runs the DPAY Doctor Balance report |
+| `reports.dpay-doctor-balance.exported` | Medium | User exports the DPAY Doctor Balance report |
+| `reports.dpay-doctor-statement.viewed` | Low | User runs a DPAY Doctor Statement |
+| `reports.dpay-doctor-statement.exported` | Medium | User exports a DPAY Doctor Statement |
 | `reports.agent-detail.exported` | Medium | User exports Agent Detail report |
 | `reports.doctors.exported` | Medium | User exports Doctors report |
 | `reports.channel-agent-reference-book.exported` | Medium | User exports Channel Agent Reference Book report |
 | `reports.doctor-arrivals.exported` | Medium | User exports Doctor Arrivals report |
 | `reports.user-activity.exported` | Medium | User exports User Activity report (capped at 10k; note if more exist) |
 | `reports.approval-requests.exported` | Medium | User exports Approval Requests report |
+| `reports.shift-end-date-manual-edit.exported` | Medium | User exports Shift End Date Manual Edit report |
 | `reports.agent-history-credit-limit-update.exported` | Medium | User exports Agent History(Credit Limit Update) report |
 | `reports.channel-transfer.exported` | Medium | User exports Channel Transfer Report |
 | `reports.cashier-drawer-balance.exported` | Medium | User exports Cashier Drawer Balance report |

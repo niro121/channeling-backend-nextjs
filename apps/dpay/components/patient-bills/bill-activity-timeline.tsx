@@ -9,10 +9,15 @@ import {
   Pencil,
   Plus,
   Receipt,
+  Trash2,
   XCircle,
 } from 'lucide-react';
 import { Button } from '@archmage/ui';
-import type { PatientBillReceipt, PatientBillStatus } from '@/types/patient-bill';
+import type {
+  BillLineItem,
+  PatientBillReceipt,
+  PatientBillStatus,
+} from '@/types/patient-bill';
 import { formatLkr } from '@/lib/patient-bills/calculations';
 import {
   paymentMethodLabel,
@@ -28,30 +33,78 @@ type BillActivityTimelineProps = {
   updatedAt: string;
   updatedByName?: string | null;
   outstandingAmount: number;
+  dueAtClose?: number | null;
   receipts?: PatientBillReceipt[];
+  lineItems?: BillLineItem[];
   status?: PatientBillStatus;
   canceledAt?: string | null;
   canceledByName?: string | null;
+  closedAt?: string | null;
+  closedByName?: string | null;
 };
 
+const DATE_TIME_SECONDS = 'dd/MM/yyyy hh:mm:ss a';
+const DATE_TIME_SECONDS_24H = 'yyyy-MM-dd HH:mm:ss';
+
 function formatAuditSubtitle(when: string, who?: string | null) {
-  const dateLabel = format(new Date(when), 'dd/MM/yyyy hh:mm a');
+  const dateLabel = format(new Date(when), DATE_TIME_SECONDS);
   const name = who?.trim();
   return name ? `${dateLabel} • by ${name}` : dateLabel;
 }
 
-function billWasUpdated(createdAt: string, updatedAt: string) {
-  return new Date(updatedAt).getTime() - new Date(createdAt).getTime() > 1000;
+function billWasUpdated(
+  createdAt: string,
+  updatedAt: string,
+  closedAt?: string | null
+) {
+  const updatedMs = new Date(updatedAt).getTime();
+  const createdMs = new Date(createdAt).getTime();
+  if (updatedMs - createdMs <= 1000) return false;
+  // Close and later patient-due payments bump updatedAt; those are not "Bill Updated".
+  if (closedAt) {
+    const closedMs = new Date(closedAt).getTime();
+    if (updatedMs >= closedMs - 1000) return false;
+  }
+  return true;
 }
 
-function formatPaymentMeta(receipt: PatientBillReceipt) {
-  const date = format(new Date(receipt.paymentDate), 'yyyy-MM-dd');
+function formatPaymentMeta(
+  receipt: PatientBillReceipt,
+  receipts: PatientBillReceipt[]
+) {
+  const date = format(new Date(receipt.paymentDate), DATE_TIME_SECONDS_24H);
   const method = paymentMethodLabel(receipt.paymentMethod);
-  const reference = paymentReferenceDisplay(receipt);
-  return reference !== '—'
-    ? `${date} • ${method} • ${reference}`
-    : `${date} • ${method}`;
+  const parts = [date, method];
+
+  const isRefund = receipt.status === 'refund';
+  if (isRefund) {
+    const refundNo = receipt.receiptNumber?.trim();
+    if (refundNo) parts.push(refundNo);
+
+    const original = receipt.refundOfReceiptId
+      ? receipts.find((r) => r.id === receipt.refundOfReceiptId)
+      : null;
+    const originalNo = original?.receiptNumber?.trim();
+    if (originalNo) parts.push(`Ref ${originalNo}`);
+  } else {
+    const receiptNo = receipt.receiptNumber?.trim();
+    if (receiptNo) parts.push(receiptNo);
+
+    const methodRef = paymentReferenceDisplay(receipt);
+    if (methodRef !== '—') parts.push(methodRef);
+  }
+
+  return parts.join(' • ');
 }
+
+type TimelineEntry = {
+  key: string;
+  icon: React.ReactNode;
+  title: string;
+  subtitle: string;
+  iconClassName?: string;
+  sortAt: number;
+};
 
 type TimelineItemProps = {
   icon: React.ReactNode;
@@ -89,6 +142,30 @@ function TimelineItem({
   );
 }
 
+function closedBillSubtitle(
+  closedAt: string | null | undefined,
+  closedByName: string | null | undefined,
+  dueAtClose: number | null | undefined,
+  outstandingAmount: number
+) {
+  const due =
+    dueAtClose != null && dueAtClose > 0
+      ? dueAtClose
+      : outstandingAmount > 0
+        ? outstandingAmount
+        : 0;
+  const statusPart =
+    due > 0
+      ? `Locked • patient due ${formatLkr(due)}`
+      : 'Bill is locked and cannot be modified';
+
+  if (!closedAt) return statusPart;
+
+  const when = format(new Date(closedAt), DATE_TIME_SECONDS_24H);
+  const who = closedByName?.trim();
+  return [statusPart, when, who ? `by ${who}` : null].filter(Boolean).join(' • ');
+}
+
 export function BillActivityTimeline({
   billId,
   relatedEntityIds = [],
@@ -97,10 +174,14 @@ export function BillActivityTimeline({
   updatedAt,
   updatedByName,
   outstandingAmount,
+  dueAtClose,
   receipts = [],
+  lineItems = [],
   status,
   canceledAt,
   canceledByName,
+  closedAt,
+  closedByName,
 }: BillActivityTimelineProps) {
   const [logOpen, setLogOpen] = useState(false);
   const createdSubtitle = formatAuditSubtitle(createdAt, createdByName);
@@ -111,7 +192,7 @@ export function BillActivityTimeline({
   const isClosed = status === 'closed';
   const isFullySettled =
     !isCancelled && !isClosed && outstandingAmount <= 0 && paymentEvents.length > 0;
-  const showUpdated = billWasUpdated(createdAt, updatedAt);
+  const showUpdated = billWasUpdated(createdAt, updatedAt, closedAt);
   const relatedIdsKey = useMemo(
     () => relatedEntityIds.join(','),
     [relatedEntityIds]
@@ -146,18 +227,79 @@ export function BillActivityTimeline({
     });
   }
 
-  items.push(
-    ...paymentEvents.map((receipt) => ({
+  const datedEvents: TimelineEntry[] = [];
+
+  for (const item of lineItems) {
+    const doctorLabel = item.doctorName?.trim() || 'Doctor';
+    if (item.createdAt) {
+      datedEvents.push({
+        key: `line-added-${item.id}`,
+        icon: <Plus className="h-4 w-4" />,
+        title: `Doctor charge added — ${doctorLabel} — ${formatLkr(item.amount)}`,
+        subtitle: formatAuditSubtitle(item.createdAt, item.createdByName),
+        iconClassName: 'bg-teal-700 text-white',
+        sortAt: new Date(item.createdAt).getTime(),
+      });
+    }
+    if (item.deletedAt) {
+      datedEvents.push({
+        key: `line-removed-${item.id}`,
+        icon: <Trash2 className="h-4 w-4" />,
+        title: `Doctor charge removed — ${doctorLabel} — ${formatLkr(item.amount)}`,
+        subtitle: formatAuditSubtitle(item.deletedAt, item.deletedByName),
+        iconClassName: 'bg-rose-600 text-white',
+        sortAt: new Date(item.deletedAt).getTime(),
+      });
+    }
+  }
+
+  for (const receipt of paymentEvents) {
+    const isRefund = receipt.status === 'refund';
+    datedEvents.push({
       key: receipt.id,
       icon: <Receipt className="h-4 w-4" />,
-      title: `Payment received — ${formatLkr(receipt.amountPaid)}`,
-      subtitle: formatPaymentMeta(receipt),
-    }))
-  );
+      title: isRefund
+        ? `Refund issued — ${formatLkr(receipt.amountPaid)}`
+        : `Payment received — ${formatLkr(receipt.amountPaid)}`,
+      subtitle: formatPaymentMeta(receipt, receipts),
+      iconClassName: isRefund ? 'bg-amber-600 text-white' : undefined,
+      sortAt: new Date(receipt.paymentDate).getTime(),
+    });
+  }
+
+  // Closed bills can still collect patient due, so place "Bill Closed" by closedAt
+  // among payments instead of always forcing it to the end of the timeline.
+  const hasDatedClose = isClosed && Boolean(closedAt);
+  if (hasDatedClose && closedAt) {
+    datedEvents.push({
+      key: 'closed',
+      icon: <CheckCircle2 className="h-4 w-4" />,
+      title: 'Bill Closed',
+      subtitle: closedBillSubtitle(
+        closedAt,
+        closedByName,
+        dueAtClose,
+        outstandingAmount
+      ),
+      iconClassName: 'bg-indigo-700 text-white',
+      sortAt: new Date(closedAt).getTime(),
+    });
+  }
+
+  datedEvents.sort((a, b) => a.sortAt - b.sortAt);
+  for (const event of datedEvents) {
+    items.push({
+      key: event.key,
+      icon: event.icon,
+      title: event.title,
+      subtitle: event.subtitle,
+      iconClassName: event.iconClassName,
+    });
+  }
 
   if (isCancelled) {
     const when = canceledAt
-      ? format(new Date(canceledAt), 'yyyy-MM-dd HH:mm')
+      ? format(new Date(canceledAt), DATE_TIME_SECONDS_24H)
       : null;
     const who = canceledByName?.trim();
     const subtitleParts = [when, who ? `by ${who}` : null].filter(Boolean);
@@ -169,12 +311,18 @@ export function BillActivityTimeline({
       subtitle: subtitleParts.join(' • ') || 'Cancelled',
       iconClassName: 'bg-red-600 text-white',
     });
-  } else if (isClosed) {
+  } else if (isClosed && !hasDatedClose) {
+    // Legacy closed bills without closedAt keep the previous terminal placement.
     items.push({
       key: 'closed',
       icon: <CheckCircle2 className="h-4 w-4" />,
       title: 'Bill Closed',
-      subtitle: 'Bill is locked and cannot be modified',
+      subtitle: closedBillSubtitle(
+        closedAt,
+        closedByName,
+        dueAtClose,
+        outstandingAmount
+      ),
       iconClassName: 'bg-indigo-700 text-white',
     });
   } else if (isFullySettled) {
@@ -184,7 +332,7 @@ export function BillActivityTimeline({
       icon: <CheckCircle2 className="h-4 w-4" />,
       title: 'Fully Settled',
       subtitle: lastPayment
-        ? `Ready to close • ${format(new Date(lastPayment.paymentDate), 'yyyy-MM-dd')}`
+        ? `Ready to close • ${format(new Date(lastPayment.paymentDate), DATE_TIME_SECONDS_24H)}`
         : 'Ready to close',
     });
   } else if (status === 'draft') {

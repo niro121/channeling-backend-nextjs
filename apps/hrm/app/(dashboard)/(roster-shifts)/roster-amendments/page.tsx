@@ -8,7 +8,7 @@ import {
   getRosterAmendmentFormOptionsAction,
   getRosterAmendmentSummaryAction,
   getRosterAmendmentsAction,
-  getRosterAmendmentsExportAction
+  getRosterAmendmentsExport
 } from '@/app/actions/roster-actions/roster-amendment.actions';
 import type { RosterAmendmentSummary } from '@/types/roster';
 import RosterAmendmentsWorkspace from './roster-amendments-workspace';
@@ -21,6 +21,9 @@ type SearchParams = {
     amendmentNo?: string;
     staffSearch?: string;
     department?: string;
+    unit?: string;
+    designation?: string;
+    staffGrade?: string;
     amendmentType?: string;
     status?: string;
     fromDate?: string;
@@ -34,6 +37,16 @@ const EMPTY_SUMMARY: RosterAmendmentSummary = {
   pendingApproval: 0,
   approved: 0,
   rejected: 0
+};
+
+const EMPTY_FILTERS = {
+  departments: [],
+  units: [],
+  designations: [],
+  staffGrades: [],
+  amendmentTypes: [],
+  statuses: [],
+  requesters: []
 };
 
 export default async function RosterAmendmentsPage({ searchParams }: SearchParams) {
@@ -59,6 +72,9 @@ export default async function RosterAmendmentsPage({ searchParams }: SearchParam
     amendmentNo: params?.amendmentNo,
     staffSearch: params?.staffSearch,
     department: params?.department,
+    unit: params?.unit,
+    designation: params?.designation,
+    staffGrade: params?.staffGrade,
     amendmentType: params?.amendmentType,
     status: params?.status,
     fromDate: params?.fromDate,
@@ -70,6 +86,9 @@ export default async function RosterAmendmentsPage({ searchParams }: SearchParam
     amendmentNo: params?.amendmentNo ?? '',
     staffSearch: params?.staffSearch ?? '',
     departmentId: params?.department ?? '',
+    unitId: params?.unit ?? '',
+    designationId: params?.designation ?? '',
+    staffGradeId: params?.staffGrade ?? '',
     amendmentTypeId: params?.amendmentType ?? '',
     fromDate: params?.fromDate ? new Date(params.fromDate) : null,
     toDate: params?.toDate ? new Date(params.toDate) : null,
@@ -90,18 +109,8 @@ export default async function RosterAmendmentsPage({ searchParams }: SearchParam
     ? EMPTY_SUMMARY
     : (summaryRes.data ?? EMPTY_SUMMARY);
   const filterOptions = filterRes.isError
-    ? {
-        departments: [],
-        amendmentTypes: [],
-        statuses: [],
-        requesters: []
-      }
-    : (filterRes.data ?? {
-        departments: [],
-        amendmentTypes: [],
-        statuses: [],
-        requesters: []
-      });
+    ? EMPTY_FILTERS
+    : (filterRes.data ?? EMPTY_FILTERS);
   const formOptions = formOptionsRes.isError
     ? {
         staff: [],
@@ -109,7 +118,11 @@ export default async function RosterAmendmentsPage({ searchParams }: SearchParam
         shiftTypes: [],
         amendmentTypes: [],
         statuses: [],
-        requesters: []
+        requesters: [],
+        departments: [],
+        locations: [],
+        zones: [],
+        rooms: []
       }
     : (formOptionsRes.data ?? {
         staff: [],
@@ -117,19 +130,26 @@ export default async function RosterAmendmentsPage({ searchParams }: SearchParam
         shiftTypes: [],
         amendmentTypes: [],
         statuses: [],
-        requesters: []
+        requesters: [],
+        departments: [],
+        locations: [],
+        zones: [],
+        rooms: []
       });
 
   const handleExport = async () => {
     'use server';
 
-    const exportResponse = await getRosterAmendmentsExportAction(listParams);
+    const exportResponse = await getRosterAmendmentsExport(listParams);
     if (!exportResponse.success || !exportResponse.data?.length) {
       return {
         success: false,
-        message: exportResponse.message ?? 'No amendments to export'
+        message: exportResponse.success
+          ? 'No amendments found'
+          : (exportResponse.message ?? 'Failed to export amendments')
       };
     }
+
     return {
       success: true,
       data: exportResponse.data

@@ -1,14 +1,13 @@
 import prisma from '@/lib/prisma';
 import type { Prisma } from '@/lib/generated/prisma';
 import { parseReportDateTimeSl } from '@/lib/parse-report-datetime';
+import { getReportMax } from '@/lib/report-limits';
 import type {
   AdmissionListReportParams,
   AdmissionListReportResult,
   AdmissionListReportRow,
 } from '@/types/reports';
 
-const DISPLAY_LIMIT = 10000;
-const EXPORT_LIMIT = 10000;
 
 function buildWhere(
   params: AdmissionListReportParams
@@ -34,6 +33,7 @@ function buildWhere(
       { customerName: { contains: keyword, mode: 'insensitive' } },
       { billNumber: { contains: keyword, mode: 'insensitive' } },
       { bxtNumber: { contains: keyword, mode: 'insensitive' } },
+      { mrn: { contains: keyword, mode: 'insensitive' } },
     ];
   }
 
@@ -44,6 +44,7 @@ const billSelect = {
   id: true,
   billNumber: true,
   bxtNumber: true,
+  mrn: true,
   customerName: true,
   customerNicPhone: true,
   customerAddress: true,
@@ -59,6 +60,7 @@ function mapRow(record: BillRecord): AdmissionListReportRow {
     id: record.id,
     billNumber: record.billNumber,
     bxtNumber: record.bxtNumber,
+    mrn: record.mrn?.trim() || '',
     patientName: record.customerName,
     patientNicPhone: record.customerNicPhone?.trim() || '',
     patientAddress: record.customerAddress?.trim() || '',
@@ -72,24 +74,25 @@ export async function getAdmissionListReport(
   params: AdmissionListReportParams = {}
 ): Promise<AdmissionListReportResult> {
   const where = buildWhere(params);
+  const cap = getReportMax();
 
   const [records, totalRecords] = await Promise.all([
     prisma.patientBill.findMany({
       where,
       orderBy: { admissionDate: 'desc' },
-      take: DISPLAY_LIMIT + 1,
+      take: cap + 1,
       select: billSelect,
     }),
     prisma.patientBill.count({ where }),
   ]);
 
-  const hasMore = records.length > DISPLAY_LIMIT;
-  const sliced = hasMore ? records.slice(0, DISPLAY_LIMIT) : records;
+  const hasMore = records.length > cap;
+  const sliced = hasMore ? records.slice(0, cap) : records;
 
   return {
     data: sliced.map(mapRow),
     totalRecords,
-    hasMore: hasMore || totalRecords > DISPLAY_LIMIT,
+    hasMore: hasMore || totalRecords > cap,
   };
 }
 
@@ -100,7 +103,7 @@ export async function getAdmissionListReportExport(
   const records = await prisma.patientBill.findMany({
     where,
     orderBy: { admissionDate: 'desc' },
-    take: EXPORT_LIMIT,
+    take: getReportMax(),
     select: billSelect,
   });
   return records.map(mapRow);

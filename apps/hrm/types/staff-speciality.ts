@@ -2,23 +2,6 @@ import type { AuthUserSummary } from '@/lib/helpers/resolve-auth-users.helper';
 
 export const STAFF_SPECIALITY_CODE_PREFIX = 'SSP';
 
-export const STAFF_SPECIALITY_CATEGORIES = [
-  'clinical',
-  'nursing',
-  'admin'
-] as const;
-export type StaffSpecialityCategoryId =
-  (typeof STAFF_SPECIALITY_CATEGORIES)[number];
-
-export const STAFF_SPECIALITY_CATEGORY_LABELS: Record<
-  StaffSpecialityCategoryId,
-  string
-> = {
-  clinical: 'Clinical',
-  nursing: 'Nursing',
-  admin: 'Admin'
-};
-
 export const STAFF_SPECIALITY_STATUS_OPTIONS = [
   { id: '0', name: 'Inactive' },
   { id: '1', name: 'Active' }
@@ -33,15 +16,22 @@ export type StaffSpecialityUiRecord = {
   id: string;
   code: string;
   name: string;
-  categoryId: StaffSpecialityCategoryId | string;
+  /** StaffSpecialityCategory ObjectId */
+  categoryId: string;
+  categoryName: string;
   description: string;
   status: number;
   sortOrder: number;
+  /**
+   * Derived: Staff.hrDetails.specialityIds contains this id.
+   * When true, delete is blocked.
+   */
+  inUse: boolean;
+  staffCount: number;
   createdAt: string;
   updatedAt: string;
   createdByUser: StaffSpecialityAuditUser;
   updatedByUser: StaffSpecialityAuditUser;
-  staffCount: number;
 };
 
 export type StaffSpecialityFormValues = {
@@ -55,7 +45,7 @@ export type StaffSpecialityFormValues = {
 
 export type StaffSpecialityPayload = {
   name: string;
-  categoryId: StaffSpecialityCategoryId | string;
+  categoryId: string;
   description?: string;
   status: number;
   sortOrder: number;
@@ -77,14 +67,16 @@ export type StaffSpecialityServiceRecord = {
   code: string;
   name: string;
   categoryId: string;
+  categoryName: string;
   description: string;
   status: number;
   sortOrder: number;
+  inUse: boolean;
+  staffCount: number;
   createdAt: string;
   updatedAt: string;
   createdBy: string | null;
   updatedBy: string | null;
   createdUser: AuthUserSummary | null;
   updatedUser: AuthUserSummary | null;
-  staffCount: number;
 };

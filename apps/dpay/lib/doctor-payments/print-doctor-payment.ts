@@ -2,11 +2,7 @@ import { format } from 'date-fns';
 import { RECEIPT_PAYMENT_METHOD } from '@archmage/shared';
 import type { DoctorPaymentDetail } from '@/types/doctor-payment';
 import { formatLkr } from '@/lib/patient-bills/calculations';
-import {
-  parsePaymentMethodCode,
-  paymentMethodLabel,
-  paymentReferenceDisplay,
-} from '@/lib/receipts/helpers';
+import { parsePaymentMethodCode, paymentMethodLabel } from '@/lib/receipts/helpers';
 import { formatIssuedLocation } from '@/lib/location';
 import { printReceiptHtml } from '@/lib/receipts/print-receipt';
 
@@ -47,7 +43,6 @@ function getDoctorPaymentDetailRows(detail: DoctorPaymentDetail): DetailRow[] {
 
   rows.push(
     { label: 'Payment Method', value: method },
-    { label: 'Total Amount', value: formatLkr(detail.totalAmount) },
     { label: 'Net Amount', value: formatLkr(detail.netAmount), highlight: true }
   );
 
@@ -79,32 +74,21 @@ function getDoctorPaymentDetailRows(detail: DoctorPaymentDetail): DetailRow[] {
     });
   }
 
-  if (
-    !detail.bank?.trim() &&
-    !detail.cardReference?.trim() &&
-    !detail.slipReference?.trim()
-  ) {
-    rows.push({
-      label: 'Reference',
-      value: paymentReferenceDisplay({
-        paymentMethod: detail.paymentMethod,
-        referenceNumber: detail.referenceNumber ?? null,
-        bank: detail.bank ?? null,
-        cardReference: detail.cardReference ?? null,
-        slipReference: detail.slipReference ?? null,
-        slipDate: detail.slipDate ?? null,
-      }),
-    });
-  }
-
+  const isRefund = detail.status === 'refund';
+  const isCancelled = detail.status === 'cancelled';
   rows.push(
-    { label: 'Remarks', value: detail.remarks?.trim() || '—' },
-    { label: 'Created By', value: detail.createdBy },
-    {
-      label: 'Created',
-      value: format(new Date(detail.createdAt), 'yyyy-MM-dd HH:mm'),
-    }
+    { label: 'Handed to staff', value: detail.handedToStaff?.trim() || '—' },
+    { label: 'Remarks', value: detail.remarks?.trim() || '—' }
   );
+  if (!isCancelled) {
+    rows.push(
+      { label: isRefund ? 'Refund by' : 'Created By', value: detail.createdBy },
+      {
+        label: isRefund ? 'Refund at' : 'Created at',
+        value: format(new Date(detail.createdAt), 'yyyy-MM-dd HH:mm'),
+      }
+    );
+  }
 
   if (detail.cancelReceiptNumber?.trim()) {
     rows.push({
@@ -127,66 +111,219 @@ function getDoctorPaymentDetailRows(detail: DoctorPaymentDetail): DetailRow[] {
     if (detail.cancelReason?.trim()) {
       rows.push({ label: 'Cancel Reason', value: detail.cancelReason.trim() });
     }
+    rows.push({ label: 'Cancelled by', value: '—' });
     if (detail.canceledAt) {
       rows.push({
-        label: 'Cancelled At',
+        label: 'Cancelled at',
         value: format(new Date(detail.canceledAt), 'yyyy-MM-dd HH:mm'),
       });
     }
   }
 
-  if (detail.bills.length > 0) {
-    rows.push({
-      label: 'Included Bills',
-      value: detail.bills
-        .map(
-          (bill) =>
-            `${bill.billNumber} · ${bill.patientName} · ${formatLkr(bill.payableAmount)}`
-        )
-        .join(' | '),
-    });
-  }
-
   return rows;
 }
 
-export function buildDoctorPaymentPrintHtml(detail: DoctorPaymentDetail) {
+export type DoctorPaymentPrintLetterhead = {
+  locationName?: string | null;
+  addressLine?: string | null;
+  isDuplicate?: boolean;
+  createdByCode?: string | null;
+  canceledByCode?: string | null;
+  printedByCode?: string | null;
+};
+
+function invoiceRow(label: string, value: string, strong = false): string {
+  const valueClass = strong ? 'value strong' : 'value';
+  const labelHtml = strong ? `<strong>${escapeHtml(label)}</strong>` : escapeHtml(label);
+  return `<tr>
+    <td class="label">${labelHtml}</td>
+    <td class="colon">:</td>
+    <td class="${valueClass}">${escapeHtml(value)}</td>
+  </tr>`;
+}
+
+export function buildDoctorPaymentPrintHtml(
+  detail: DoctorPaymentDetail,
+  letterhead?: DoctorPaymentPrintLetterhead
+) {
+  const status = detail.status ?? 'paid';
+  const rowsHtml = getDoctorPaymentDetailRows(detail)
+    .filter((row) => row.label !== 'Status')
+    .map((row) =>
+      invoiceRow(
+        row.label,
+        row.label === 'Created By' || row.label === 'Refund by'
+          ? letterhead?.createdByCode?.trim() || '—'
+          : row.label === 'Cancelled by'
+            ? letterhead?.canceledByCode?.trim() || '—'
+            : row.value,
+        Boolean(row.highlight)
+      )
+    )
+    .join('\n    ');
+  const cashierCode = letterhead?.printedByCode?.trim() || '—';
+  const printedByHtml = invoiceRow('Printed by', cashierCode);
+  const printedAtHtml = invoiceRow('Printed at', format(new Date(), 'yyyy-MM-dd HH:mm'));
+  const isCancelOrRefund = status === 'cancelled' || status === 'refund';
+  const refundReceivedHtml = isCancelOrRefund
+    ? `<tr><td class="refund-received-title" colspan="3">Refund Received By</td></tr>
+        ${invoiceRow('Name', '')}
+        ${invoiceRow('Signature', '')}
+        ${invoiceRow('Phone No', '')}`
+    : '';
+  const signHtml = `<div class="sign-block">
+        <div class="sign-col">
+          <div class="sign-space"></div>
+          <div class="sign-caption">Cashier</div>
+          <div class="sign-caption">${escapeHtml(cashierCode)}</div>
+        </div>
+        <div class="sign-col">
+          <div class="sign-space"></div>
+          <div class="sign-caption">${escapeHtml(detail.doctorName)}</div>
+        </div>
+      </div>`;
+
   const title =
-    detail.status === 'refund'
-      ? 'Doctor Payment Refund'
-      : detail.status === 'cancelled'
-        ? 'Doctor Payment (Cancelled)'
+    status === 'cancelled'
+      ? 'Cancel Receipt'
+      : status === 'refund'
+        ? 'Refund Receipt'
         : 'Doctor Payment Receipt';
 
-  const rowsHtml = getDoctorPaymentDetailRows(detail)
-    .map((row) => {
-      const valueClass = row.highlight ? 'value highlight' : 'value';
-      return `<div class="row"><span class="label">${escapeHtml(row.label)}</span><span class="${valueClass}">${escapeHtml(row.value)}</span></div>`;
-    })
-    .join('\n    ');
+  let banner = '';
+  if (letterhead?.isDuplicate) {
+    banner = status === 'refund' ? '**Duplicate Copy**' : '**Duplicate**';
+  } else if (status === 'cancelled') {
+    banner = '**Canceled**';
+  }
+  const bannerHtml = banner ? `<div class="status-banner">${escapeHtml(banner)}</div>` : '';
+
+  const billRows = detail.bills
+    .map(
+      (bill) => `<tr>
+        <td>${escapeHtml(bill.bxtNumber)}</td>
+        <td>${escapeHtml(bill.patientName)}</td>
+        <td class="amount">${escapeHtml(formatLkr(bill.payableAmount))}</td>
+      </tr>`
+    )
+    .join('');
+  const billsHtml =
+    detail.bills.length > 0
+      ? `<tr class="bills-embed"><td colspan="3"><table class="bills">
+          <thead>
+            <tr>
+              <th>BHT NO</th>
+              <th>Patient</th>
+              <th class="amount">Amount</th>
+            </tr>
+          </thead>
+          <tbody>${billRows}</tbody>
+        </table></td></tr>`
+      : '';
 
   return `<!DOCTYPE html>
-<html>
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <title>${escapeHtml(title)} ${escapeHtml(detail.receiptNumber)}</title>
     <style>
-      body { font-family: system-ui, sans-serif; padding: 24px; color: #111; max-width: 480px; margin: 0 auto; }
-      h1 { font-size: 18px; margin: 0 0 16px; }
-      .row { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid #e5e7eb; font-size: 13px; }
-      .label { color: #6b7280; flex-shrink: 0; }
-      .value { font-weight: 600; text-align: right; word-break: break-word; }
-      .highlight { color: #047857; font-weight: 700; }
+      @page { size: A5 portrait; margin: 7mm 8mm; }
+      html, body { margin: 0; padding: 0; width: 100%; background: #fff; }
+      * { color: #000 !important; background: transparent !important; box-shadow: none !important; }
+      body {
+        font-family: Verdana, Geneva, Tahoma, sans-serif;
+        font-size: 13pt;
+        line-height: 1.4;
+        color: #000;
+        padding: 0;
+      }
+      .invoice-wrap { width: 100%; max-width: 100%; margin: 0 auto; text-align: center; }
+      .bill-title { font-size: 15pt; font-weight: 700; margin: 0 0 5px; }
+      .status-banner { font-size: 13pt; font-weight: 700; margin: 3px 0 8px; }
+      .invoice-fields {
+        margin: 0 auto;
+        border-collapse: collapse;
+        text-align: left;
+        width: auto;
+        max-width: 100%;
+      }
+      .invoice-fields td {
+        border: none;
+        padding: 2.5px 0;
+        font-size: 12.5pt;
+        vertical-align: top;
+        line-height: 1.4;
+      }
+      .invoice-fields .label { width: 48mm; min-width: 48mm; max-width: 48mm; padding-right: 6px; white-space: nowrap; }
+      .invoice-fields .colon { width: 5mm; min-width: 5mm; max-width: 5mm; padding-right: 8px; text-align: center; }
+      .invoice-fields .value { font-weight: 400; }
+      .invoice-fields .strong { font-weight: 700; }
+      .bills {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 10px 0 0;
+        text-align: left;
+        font-size: 11pt;
+      }
+      .bills th, .bills td {
+        border-bottom: 1px solid #000;
+        padding: 3px 6px 3px 0;
+        vertical-align: top;
+      }
+      .bills th { font-weight: 700; }
+      .bills .amount { text-align: right; white-space: nowrap; padding-right: 0; }
+      .invoice-fields tr.bills-embed > td { padding: 8px 0 0; }
+      .invoice-fields .refund-received-title {
+        text-align: center;
+        padding-top: 12px;
+        padding-bottom: 4px;
+      }
+      .sign-block {
+        display: flex;
+        justify-content: space-between;
+        gap: 16mm;
+        margin-top: 16mm;
+        text-align: center;
+      }
+      .sign-col { width: 42%; }
+      .sign-space {
+        height: 16mm;
+        border-bottom: 1px solid #000;
+        margin-bottom: 4px;
+      }
+      .sign-caption { font-size: 11pt; line-height: 1.35; }
     </style>
   </head>
   <body>
-    <h1>${escapeHtml(title)}</h1>
-    ${rowsHtml}
+    <div class="invoice-wrap">
+      <div class="bill-title">${escapeHtml(title)}</div>
+      ${bannerHtml}
+      <table class="invoice-fields">
+        <colgroup>
+          <col class="label" />
+          <col class="colon" />
+          <col class="value" />
+        </colgroup>
+        <tbody>
+        ${rowsHtml}
+        ${printedByHtml}
+        ${printedAtHtml}
+        ${billsHtml}
+        ${refundReceivedHtml}
+      </tbody></table>
+      ${signHtml}
+    </div>
   </body>
 </html>`;
 }
 
-/** Same iframe print path as patient bill receipts. */
-export function printDoctorPayment(detail: DoctorPaymentDetail) {
-  printReceiptHtml(buildDoctorPaymentPrintHtml(detail));
+/** A5 print, same iframe size as the patient receipt. */
+export function printDoctorPayment(
+  detail: DoctorPaymentDetail,
+  letterhead?: DoctorPaymentPrintLetterhead
+) {
+  printReceiptHtml(buildDoctorPaymentPrintHtml(detail, letterhead), {
+    width: '148mm',
+    height: '210mm',
+  });
 }

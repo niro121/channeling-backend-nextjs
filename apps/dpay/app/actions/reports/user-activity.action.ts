@@ -1,10 +1,12 @@
 'use server';
 
+import { requireReport } from '@/lib/server-permissions';
+
 import { format } from 'date-fns';
 import { authPrisma } from '@archmage/db-auth';
-import { requirePermission } from '@/lib/server-permissions';
 import { fetchServerSession } from '@/lib/session';
 import { logActivityNonBlocking } from '@/lib/activity-log';
+import { formatReportMax } from '@/lib/report-limits';
 import { getActivityLogsForReport } from '@/services/reports/get-user-activity-report.service';
 import type {
   ExportUserActivityData,
@@ -17,7 +19,7 @@ export async function getReportUserOptionsAction(): Promise<{
   data?: Array<{ id: string; name: string }>;
   message?: string;
 }> {
-  await requirePermission('reports', 'view');
+  await requireReport('user-activity');
   try {
     const users = await authPrisma.user.findMany({
       where: { status: 1 },
@@ -45,7 +47,7 @@ export async function getReportUserOptionsAction(): Promise<{
 export async function getUserActivityReportData(
   query: UserActivityReportQuery
 ): Promise<UserActivityReportResponse> {
-  await requirePermission('reports', 'view');
+  await requireReport('user-activity');
   try {
     return await getActivityLogsForReport(
       query.userId === '__all__' || !query.userId ? undefined : query.userId,
@@ -73,7 +75,7 @@ export async function exportUserActivityReportData(
   message?: string;
   hasMore?: boolean;
 }> {
-  await requirePermission('reports', 'view');
+  await requireReport('user-activity');
   try {
     const result = await getActivityLogsForReport(
       query.userId === '__all__' || !query.userId ? undefined : query.userId,
@@ -103,8 +105,7 @@ export async function exportUserActivityReportData(
       mapped.push({
         createdAt: '',
         userName: '',
-        action:
-          'Note: More than 10,000 records exist for this range. Only first 10,000 are included.',
+        action: `Note: More than ${formatReportMax()} records exist for this range. Only the first ${formatReportMax()} are included.`,
         entityType: '',
         entityId: '',
         ipAddress: '',

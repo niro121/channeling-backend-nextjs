@@ -9,7 +9,11 @@ import {
   getNightShiftsAction,
   getNightShiftsExportAction
 } from '@/app/actions/roster-actions/night-shift.actions';
-import type { NightShiftSummary } from '@/types/roster';
+import { formatNightHours, formatNightMoney } from '@/lib/utils/night-shift';
+import {
+  NIGHT_SHIFT_STATUS_OPTIONS,
+  type NightShiftSummary
+} from '@/types/roster';
 import NightShiftsWorkspace from './night-shifts-workspace';
 import type { NightFilterValues } from './section-night-filters';
 
@@ -21,6 +25,8 @@ type SearchParams = {
     toDate?: string;
     department?: string;
     unit?: string;
+    designation?: string;
+    staffGrade?: string;
     shiftTypeId?: string;
     staffSearch?: string;
     status?: string;
@@ -60,6 +66,8 @@ export default async function NightShiftsPage({ searchParams }: SearchParams) {
     toDate: params?.toDate,
     department: params?.department,
     unit: params?.unit,
+    designation: params?.designation,
+    staffGrade: params?.staffGrade,
     shiftTypeId: params?.shiftTypeId,
     staffSearch: params?.staffSearch,
     status: params?.status
@@ -70,10 +78,11 @@ export default async function NightShiftsPage({ searchParams }: SearchParams) {
     toDate: params?.toDate ? new Date(params.toDate) : null,
     departmentId: params?.department ?? '',
     unitId: params?.unit ?? '',
+    designationId: params?.designation ?? '',
+    staffGradeId: params?.staffGrade ?? '',
     shiftTypeId: params?.shiftTypeId ?? '',
     staffSearch: params?.staffSearch ?? '',
-    statusId: params?.status ?? '',
-    salaryCycleId: ''
+    statusId: params?.status ?? ''
   };
 
   const [listRes, filterRes, formOptionsRes] = await Promise.all([
@@ -88,10 +97,19 @@ export default async function NightShiftsPage({ searchParams }: SearchParams) {
     ? EMPTY_SUMMARY
     : (listRes.data?.summary ?? EMPTY_SUMMARY);
   const filterOptions = filterRes.isError
-    ? { departments: [], units: [], shiftTypes: [], statuses: [] }
+    ? {
+        departments: [],
+        units: [],
+        designations: [],
+        staffGrades: [],
+        shiftTypes: [],
+        statuses: []
+      }
     : (filterRes.data ?? {
         departments: [],
         units: [],
+        designations: [],
+        staffGrades: [],
         shiftTypes: [],
         statuses: []
       });
@@ -101,14 +119,45 @@ export default async function NightShiftsPage({ searchParams }: SearchParams) {
 
   const handleExport = async () => {
     'use server';
+
     const exportResponse = await getNightShiftsExportAction(listParams);
     if (!exportResponse.success || !exportResponse.data?.length) {
       return {
         success: false,
-        message: exportResponse.message ?? 'No night shifts to export'
+        message: exportResponse.success
+          ? 'No night shifts found'
+          : (exportResponse.message ?? 'Failed to export night shifts')
       };
     }
-    return { success: true, data: exportResponse.data };
+
+    const statusLabels = Object.fromEntries(
+      NIGHT_SHIFT_STATUS_OPTIONS.map((option) => [option.id, option.name])
+    );
+
+    return {
+      success: true,
+      data: exportResponse.data.map((row) => ({
+        staffCode: row.staffCode,
+        staffName: row.staffName,
+        department: row.department,
+        unit: row.unit,
+        shiftDate: row.shiftDate ? row.shiftDate.slice(0, 10) : '',
+        nightShift: row.nightShift,
+        nightHours: formatNightHours(row.nightHours),
+        nightOt: formatNightHours(row.nightOt),
+        nightAllowance: formatNightMoney(row.nightAllowance),
+        mealAllowance: formatNightMoney(row.mealAllowance),
+        consecutiveNights: row.consecutiveNights,
+        approvedLeave: row.hasApprovedLeave ? 'Yes' : 'No',
+        holiday: row.holidayName ?? '',
+        payrollReady: row.payrollReady ? 'Yes' : 'No',
+        status: statusLabels[row.status] ?? row.status,
+        updatedBy: row.updatedUser?.name ?? '',
+        updatedAt: row.updatedAt,
+        createdBy: row.createdUser?.name ?? '',
+        createdAt: row.createdAt
+      }))
+    };
   };
 
   return (

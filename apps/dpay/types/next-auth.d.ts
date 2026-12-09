@@ -6,18 +6,21 @@ declare module "next-auth" {
     user?: {
       id: string;
       userType: number;
-      permissions?: Permissions | null;
       userLocationId?: string | null;
       locationCode?: string | null;
+      permissions?: Permissions | null;
     } & DefaultSession["user"];
+    /** Set when this JWT was superseded by a newer login elsewhere. */
+    error?: "SessionInvalidated";
   }
 
   interface User {
     id: string;
     userType: number;
-    permissions?: Permissions | null;
     userLocationId?: string | null;
     locationCode?: string | null;
+    permissions?: Permissions | null;
+    sessionVersion?: number;
   }
 }
 
@@ -25,8 +28,10 @@ declare module "next-auth/jwt" {
   interface JWT {
     id: string;
     userType: number;
-    permissions?: Permissions | null;
     userLocationId?: string | null;
     locationCode?: string | null;
+    permissions?: Permissions | null;
+    sessionVersion?: number;
+    error?: "SessionInvalidated";
   }
 }

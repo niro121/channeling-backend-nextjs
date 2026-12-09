@@ -9,6 +9,7 @@ import SectionRfidSummary from './section-summary';
 import SectionLiveCheckins from './section-live-checkins';
 import SectionFilters from './section-filters';
 import SectionStatusLegend from './section-legend';
+import SheetExceptions from './sheet-exceptions';
 
 /** Auto-refresh interval for live RFID dashboard (ms). */
 const RFID_POLL_INTERVAL_MS = 15_000;
@@ -36,6 +37,7 @@ export default function RfidAttendanceWorkspace({
 }: RfidAttendanceWorkspaceProps) {
   const router = useRouter();
   const [polling, setPolling] = useState(true);
+  const [exceptionsOpen, setExceptionsOpen] = useState(false);
 
   useEffect(() => {
     if (!polling) return;
@@ -72,7 +74,10 @@ export default function RfidAttendanceWorkspace({
         }
       />
 
-      <SectionRfidSummary summary={dashboard.summary} />
+      <SectionRfidSummary
+        summary={dashboard.summary}
+        onOpenExceptions={() => setExceptionsOpen(true)}
+      />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
         <SectionLiveCheckins
@@ -85,6 +90,13 @@ export default function RfidAttendanceWorkspace({
           <SectionStatusLegend />
         </aside>
       </div>
+
+      <SheetExceptions
+        open={exceptionsOpen}
+        onOpenChange={setExceptionsOpen}
+        filters={filters}
+        dateLabel={dashboard.dateLabel}
+      />
     </div>
   );
 }

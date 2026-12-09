@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Form, Formik, type FormikHelpers } from 'formik';
 import * as Yup from 'yup';
-import { format, parseISO } from 'date-fns';
+import { parseISO } from 'date-fns';
 import { SaveIcon, Trash2 } from 'lucide-react';
 import {
   Button,
@@ -16,6 +16,7 @@ import {
   useToast
 } from '@archmage/ui';
 import { cn } from '@/lib/utils';
+import { formatAuditLine } from '@/lib/helpers/format-audit-line.helper';
 import { holidayTypeOptions } from '@/lib/helpers/holiday-type.helper';
 import {
   emptyHolidayFormValues,
@@ -27,9 +28,11 @@ import {
   deleteHolidayCalendarAction,
   updateHolidayCalendarAction
 } from '@/app/actions/hr-admin-actions/holiday-calendar.actions';
+import { getCalendarYearRange } from '@/lib/utils/date';
 import type { HolidayCalendarFormValues } from '@/types/holiday-calendar';
 import SectionHolidayImpact from './section-holiday-impact';
 import { useHolidayCalendarUi } from './holiday-calendar-ui-context';
+import { buttonStyles } from '@/lib/utils/common-styles';
 
 const fieldStyleClasses = {
   parentDiv: 'grid grid-cols-1 gap-1.5 items-start',
@@ -43,29 +46,16 @@ const validationSchema = Yup.object({
   date: Yup.date().nullable().required('Holiday date is required')
 });
 
-function formatAuditLine(
-  name?: string,
-  role?: string,
-  at?: string | null
-): string {
-  if (!name || !at) return '—';
-  const date = new Date(at);
-  if (Number.isNaN(date.getTime())) return '—';
-  const namePart = role ? `${name} (${role})` : name;
-  return `${namePart} · ${format(date, 'd MMM yyyy')} · ${format(date, 'HH:mm')}`;
-}
-
-const CALENDAR_FROM_YEAR = 2020;
-const CALENDAR_TO_YEAR = 2035;
-
 function HolidayDetailCalendar({
   selected,
   holidayDates,
-  onSelect
+  onSelect,
+  disabled = false
 }: {
   selected: Date | null;
   holidayDates: Date[];
   onSelect: (date: Date) => void;
+  disabled?: boolean;
 }) {
   const [displayMonth, setDisplayMonth] = useState(
     () => selected ?? new Date()
@@ -74,6 +64,16 @@ function HolidayDetailCalendar({
   useEffect(() => {
     if (selected) setDisplayMonth(selected);
   }, [selected]);
+
+  const { startMonth, endMonth } = useMemo(
+    () =>
+      getCalendarYearRange([
+        displayMonth.getFullYear(),
+        ...(selected ? [selected.getFullYear()] : []),
+        ...holidayDates.map((date) => date.getFullYear())
+      ]),
+    [displayMonth, selected, holidayDates]
+  );
 
   return (
     <div className="shrink-0 lg:w-[22rem]">
@@ -84,11 +84,13 @@ function HolidayDetailCalendar({
           month={displayMonth}
           onMonthChange={setDisplayMonth}
           onSelect={(date) => {
-            if (date) onSelect(date);
+            if (disabled || !date) return;
+            onSelect(date);
           }}
           captionLayout="dropdown"
-          startMonth={new Date(CALENDAR_FROM_YEAR, 0)}
-          endMonth={new Date(CALENDAR_TO_YEAR, 11)}
+          startMonth={startMonth}
+          endMonth={endMonth}
+          disabled={disabled}
           modifiers={{ holiday: holidayDates }}
           modifiersClassNames={{
             holiday: 'bg-primary/10 font-semibold text-primary'
@@ -133,6 +135,8 @@ export default function SectionHolidayDetail() {
     () => records.find((r) => r.id === selectedId) ?? null,
     [records, selectedId]
   );
+  const dateLocked =
+    !isNew && Boolean(selectedRecord && selectedRecord.allocationCount > 0);
 
   const typeOptions = useMemo(() => holidayTypeOptions(), []);
 
@@ -201,7 +205,7 @@ export default function SectionHolidayDetail() {
         }
         toast({
           variant: 'destructive',
-          title: 'Save failed',
+          title: 'Error',
           description:
             (typeof errors?.message === 'string' && errors.message) ||
             (typeof (errors as any)?.date?.[0] === 'string' &&
@@ -214,8 +218,12 @@ export default function SectionHolidayDetail() {
       setIsNew(false);
       setSelectedId(result.data.id);
       toast({
-        title: 'Saved',
-        description: isNew || !selectedRecord ? 'Holiday created.' : 'Holiday updated.'
+        variant: 'success',
+        title: 'Success',
+        description:
+          isNew || !selectedRecord
+            ? 'Holiday was created successfully.'
+            : 'Holiday was updated successfully.'
       });
       navigateAfterSave(result.data.id, dateKey);
     } finally {
@@ -232,10 +240,10 @@ export default function SectionHolidayDetail() {
       if (result.isError) {
         toast({
           variant: 'destructive',
-          title: 'Cannot delete',
+          title: 'Error',
           description:
             (result.errors as { message?: string })?.message ??
-            'Unable to delete holiday.'
+            'Holiday deletion unsuccessful.'
         });
         setDeleteOpen(false);
         return;
@@ -244,7 +252,11 @@ export default function SectionHolidayDetail() {
       setDeleteOpen(false);
       setSelectedId(null);
       setIsNew(false);
-      toast({ title: 'Deleted', description: 'Holiday removed.' });
+      toast({
+        variant: 'success',
+        title: 'Success',
+        description: 'Holiday was deleted successfully.'
+      });
 
       const params = new URLSearchParams(searchParams.toString());
       params.delete('id');
@@ -276,7 +288,7 @@ export default function SectionHolidayDetail() {
               size="sm"
               onClick={() => setDeleteOpen(true)}
               disabled={!selectedRecord || isNew || saving}
-              className="h-9 gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              className={buttonStyles.delete.warning}
             >
               <Trash2 className="h-4 w-4" />
               Delete
@@ -285,11 +297,11 @@ export default function SectionHolidayDetail() {
               type="submit"
               form="holiday-calendar-form"
               size="sm"
-              className="h-9 gap-1.5"
+              className={buttonStyles.save}
               disabled={saving}
             >
               <SaveIcon className="h-4 w-4" />
-              Save
+              {isNew ? 'Save' : 'Update'}
             </Button>
           </div>
         )}
@@ -349,8 +361,16 @@ export default function SectionHolidayDetail() {
                       }
                       onBlur={formik.handleBlur}
                       required
+                      disabled={dateLocked}
                       styleClasses={fieldStyleClasses}
                     />
+                    {dateLocked ? (
+                      <p className="text-xs text-muted-foreground">
+                        Date is locked — {selectedRecord?.allocationCount}{' '}
+                        public holiday shift(s) reference this holiday. Name and
+                        type can still be updated.
+                      </p>
+                    ) : null}
 
                     <SectionHolidayImpact />
 
@@ -389,6 +409,7 @@ export default function SectionHolidayDetail() {
                   <HolidayDetailCalendar
                     selected={formik.values.date}
                     holidayDates={holidayDates}
+                    disabled={dateLocked}
                     onSelect={(date) => {
                       void formik.setFieldValue('date', date);
                     }}
@@ -411,6 +432,10 @@ export default function SectionHolidayDetail() {
         handleVisibilityChange={setDeleteOpen}
         handleContinue={handleDelete}
         loading={saving}
+        className={{
+          actionButton: buttonStyles.delete.danger,
+          cancelButton: `h-9!`
+        }}
       />
     </div>
   );

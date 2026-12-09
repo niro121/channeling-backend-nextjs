@@ -8,6 +8,7 @@ import { usePermissions } from '@/components/hooks/use-permissions';
 import { deleteNightShiftAction } from '@/app/actions/roster-actions/night-shift.actions';
 import type { NightShiftRecord } from '@/types/roster';
 import { useNightShiftsUi } from './night-shifts-ui-context';
+import { buttonStyles } from '@/lib/utils/common-styles';
 
 type NightShiftRecordActionsProps = {
   record: NightShiftRecord;
@@ -25,6 +26,8 @@ export default function NightShiftRecordActions({
 
   const canEdit = has('shift-roster', 'edit');
   const canDelete = has('shift-roster', 'delete');
+  const isLocked =
+    record.status === 'published' || record.status === 'amended';
 
   const handleDelete = async () => {
     try {
@@ -105,14 +108,15 @@ export default function NightShiftRecordActions({
         handleVisibilityChange={setOpen}
         loading={loading}
         title="Delete night shift?"
-        description={`This will remove the night duty for ${record.staffName} (${record.staffCode}).`}
+        description={
+          isLocked
+            ? `This date is published. Use a roster amendment before removing ${record.staffName} (${record.staffCode}).`
+            : `This will remove the night duty for ${record.staffName} (${record.staffCode}).`
+        }
         handleContinue={() => {
           void handleDelete();
         }}
-        className={{
-          actionButton:
-            'bg-destructive text-destructive-foreground hover:bg-destructive/90 hover:text-destructive-foreground/90'
-        }}
+        className={{ actionButton: buttonStyles.delete.danger }}
       />
     </>
   );

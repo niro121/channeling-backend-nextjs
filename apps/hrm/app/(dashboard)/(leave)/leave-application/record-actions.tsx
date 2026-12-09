@@ -16,6 +16,7 @@ import {
   deleteLeaveApplicationAction
 } from '@/app/actions/leave-actions/leave-application.actions';
 import type { LeaveApplicationRecord } from '@/types/leave';
+import { buttonStyles } from '@/lib/utils/common-styles';
 import { LeaveApplicationViewDialog } from './view-dialog';
 
 interface LeaveApplicationRecordActionsProps {
@@ -41,7 +42,12 @@ export default function LeaveApplicationRecordActions({
   const canView = has('leave-application', 'view');
   const canEdit =
     has('leave-application', 'edit') || has('leave-management', 'edit');
-  const canDelete = has('leave-application', 'delete');
+  const isPending = record.status === 'pending';
+  const canDelete =
+    has('leave-application', 'delete') &&
+    (record.status === 'pending' ||
+      record.status === 'rejected' ||
+      record.status === 'cancelled');
   const canCancel =
     canEdit &&
     (record.status === 'pending' || record.status === 'approved');
@@ -133,7 +139,7 @@ export default function LeaveApplicationRecordActions({
               <span className="sr-only">View</span>
             </Button>
           )}
-          {has('leave-application', 'edit') && record.status === 'pending' && (
+          {has('leave-application', 'edit') && isPending && (
             <Button
               variant="ghost"
               size="icon"
@@ -185,6 +191,10 @@ export default function LeaveApplicationRecordActions({
         title="Delete leave application?"
         description="This action cannot be undone. This will permanently delete this leave application."
         handleContinue={onDeleteConfirmation}
+        className={{
+          cancelButton:'h-9',
+          actionButton: buttonStyles.delete.danger
+        }}
       />
 
       <CustomAlertDialog
@@ -198,6 +208,10 @@ export default function LeaveApplicationRecordActions({
             : 'This will cancel the pending leave application.'
         }
         handleContinue={onCancelConfirmation}
+        className={{
+          cancelButton:'h-9',
+          actionButton: 'h-9'
+        }}
       />
     </>
   );

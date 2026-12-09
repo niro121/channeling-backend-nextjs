@@ -36,60 +36,125 @@ function isAttendance(value: string | null | undefined): value is DutyAttendance
   return value === 'present' || value === 'late' || value === 'absent';
 }
 
-const dateColumn: ColumnDef<DutyRosterRow> = {
-  id: 'date',
-  accessorFn: (row) => row.date?.slice(0, 10) ?? '',
-  header: () => <span className="whitespace-nowrap">Duty Date</span>,
-  cell: ({ row }) => (
-    <span className="whitespace-nowrap tabular-nums">
-      {formatDutyDateLabel(row.original.date)}
-    </span>
-  )
-};
+export function getDutyRosterColumns(options?: {
+  /** When grouped by staff, omit per-row Staff ID / Name (shown on group header). */
+  groupedByStaff?: boolean;
+}): ColumnDef<DutyRosterRow>[] {
+  const groupedByStaff = options?.groupedByStaff === true;
+  const staffColumns: ColumnDef<DutyRosterRow>[] = groupedByStaff
+    ? [
+        {
+          id: 'staffId',
+          accessorKey: 'staffId',
+          header: 'Staff',
+          enableHiding: true
+        }
+      ]
+    : [
+        {
+          accessorKey: 'staffCode',
+          header: () => <span className="whitespace-nowrap">Staff ID</span>,
+          cell: ({ row }) => (
+            <span className="font-medium tabular-nums">
+              {row.original.staffCode}
+            </span>
+          )
+        },
+        {
+          accessorKey: 'staffName',
+          header: 'Staff Name',
+          cell: ({ row }) => <span>{row.original.staffName}</span>
+        }
+      ];
 
-export function getDutyRosterColumns(
-  showDate: boolean
-): ColumnDef<DutyRosterRow>[] {
-  return showDate
-    ? [dateColumn, ...dutyRosterBaseColumns]
-    : dutyRosterBaseColumns;
+  return [...staffColumns, ...dutyRosterShiftColumns];
 }
 
-const dutyRosterBaseColumns: ColumnDef<DutyRosterRow>[] = [
-  {
-    accessorKey: 'staffCode',
-    header: () => <span className="whitespace-nowrap">Staff ID</span>,
-    cell: ({ row }) => (
-      <span className="font-medium tabular-nums">{row.original.staffCode}</span>
-    )
-  },
-  {
-    accessorKey: 'staffName',
-    header: 'Staff Name',
-    cell: ({ row }) => <span>{row.original.staffName}</span>
-  },
+function DutyLeaveHolidayBadges({ record }: { record: DutyRosterRow }) {
+  const leaveHint = record.isLeave || record.hasApprovedLeave;
+  const holidayName = record.holidayName?.trim() || null;
+  if (!leaveHint && !holidayName) return null;
+  return (
+    <div className="mt-1 flex flex-wrap gap-1">
+      {record.isLeave ? (
+        <Badge
+          variant="secondary"
+          className="rounded-full border-0 bg-amber-100 px-2 py-0 text-[10px] font-medium text-amber-900 hover:bg-amber-100"
+        >
+          Leave
+        </Badge>
+      ) : null}
+      {!record.isLeave && record.hasApprovedLeave ? (
+        <Badge
+          variant="secondary"
+          className="rounded-full border-0 bg-amber-100 px-2 py-0 text-[10px] font-medium text-amber-900 hover:bg-amber-100"
+        >
+          Approved leave
+        </Badge>
+      ) : null}
+      {holidayName ? (
+        <Badge
+          variant="outline"
+          className="rounded-full border-rose-300 bg-rose-50 px-2 py-0 text-[10px] font-medium text-rose-800"
+          title={`Gazetted holiday: ${holidayName}`}
+        >
+          Holiday · {holidayName}
+        </Badge>
+      ) : null}
+    </div>
+  );
+}
+
+const dutyRosterShiftColumns: ColumnDef<DutyRosterRow>[] = [
   {
     accessorKey: 'shiftName',
     header: 'Shift',
-    cell: ({ row }) => <span>{row.original.shiftName}</span>
+    cell: ({ row }) => (
+      <div>
+        <span className="whitespace-nowrap font-medium">
+          {row.original.shiftName}
+        </span>
+        <DutyLeaveHolidayBadges record={row.original} />
+      </div>
+    )
+  },
+  {
+    id: 'date',
+    accessorFn: (row) => row.date?.slice(0, 10) ?? '',
+    header: () => <span className="whitespace-nowrap">Duty Date</span>,
+    cell: ({ row }) => (
+      <span
+        className={cn(
+          'whitespace-nowrap font-medium tabular-nums',
+          row.original.holidayName ? 'text-rose-800' : undefined
+        )}
+        title={
+          row.original.holidayName
+            ? `Gazetted holiday: ${row.original.holidayName}`
+            : undefined
+        }
+      >
+        {formatDutyDateLabel(row.original.date)}
+      </span>
+    )
   },
   {
     accessorKey: 'startTime',
     header: () => <span className="whitespace-nowrap">Start Time</span>,
     cell: ({ row }) => (
-      <span className="tabular-nums">{row.original.startTime}</span>
+      <span className="whitespace-nowrap font-medium tabular-nums">{row.original.startTime}</span>
     )
   },
   {
     accessorKey: 'endTime',
     header: () => <span className="whitespace-nowrap">End Time</span>,
     cell: ({ row }) => (
-      <span className="tabular-nums">{row.original.endTime}</span>
+      <span className="whitespace-nowrap font-medium tabular-nums">{row.original.endTime}</span>
     )
   },
   {
     accessorKey: 'dutyLocation',
-    header: () => <span className="whitespace-nowrap">Duty Location</span>,
+    header: () => <span className="whitespace-nowrap">Duty Department</span>,
     cell: ({ row }) => (
       <span className="text-muted-foreground">
         {row.original.dutyLocation || '—'}
@@ -98,7 +163,7 @@ const dutyRosterBaseColumns: ColumnDef<DutyRosterRow>[] = [
   },
   {
     accessorKey: 'wardUnit',
-    header: () => <span className="whitespace-nowrap">Ward / Unit</span>,
+    header: () => <span className="whitespace-nowrap">Room / Unit</span>,
     cell: ({ row }) => (
       <span className="text-muted-foreground">
         {row.original.wardUnit || '—'}

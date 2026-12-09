@@ -9,18 +9,32 @@ import {
   resolveAuthUsers,
   type AuthUserSummary
 } from '@/lib/helpers/resolve-auth-users.helper';
-import { formatOvernightMoney } from '@/lib/utils/overnight-shift';
+import {
+  assertStaffDayShiftLimit,
+  getShiftsPerPersonPerDayLimit
+} from '@/lib/helpers/roster/shifts-per-person-per-day.helper';
+import {
+  approvedLeaveHitsCoverDuty,
+  loadApprovedLeaveHitsByStaffInRange
+} from '@/lib/helpers/roster/leave-roster-soft-warn.helper';
 import { saveRosterAllocationDraft } from '@/services/roster-services/shift-roster.service';
+import { getDepartmentOptions } from '@/services/organization-services/department.service';
+import { getRoomOptions } from '@/services/organization-services/room.service';
+import { getDesignationOptions } from '@/services/hr-admin-services/designation.service';
+import { getStaffGradeOptions } from '@/services/hr-admin-services/staff-grade.service';
+import { getInstitutionName } from '@/types/institution';
 import {
   OVERNIGHT_SHIFT_STATUS_OPTIONS,
   OVERNIGHT_ALLOCATION_OPTIONS,
   type GetOvernightShiftsParams,
   type OvernightAllocationDate,
+  type OvernightShiftConflictPreview,
   type OvernightShiftFilterOptions,
   type OvernightShiftFormOptions,
   type OvernightShiftHistoryEntry,
   type OvernightShiftPayload,
   type OvernightShiftRecord,
+  type OvernightShiftStaffOption,
   type OvernightShiftSummary,
   type RosterFilterOption
 } from '@/types/roster';
@@ -75,8 +89,9 @@ const overnightPayloadSchema = z.object({
   shiftTypeId: z.string().min(1, 'Overnight shift type is required'),
   startDate: z.coerce.date(),
   endDate: z.coerce.date(),
-  startTime: z.string().min(1, 'Start time is required'),
-  endTime: z.string().min(1, 'End time is required'),
+  /** Ignored — times always taken from ShiftType master. */
+  startTime: z.string().optional().nullable(),
+  endTime: z.string().optional().nullable(),
   day1Hours: z.number().min(0).optional().nullable(),
   day2Hours: z.number().min(0).optional().nullable(),
   totalHours: z.number().min(0).optional().nullable(),
@@ -85,8 +100,29 @@ const overnightPayloadSchema = z.object({
   overnightAllowance: z.number().min(0).optional().nullable(),
   autoSplit: z.boolean().optional().default(true),
   sendToPayroll: z.boolean().optional().default(false),
-  remarks: z.string().max(500).optional().nullable()
+  remarks: z.string().max(500).optional().nullable(),
+  acknowledgedWarnings: z.boolean().optional()
 });
+
+type OvernightWriteError = {
+  message?: string;
+  issues?: Record<string, string[]>;
+  softWarnings?: string[];
+  requiresAck?: boolean;
+};
+
+function toDutyDateUtc(value: Date): Date {
+  return new Date(
+    Date.UTC(value.getFullYear(), value.getMonth(), value.getDate())
+  );
+}
+
+function parseInstitutionId(value: string | null | undefined): number | null {
+  if (!value?.trim()) return null;
+  if (value === 'ruhunu_hospitals') return 0;
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 3 ? parsed : null;
+}
 
 function toIsoString(value: Date | string | null | undefined): string {
   if (!value) return '';
@@ -99,14 +135,235 @@ function startOfDayUtc(dateStr: string): Date {
   return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
 }
 
-function toOption(value: string): RosterFilterOption {
-  return { id: value, name: value };
-}
-
 function uniqueStrings(values: Array<string | null | undefined>): string[] {
   return [
     ...new Set(values.map((v) => v?.trim()).filter(Boolean) as string[])
   ].sort((a, b) => a.localeCompare(b));
+}
+
+function mergeMasterWithLegacy(
+  master: RosterFilterOption[],
+  legacyValues: Array<string | null | undefined>
+): RosterFilterOption[] {
+  const byId = new Map<string, RosterFilterOption>();
+  for (const row of master) {
+    const id = row.id.trim();
+    if (!id) continue;
+    byId.set(id, { id, name: row.name });
+  }
+  for (const raw of legacyValues) {
+    const id = (raw ?? '').trim();
+    if (!id || byId.has(id)) continue;
+    byId.set(id, { id, name: id });
+  }
+  return [...byId.values()].sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+  );
+}
+
+function matchesOrgFilter(
+  stored: string | null | undefined,
+  filterValue: string,
+  nameById: Map<string, string>
+): boolean {
+  const value = (stored ?? '').trim();
+  if (!value) return false;
+  if (value === filterValue) return true;
+  const filterName = nameById.get(filterValue)?.trim();
+  if (filterName && value === filterName) return true;
+  return false;
+}
+
+/** Staff ids matching Designation / Staff Grade (id or legacy name). */
+async function resolveStaffIdsForOvernightOrgFilters(params: {
+  designation?: string;
+  staffGrade?: string;
+}): Promise<string[] | null> {
+  const designation = params.designation?.trim() || '';
+  const staffGrade = params.staffGrade?.trim() || '';
+  if (!designation && !staffGrade) return null;
+
+  const [designationRes, staffGradeRes, staff] = await Promise.all([
+    getDesignationOptions(),
+    getStaffGradeOptions(),
+    prisma.staff.findMany({
+      where: { status: 1 },
+      select: {
+        id: true,
+        employmentDetails: true,
+        shiftAssignments: {
+          where: { status: 'active' },
+          take: 1,
+          orderBy: { effectiveFrom: 'desc' },
+          select: { designation: true }
+        }
+      }
+    })
+  ]);
+
+  const designationNameById = new Map(
+    (designationRes.data ?? []).map((row) => [row.id, row.name])
+  );
+  const staffGradeNameById = new Map(
+    (staffGradeRes.data ?? []).map((row) => [row.id, row.name])
+  );
+
+  return staff
+    .filter((row) => {
+      const employment = (
+        row.employmentDetails as {
+          employment?: {
+            staffDesignation?: string | null;
+            staffGrade?: string | null;
+          };
+        } | null
+      )?.employment;
+      if (designation) {
+        const stored =
+          row.shiftAssignments[0]?.designation?.trim() ||
+          employment?.staffDesignation?.trim() ||
+          '';
+        if (!matchesOrgFilter(stored, designation, designationNameById)) {
+          return false;
+        }
+      }
+      if (staffGrade) {
+        const stored = employment?.staffGrade?.trim() || '';
+        if (!matchesOrgFilter(stored, staffGrade, staffGradeNameById)) {
+          return false;
+        }
+      }
+      return true;
+    })
+    .map((row) => row.id);
+}
+
+/** Accept master id or legacy name on allocation department/unit snapshots. */
+async function resolveDeptUnitMatchValues(input: {
+  department?: string;
+  unit?: string;
+}): Promise<{ departments: string[] | null; units: string[] | null }> {
+  const department = input.department?.trim() || '';
+  const unit = input.unit?.trim() || '';
+  let departments: string[] | null = null;
+  let units: string[] | null = null;
+
+  if (department) {
+    const dept = await prisma.department.findUnique({
+      where: { id: department },
+      select: { name: true }
+    });
+    departments = uniqueStrings([department, dept?.name]);
+  }
+  if (unit) {
+    const room = await prisma.room.findUnique({
+      where: { id: unit },
+      select: { number: true, code: true }
+    });
+    const roomLabel = room
+      ? room.code
+        ? `${room.number} (${room.code})`
+        : room.number
+      : null;
+    units = uniqueStrings([unit, room?.number, roomLabel]);
+  }
+
+  return { departments, units };
+}
+
+async function enrichOvernightLeaveAndHoliday(
+  records: OvernightShiftRecord[]
+): Promise<OvernightShiftRecord[]> {
+  if (!records.length) return records;
+
+  const dates = records
+    .map((row) => String(row.startDate ?? '').slice(0, 10))
+    .filter(Boolean)
+    .sort();
+  const fromUtc = startOfDayUtc(dates[0]!);
+  const toUtc = startOfDayUtc(dates[dates.length - 1]!);
+
+  const holidayRows = await prisma.holidayCalendar.findMany({
+    where: { date: { gte: fromUtc, lte: toUtc } },
+    select: { date: true, name: true }
+  });
+  const holidayByDay: Record<string, string> = {};
+  for (const row of holidayRows) {
+    holidayByDay[row.date.toISOString().slice(0, 10)] = row.name;
+  }
+
+  const staffIds = [
+    ...new Set(records.map((row) => row.staffId).filter(Boolean))
+  ];
+  const approvedLeaveByStaff = await loadApprovedLeaveHitsByStaffInRange({
+    staffIds,
+    fromDate: fromUtc,
+    toDate: toUtc
+  });
+
+  return records.map((row) => {
+    const dateKey = String(row.startDate ?? '').slice(0, 10);
+    const dutyDate = startOfDayUtc(dateKey || dates[0]!);
+    return {
+      ...row,
+      hasApprovedLeave: approvedLeaveHitsCoverDuty({
+        hits: approvedLeaveByStaff.get(row.staffId) ?? [],
+        date: dutyDate,
+        startTime: row.startTime
+      }),
+      holidayName: holidayByDay[dateKey] ?? null
+    };
+  });
+}
+
+function isObjectId(value: string): boolean {
+  return /^[a-f\d]{24}$/i.test(value.trim());
+}
+
+type DeptUnitLabels = {
+  departmentNameById: Map<string, string>;
+  unitNameById: Map<string, string>;
+};
+
+async function resolveDeptUnitLabels(
+  departments: Array<string | null | undefined>,
+  units: Array<string | null | undefined>
+): Promise<DeptUnitLabels> {
+  const deptIds = uniqueStrings(departments).filter(isObjectId);
+  const unitIds = uniqueStrings(units).filter(isObjectId);
+  const [depts, rooms] = await Promise.all([
+    deptIds.length
+      ? prisma.department.findMany({
+          where: { id: { in: deptIds } },
+          select: { id: true, name: true }
+        })
+      : Promise.resolve([]),
+    unitIds.length
+      ? prisma.room.findMany({
+          where: { id: { in: unitIds } },
+          select: { id: true, number: true, code: true }
+        })
+      : Promise.resolve([])
+  ]);
+
+  return {
+    departmentNameById: new Map(depts.map((row) => [row.id, row.name])),
+    unitNameById: new Map(
+      rooms.map((row) => [
+        row.id,
+        row.code ? `${row.number} (${row.code})` : row.number
+      ])
+    )
+  };
+}
+
+function labelOrRaw(
+  value: string | null | undefined,
+  nameById: Map<string, string>
+): string {
+  const id = value?.trim() ?? '';
+  if (!id) return '';
+  return nameById.get(id) ?? id;
 }
 
 function formatShiftLabel(input: {
@@ -208,20 +465,28 @@ async function getStaffSnapshot(staffId: string): Promise<{
   const employment = (staff.employmentDetails as {
     employment?: { department?: string; roster?: string };
   } | null)?.employment;
+  const departmentId =
+    staff.shiftAssignments[0]?.department?.trim() ||
+    employment?.department?.trim() ||
+    '';
+  const unitId = staff.shiftAssignments[0]?.unit?.trim() || '';
+  const labels = await resolveDeptUnitLabels([departmentId], [unitId]);
   return {
     staffCode: staff.code ?? '',
     staffName: staff.name ?? '',
-    department:
-      staff.shiftAssignments[0]?.department?.trim() ||
-      employment?.department?.trim() ||
-      '',
-    unit: staff.shiftAssignments[0]?.unit?.trim() || '',
+    department: labelOrRaw(departmentId, labels.departmentNameById),
+    unit: labelOrRaw(unitId, labels.unitNameById),
     roster: employment?.roster?.trim() || ''
   };
 }
 
 function buildOvernightWhere(
-  params: GetOvernightShiftsParams
+  params: GetOvernightShiftsParams,
+  options?: {
+    orgStaffIds?: string[] | null;
+    departmentValues?: string[] | null;
+    unitValues?: string[] | null;
+  }
 ): Prisma.RosterAllocationWhereInput {
   const where: Prisma.RosterAllocationWhereInput = {
     shiftType: { isOvernight: true }
@@ -237,11 +502,27 @@ function buildOvernightWhere(
     }
   }
 
-  if (params.department) where.department = params.department;
-  if (params.unit) where.unit = params.unit;
+  const departmentValues = options?.departmentValues;
+  if (departmentValues?.length) {
+    where.department = { in: departmentValues };
+  } else if (params.department) {
+    where.department = params.department;
+  }
+
+  const unitValues = options?.unitValues;
+  if (unitValues?.length) {
+    where.unit = { in: unitValues };
+  } else if (params.unit) {
+    where.unit = params.unit;
+  }
+
   if (params.shiftTypeId) where.shiftTypeId = params.shiftTypeId;
   if (params.status) where.status = params.status;
   if (params.allocationDate) where.attendanceAllocation = params.allocationDate;
+
+  if (options?.orgStaffIds) {
+    where.staffId = { in: options.orgStaffIds };
+  }
 
   const staffQ = params.staffSearch?.trim() || params.search?.trim();
   if (staffQ) {
@@ -252,6 +533,37 @@ function buildOvernightWhere(
   }
 
   return where;
+}
+
+async function resolveOvernightListFilters(
+  params: GetOvernightShiftsParams
+): Promise<{
+  where: Prisma.RosterAllocationWhereInput;
+  empty: boolean;
+}> {
+  const [orgStaffIds, deptUnit] = await Promise.all([
+    resolveStaffIdsForOvernightOrgFilters({
+      designation: params.designation,
+      staffGrade: params.staffGrade
+    }),
+    resolveDeptUnitMatchValues({
+      department: params.department,
+      unit: params.unit
+    })
+  ]);
+
+  if (orgStaffIds && orgStaffIds.length === 0) {
+    return { where: { id: { in: [] } }, empty: true };
+  }
+
+  return {
+    empty: false,
+    where: buildOvernightWhere(params, {
+      orgStaffIds,
+      departmentValues: deptUnit.departments,
+      unitValues: deptUnit.units
+    })
+  };
 }
 
 function resolveAttendanceDate(
@@ -268,7 +580,8 @@ function mapOvernightRecord(
   users?: {
     createdUser: AuthUserSummary | null;
     updatedUser: AuthUserSummary | null;
-  }
+  },
+  labels?: DeptUnitLabels
 ): OvernightShiftRecord {
   const startDate = toIsoString(record.startAt ?? record.date);
   const endDate = toIsoString(record.endAt ?? (record.startAt ? addDays(record.startAt, 1) : addDays(record.date, 1)));
@@ -278,8 +591,12 @@ function mapOvernightRecord(
     staffId: record.staffId,
     staffCode: record.staffCode,
     staffName: record.staffName,
-    department: record.department,
-    unit: record.unit,
+    department: labels
+      ? labelOrRaw(record.department, labels.departmentNameById)
+      : record.department,
+    unit: labels
+      ? labelOrRaw(record.unit, labels.unitNameById)
+      : record.unit,
     shiftTypeId: record.shiftTypeId,
     overnightShift: formatShiftLabel(record.shiftType),
     startDate,
@@ -329,7 +646,21 @@ export async function getOvernightShifts(params: GetOvernightShiftsParams): Prom
       200
     );
     const skip = (pageNumber - 1) * pageSize;
-    const where = buildOvernightWhere(params);
+    const { where, empty } = await resolveOvernightListFilters(params);
+    const emptySummary: OvernightShiftSummary = {
+      overnightShifts: 0,
+      cycleLabel: cycleLabel(params),
+      crossMidnightHours: 0,
+      overnightOtHours: 0,
+      allocationConflicts: 0
+    };
+
+    if (empty) {
+      return {
+        success: true,
+        data: { records: [], totalRecords: 0, summary: emptySummary }
+      };
+    }
 
     const [totalRecords, records] = await Promise.all([
       prisma.rosterAllocation.count({ where }),
@@ -343,25 +674,28 @@ export async function getOvernightShifts(params: GetOvernightShiftsParams): Prom
     ]);
 
     const withUsers = await resolveAuthUsers(records);
-    const mapped = withUsers.map((record) =>
-      mapOvernightRecord(record, {
-        createdUser: record.createdUser,
-        updatedUser: record.updatedUser
-      })
+    const labels = await resolveDeptUnitLabels(
+      withUsers.map((row) => row.department),
+      withUsers.map((row) => row.unit)
     );
+    const mapped = withUsers.map((record) =>
+      mapOvernightRecord(
+        record,
+        {
+          createdUser: record.createdUser,
+          updatedUser: record.updatedUser
+        },
+        labels
+      )
+    );
+    const enriched = await enrichOvernightLeaveAndHoliday(mapped);
 
     const summaryResult = await getOvernightShiftSummary(params);
-    const summary = summaryResult.data ?? {
-      overnightShifts: 0,
-      cycleLabel: cycleLabel(params),
-      crossMidnightHours: 0,
-      overnightOtHours: 0,
-      allocationConflicts: 0
-    };
+    const summary = summaryResult.data ?? emptySummary;
 
     return {
       success: true,
-      data: { records: mapped, totalRecords, summary }
+      data: { records: enriched, totalRecords, summary }
     };
   } catch (error: any) {
     console.error('getOvernightShifts error:', error);
@@ -380,7 +714,19 @@ export async function getOvernightShiftSummary(
   error?: { message?: string };
 }> {
   try {
-    const where = buildOvernightWhere(params);
+    const { where, empty } = await resolveOvernightListFilters(params);
+    if (empty) {
+      return {
+        success: true,
+        data: {
+          overnightShifts: 0,
+          cycleLabel: cycleLabel(params),
+          crossMidnightHours: 0,
+          overnightOtHours: 0,
+          allocationConflicts: 0
+        }
+      };
+    }
     const records = await prisma.rosterAllocation.findMany({
       where,
       select: {
@@ -433,11 +779,33 @@ export async function getOvernightShiftFilterOptions(): Promise<{
   error?: { message?: string };
 }> {
   try {
-    const allocations = await prisma.rosterAllocation.findMany({
-      where: { shiftType: { isOvernight: true } },
-      select: { department: true, unit: true, shiftTypeId: true },
-      distinct: ['department', 'unit', 'shiftTypeId']
-    });
+    const [
+      allocations,
+      departmentMaster,
+      roomMaster,
+      designationMaster,
+      staffGradeMaster,
+      assignmentRows,
+      staffRows
+    ] = await Promise.all([
+      prisma.rosterAllocation.findMany({
+        where: { shiftType: { isOvernight: true } },
+        select: { department: true, unit: true, shiftTypeId: true },
+        distinct: ['department', 'unit', 'shiftTypeId']
+      }),
+      getDepartmentOptions(),
+      getRoomOptions(),
+      getDesignationOptions(),
+      getStaffGradeOptions(),
+      prisma.staffShiftAssignment.findMany({
+        where: { status: 'active' },
+        select: { designation: true }
+      }),
+      prisma.staff.findMany({
+        where: { status: 1 },
+        select: { employmentDetails: true }
+      })
+    ]);
 
     const shiftTypeIds = [
       ...new Set(allocations.map((row) => row.shiftTypeId).filter(Boolean))
@@ -456,13 +824,35 @@ export async function getOvernightShiftFilterOptions(): Promise<{
         })
       : [];
 
+    const legacyDesignations = assignmentRows.map((row) => row.designation);
+    const legacyGrades = staffRows.map((row) => {
+      const employment = (
+        row.employmentDetails as {
+          employment?: { staffGrade?: string | null };
+        } | null
+      )?.employment;
+      return employment?.staffGrade ?? '';
+    });
+
     return {
       success: true,
       data: {
-        departments: uniqueStrings(allocations.map((row) => row.department)).map(
-          toOption
+        departments: mergeMasterWithLegacy(
+          departmentMaster.data ?? [],
+          allocations.map((row) => row.department)
         ),
-        units: uniqueStrings(allocations.map((row) => row.unit)).map(toOption),
+        units: mergeMasterWithLegacy(
+          roomMaster.data ?? [],
+          allocations.map((row) => row.unit)
+        ),
+        designations: mergeMasterWithLegacy(
+          designationMaster.data ?? [],
+          legacyDesignations
+        ),
+        staffGrades: mergeMasterWithLegacy(
+          staffGradeMaster.data ?? [],
+          legacyGrades
+        ),
         shiftTypes: shiftTypes.map((row) => ({
           id: row.id,
           name: formatShiftLabel(row)
@@ -486,13 +876,22 @@ export async function getOvernightShiftFormOptions(): Promise<{
   error?: { message?: string };
 }> {
   try {
-    const [staffRecords, shiftTypes] = await Promise.all([
+    const [staffRecords, shiftTypes, departments] = await Promise.all([
       prisma.staff.findMany({
         where: { status: 1 },
         orderBy: { name: 'asc' },
-        take:
-          Number.parseInt(process.env.DEFAULT_PAGE_SIZE ?? '100', 10) || 100,
-        select: { id: true, name: true, code: true }
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          employmentDetails: true,
+          shiftAssignments: {
+            where: { status: 'active' },
+            select: { department: true, unit: true },
+            take: 1,
+            orderBy: { effectiveFrom: 'desc' }
+          }
+        }
       }),
       prisma.shiftType.findMany({
         where: { status: 'active', isOvernight: true },
@@ -505,18 +904,72 @@ export async function getOvernightShiftFormOptions(): Promise<{
           endTime: true,
           durationHours: true
         }
+      }),
+      prisma.department.findMany({
+        where: { status: 1 },
+        orderBy: { name: 'asc' },
+        select: { id: true, name: true, institution: true }
       })
     ]);
+
+    const departmentById = new Map(departments.map((d) => [d.id, d]));
+    const departmentsByNameInstitution = new Map(
+      departments.map((d) => [`${d.institution}::${d.name.toLowerCase()}`, d])
+    );
+
+    const staff: OvernightShiftStaffOption[] = staffRecords.map((record) => {
+      const employment = (
+        record.employmentDetails as {
+          employment?: {
+            institution?: string;
+            department?: string;
+            roster?: string;
+          };
+        } | null
+      )?.employment;
+      const institutionNum = parseInstitutionId(employment?.institution);
+      const institutionId =
+        institutionNum != null ? String(institutionNum) : '';
+      const rawDept = employment?.department?.trim() || '';
+      const byId = rawDept ? departmentById.get(rawDept) : undefined;
+      const byName =
+        !byId && rawDept && institutionNum != null
+          ? departmentsByNameInstitution.get(
+              `${institutionNum}::${rawDept.toLowerCase()}`
+            )
+          : undefined;
+      const workingDept = byId || byName;
+      const assignmentDept =
+        record.shiftAssignments[0]?.department?.trim() || '';
+      const assignmentDeptRow = assignmentDept
+        ? departmentById.get(assignmentDept) ||
+          (institutionNum != null
+            ? departmentsByNameInstitution.get(
+                `${institutionNum}::${assignmentDept.toLowerCase()}`
+              )
+            : undefined)
+        : undefined;
+
+      return {
+        id: record.id,
+        name: record.code
+          ? `${record.code} — ${record.name}`
+          : (record.name ?? ''),
+        staffCode: record.code ?? '',
+        institutionId,
+        institutionName:
+          institutionNum != null ? getInstitutionName(institutionNum) : '',
+        workingDepartmentName:
+          workingDept?.name || assignmentDeptRow?.name || assignmentDept || '',
+        unit: record.shiftAssignments[0]?.unit?.trim() || '',
+        roster: employment?.roster?.trim() || ''
+      };
+    });
 
     return {
       success: true,
       data: {
-        staff: staffRecords.map((staff) => ({
-          id: staff.id,
-          name: staff.code
-            ? `${staff.name} (${staff.code})`
-            : (staff.name ?? '')
-        })),
+        staff,
         shiftTypes: shiftTypes.map((shift) => ({
           id: shift.id,
           name: formatShiftLabel(shift),
@@ -535,6 +988,139 @@ export async function getOvernightShiftFormOptions(): Promise<{
   }
 }
 
+export async function getOvernightShiftConflictPreview(input: {
+  staffId: string;
+  startDate: Date | string;
+  shiftTypeId?: string | null;
+  excludeAllocationId?: string | null;
+}): Promise<{
+  success: boolean;
+  data?: OvernightShiftConflictPreview;
+  error?: { message?: string };
+}> {
+  try {
+    const staffId = input.staffId?.trim();
+    if (!staffId || !input.startDate) {
+      return {
+        success: true,
+        data: {
+          allocations: [],
+          sameShiftTypeExists: false,
+          dayLimit: 1,
+          existingCount: 0,
+          dayLimitReached: false,
+          blocksSave: false,
+          blockReason: null,
+          infoMessage: null
+        }
+      };
+    }
+
+    const raw =
+      typeof input.startDate === 'string'
+        ? parseISO(String(input.startDate).slice(0, 10))
+        : input.startDate;
+    const dutyDate = toDutyDateUtc(raw);
+    const shiftTypeId = input.shiftTypeId?.trim() || '';
+    const excludeId = input.excludeAllocationId?.trim() || null;
+
+    const snapshot = await getStaffSnapshot(staffId);
+    const { limit } = await getShiftsPerPersonPerDayLimit(snapshot?.roster);
+    const candidate = shiftTypeId
+      ? await prisma.shiftType.findUnique({
+          where: { id: shiftTypeId },
+          select: { startTime: true }
+        })
+      : null;
+    const dayLimit = await assertStaffDayShiftLimit({
+      staffId,
+      date: dutyDate,
+      startTime: candidate?.startTime,
+      rosterCode: snapshot?.roster,
+      excludeAllocationId: excludeId,
+      issueField: 'startDate'
+    });
+
+    const rows = await prisma.rosterAllocation.findMany({
+      where: {
+        staffId,
+        date: dutyDate,
+        ...(excludeId ? { id: { not: excludeId } } : {})
+      },
+      select: {
+        id: true,
+        shiftTypeId: true,
+        status: true,
+        shiftType: {
+          select: {
+            name: true,
+            chipLabel: true,
+            startTime: true,
+            endTime: true,
+            isOvernight: true
+          }
+        }
+      },
+      orderBy: { createdAt: 'asc' }
+    });
+
+    const allocations = rows.map((row) => ({
+      id: row.id,
+      shiftTypeId: row.shiftTypeId,
+      shiftLabel: formatShiftLabel(row.shiftType),
+      startTime: row.shiftType.startTime,
+      endTime: row.shiftType.endTime,
+      status: row.status,
+      isOvernight: row.shiftType.isOvernight
+    }));
+
+    const sameShiftTypeExists = Boolean(
+      shiftTypeId &&
+        allocations.some((row) => row.shiftTypeId === shiftTypeId)
+    );
+
+    let blocksSave = false;
+    let blockReason: string | null = null;
+    let infoMessage: string | null = null;
+
+    if (sameShiftTypeExists) {
+      blocksSave = true;
+      blockReason =
+        'This staff member already has this overnight shift type on the selected start date.';
+    } else if (!dayLimit.ok) {
+      blocksSave = true;
+      blockReason = dayLimit.message;
+    } else if (allocations.length > 0) {
+      const labels = allocations
+        .map((row) => `${row.shiftLabel} (${row.startTime}–${row.endTime})`)
+        .join('; ');
+      infoMessage = `Also rostered that day: ${labels}. Day limit ${limit} (currently ${allocations.length}). Overnight spans into the next calendar day.`;
+    }
+
+    return {
+      success: true,
+      data: {
+        allocations,
+        sameShiftTypeExists,
+        dayLimit: limit,
+        existingCount: allocations.length,
+        dayLimitReached: !dayLimit.ok,
+        blocksSave,
+        blockReason,
+        infoMessage
+      }
+    };
+  } catch (error: any) {
+    console.error('getOvernightShiftConflictPreview error:', error);
+    return {
+      success: false,
+      error: {
+        message: error.message || 'Failed to check overnight shift conflicts'
+      }
+    };
+  }
+}
+
 async function applyOvernightExtras(
   allocationId: string,
   data: z.infer<typeof overnightPayloadSchema>,
@@ -542,24 +1128,32 @@ async function applyOvernightExtras(
   user?: AuditUser
 ) {
   const auditUser = toAuditUser(user);
+  // Times always come from ShiftType master (UI disabled; ignore payload times).
+  const startTime = shiftType.startTime;
+  const endTime = shiftType.endTime;
 
   let day1 = data.day1Hours;
   let day2 = data.day2Hours;
   let total = data.totalHours;
 
   if (data.autoSplit) {
-    const split = computeSplit(data.startDate, data.startTime || shiftType.startTime, data.endDate, data.endTime || shiftType.endTime);
+    const split = computeSplit(
+      data.startDate,
+      startTime,
+      data.endDate,
+      endTime
+    );
     day1 = split.day1;
     day2 = split.day2;
     total = split.total;
   }
 
   const startDt = new Date(data.startDate);
-  const [sh, sm] = (data.startTime || shiftType.startTime).split(':').map(Number);
+  const [sh, sm] = startTime.split(':').map(Number);
   if (!Number.isNaN(sh) && !Number.isNaN(sm)) startDt.setHours(sh, sm, 0, 0);
 
   const endDt = new Date(data.endDate);
-  const [eh, em] = (data.endTime || shiftType.endTime).split(':').map(Number);
+  const [eh, em] = endTime.split(':').map(Number);
   if (!Number.isNaN(eh) && !Number.isNaN(em)) endDt.setHours(eh, em, 0, 0);
 
   await prisma.rosterAllocation.update({
@@ -586,7 +1180,7 @@ export async function createOvernightShift(
 ): Promise<{
   success: boolean;
   data?: OvernightShiftRecord;
-  error?: { message?: string; issues?: Record<string, string[]> };
+  error?: OvernightWriteError;
 }> {
   try {
     const parsed = overnightPayloadSchema.safeParse(payload);
@@ -601,29 +1195,7 @@ export async function createOvernightShift(
     }
 
     const data = parsed.data;
-    const dutyDate = new Date(
-      Date.UTC(
-        data.startDate.getFullYear(),
-        data.startDate.getMonth(),
-        data.startDate.getDate()
-      )
-    );
-
-    const existing = await prisma.rosterAllocation.findFirst({
-      where: { staffId: data.staffId, date: dutyDate },
-      select: { id: true }
-    });
-    if (existing) {
-      return {
-        success: false,
-        error: {
-          message: 'A roster allocation already exists for this staff member on that date',
-          issues: {
-            startDate: ['Select a date with no existing roster cell for this staff member']
-          }
-        }
-      };
-    }
+    const dutyDate = toDutyDateUtc(data.startDate);
 
     const shiftType = await prisma.shiftType.findUnique({
       where: { id: data.shiftTypeId },
@@ -641,6 +1213,29 @@ export async function createOvernightShift(
       return { success: false, error: { message: 'Staff member not found' } };
     }
 
+    const sameType = await prisma.rosterAllocation.findFirst({
+      where: {
+        staffId: data.staffId,
+        date: dutyDate,
+        shiftTypeId: data.shiftTypeId
+      },
+      select: { id: true }
+    });
+    if (sameType) {
+      return {
+        success: false,
+        error: {
+          message:
+            'This staff member already has this overnight shift type on that date',
+          issues: {
+            startDate: [
+              'Duplicate shift type for the same staff/date is not allowed'
+            ]
+          }
+        }
+      };
+    }
+
     const periodFrom = addDays(dutyDate, -dutyDate.getUTCDay());
     const periodTo = addDays(periodFrom, 6);
 
@@ -654,7 +1249,8 @@ export async function createOvernightShift(
         department: snapshot.department,
         unit: snapshot.unit,
         roster: snapshot.roster,
-        comments: data.remarks?.trim() ?? ''
+        comments: data.remarks?.trim() ?? '',
+        acknowledgedWarnings: data.acknowledgedWarnings
       },
       user
     );
@@ -664,7 +1260,9 @@ export async function createOvernightShift(
         success: false,
         error: {
           message: draftResult.error?.message ?? 'Could not create overnight shift allocation',
-          issues: draftResult.error?.issues
+          issues: draftResult.error?.issues,
+          softWarnings: draftResult.error?.softWarnings,
+          requiresAck: draftResult.error?.requiresAck
         }
       };
     }
@@ -680,12 +1278,20 @@ export async function createOvernightShift(
     }
 
     const [withUsers] = await resolveAuthUsers([record]);
+    const labels = await resolveDeptUnitLabels(
+      [withUsers.department],
+      [withUsers.unit]
+    );
     return {
       success: true,
-      data: mapOvernightRecord(withUsers, {
-        createdUser: withUsers.createdUser,
-        updatedUser: withUsers.updatedUser
-      })
+      data: mapOvernightRecord(
+        withUsers,
+        {
+          createdUser: withUsers.createdUser,
+          updatedUser: withUsers.updatedUser
+        },
+        labels
+      )
     };
   } catch (error: any) {
     console.error('createOvernightShift error:', error);
@@ -703,7 +1309,7 @@ export async function updateOvernightShift(
 ): Promise<{
   success: boolean;
   data?: OvernightShiftRecord;
-  error?: { message?: string; issues?: Record<string, string[]> };
+  error?: OvernightWriteError;
 }> {
   try {
     const parsed = overnightPayloadSchema.safeParse(payload);
@@ -738,13 +1344,7 @@ export async function updateOvernightShift(
     }
 
     const lock = await assertWritableAllocation(existing);
-    const dutyDate = new Date(
-      Date.UTC(
-        data.startDate.getFullYear(),
-        data.startDate.getMonth(),
-        data.startDate.getDate()
-      )
-    );
+    const dutyDate = toDutyDateUtc(data.startDate);
 
     const structuralChanged =
       data.staffId !== existing.staffId ||
@@ -768,6 +1368,7 @@ export async function updateOvernightShift(
         where: {
           staffId: data.staffId,
           date: dutyDate,
+          shiftTypeId: data.shiftTypeId,
           id: { not: id }
         },
         select: { id: true }
@@ -777,8 +1378,12 @@ export async function updateOvernightShift(
           success: false,
           error: {
             message:
-              'A roster allocation already exists for this staff member on that date',
-            issues: { startDate: ['Duplicate staff/date allocation is not allowed'] }
+              'This staff member already has this overnight shift type on that date',
+            issues: {
+              startDate: [
+                'Duplicate shift type for the same staff/date is not allowed'
+              ]
+            }
           }
         };
       }
@@ -802,7 +1407,8 @@ export async function updateOvernightShift(
           department: snapshot.department,
           unit: snapshot.unit,
           roster: snapshot.roster,
-          comments: data.remarks?.trim() ?? ''
+          comments: data.remarks?.trim() ?? '',
+          acknowledgedWarnings: data.acknowledgedWarnings
         },
         user
       );
@@ -813,7 +1419,9 @@ export async function updateOvernightShift(
           error: {
             message:
               draftResult.error?.message ?? 'Could not update overnight shift allocation',
-            issues: draftResult.error?.issues
+            issues: draftResult.error?.issues,
+            softWarnings: draftResult.error?.softWarnings,
+            requiresAck: draftResult.error?.requiresAck
           }
         };
       }
@@ -843,12 +1451,20 @@ async function loadOvernightShiftRecord(id: string): Promise<{
     return { success: false, error: { message: 'Overnight shift record not found' } };
   }
   const [withUsers] = await resolveAuthUsers([record]);
+  const labels = await resolveDeptUnitLabels(
+    [withUsers.department],
+    [withUsers.unit]
+  );
   return {
     success: true,
-    data: mapOvernightRecord(withUsers, {
-      createdUser: withUsers.createdUser,
-      updatedUser: withUsers.updatedUser
-    })
+    data: mapOvernightRecord(
+      withUsers,
+      {
+        createdUser: withUsers.createdUser,
+        updatedUser: withUsers.updatedUser
+      },
+      labels
+    )
   };
 }
 
@@ -968,58 +1584,42 @@ export async function getOvernightShiftHistory(id: string): Promise<{
 export async function getOvernightShiftsForExport(
   params: GetOvernightShiftsParams
 ): Promise<{
-  success: boolean;
-  data?: Record<string, unknown>[];
-  message?: string;
-  error?: { message?: string };
+  data: OvernightShiftRecord[];
+  totalRecords: number;
 }> {
   try {
-    const where = buildOvernightWhere(params);
+    const { where, empty } = await resolveOvernightListFilters(params);
+    if (empty) {
+      return { data: [], totalRecords: 0 };
+    }
     const records = await prisma.rosterAllocation.findMany({
       where,
       select: allocationSelect,
-      orderBy: [{ date: 'desc' }, { staffCode: 'asc' }],
-      take: 2000
+      orderBy: [{ date: 'desc' }, { staffCode: 'asc' }]
     });
-
-    const statusLabels = Object.fromEntries(
-      OVERNIGHT_SHIFT_STATUS_OPTIONS.map((option) => [option.id, option.name])
+    const recordsWithUsers = await resolveAuthUsers(records);
+    const labels = await resolveDeptUnitLabels(
+      recordsWithUsers.map((row) => row.department),
+      recordsWithUsers.map((row) => row.unit)
     );
-
+    const mapped = recordsWithUsers.map((record) =>
+      mapOvernightRecord(
+        record,
+        {
+          createdUser: record.createdUser,
+          updatedUser: record.updatedUser
+        },
+        labels
+      )
+    );
+    const data = await enrichOvernightLeaveAndHoliday(mapped);
     return {
-      success: true,
-      data: records.map((record) => {
-        const mapped = mapOvernightRecord(record);
-        return {
-          staffCode: mapped.staffCode,
-          staffName: mapped.staffName,
-          department: mapped.department,
-          unit: mapped.unit,
-          startDate: mapped.startDate ? format(new Date(mapped.startDate), 'yyyy-MM-dd') : '',
-          endDate: mapped.endDate ? format(new Date(mapped.endDate), 'yyyy-MM-dd') : '',
-          startTime: mapped.startTime,
-          endTime: mapped.endTime,
-          day1Hours: mapped.day1Hours.toFixed(2),
-          day2Hours: mapped.day2Hours.toFixed(2),
-          totalHours: mapped.totalHours.toFixed(2),
-          attendanceDate: mapped.attendanceDate ? format(new Date(mapped.attendanceDate), 'yyyy-MM-dd') : '',
-          overnightOt: mapped.overnightOt.toFixed(2),
-          allowance: formatOvernightMoney(mapped.overnightAllowance),
-          payrollReady: mapped.payrollReady ? 'Yes' : 'No',
-          status: statusLabels[mapped.status] ?? mapped.status,
-          updatedBy: record.updatedBy ?? '',
-          updatedAt: toIsoString(record.updatedAt),
-          createdBy: record.createdBy ?? '',
-          createdAt: toIsoString(record.createdAt)
-        };
-      })
+      data,
+      totalRecords: data.length
     };
-  } catch (error: any) {
+  } catch (error) {
     console.error('getOvernightShiftsForExport error:', error);
-    return {
-      success: false,
-      error: { message: error.message || 'Failed to export overnight shifts' }
-    };
+    throw new Error('Error getting data');
   }
 }
 

@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Form, Formik, type FormikHelpers } from 'formik';
 import * as Yup from 'yup';
-import { format } from 'date-fns';
 import { SaveIcon, Trash2, X } from 'lucide-react';
+import { formatAuditLine } from '@/lib/helpers/format-audit-line.helper';
 import {
   Button,
   CustomAlertDialog,
@@ -14,10 +14,12 @@ import {
   useToast
 } from '@archmage/ui';
 import { cn } from '@/lib/utils';
+import { buttonStyles } from '@/lib/utils/common-styles';
 import {
-  DESIGNATION_CATEGORIES,
-  DESIGNATION_CATEGORY_LABELS,
-  type DesignationCategoryId,
+  DESIGNATION_CLINICAL_TYPES,
+  DESIGNATION_CLINICAL_TYPE_OPTION_LABELS,
+  DESIGNATION_CLINICAL_TYPE_LABEL,
+  DESIGNATION_CLINICAL_TYPE_UNSET,
   type DesignationFormValues
 } from '@/types/designation';
 import {
@@ -35,30 +37,30 @@ const fieldStyleClasses = {
 
 const validationSchema = Yup.object({
   name: Yup.string().trim().required('Designation name is required'),
-  categoryId: Yup.string().required('Category is required'),
+  clinicalType: Yup.string()
+    .trim()
+    .oneOf(
+      ['', ...DESIGNATION_CLINICAL_TYPES],
+      'Invalid clinical type'
+    ),
   description: Yup.string().max(200, 'Must be less than 200 characters')
 });
 
-const categoryOptions = DESIGNATION_CATEGORIES.map((id) => ({
-  id,
-  name: DESIGNATION_CATEGORY_LABELS[id]
-}));
+const clinicalTypeOptions = [
+  { id: DESIGNATION_CLINICAL_TYPE_UNSET, name: 'Not specified' },
+  ...DESIGNATION_CLINICAL_TYPES.map((id) => ({
+    id,
+    name: DESIGNATION_CLINICAL_TYPE_OPTION_LABELS[id]
+  }))
+];
 
 function emptyDesignationFormValues(): DesignationFormValues {
   return {
     name: '',
     code: '',
-    categoryId: '',
+    clinicalType: '',
     description: ''
   };
-}
-
-function formatAuditLine(name?: string, role?: string, at?: string | null): string {
-  if (!name || !at) return '—';
-  const date = new Date(at);
-  if (Number.isNaN(date.getTime())) return '—';
-  const namePart = role ? `${name} (${role})` : name;
-  return `${namePart} · ${format(date, 'd MMM yyyy')} · ${format(date, 'HH:mm')}`;
 }
 
 export default function SectionDesignationDetail() {
@@ -86,7 +88,7 @@ export default function SectionDesignationDetail() {
     return {
       name: selectedRecord.name,
       code: selectedRecord.code,
-      categoryId: selectedRecord.categoryId,
+      clinicalType: selectedRecord.clinicalType,
       description: selectedRecord.description
     };
   }, [isNew, selectedRecord]);
@@ -105,11 +107,23 @@ export default function SectionDesignationDetail() {
     values: DesignationFormValues,
     helpers: FormikHelpers<DesignationFormValues>
   ) => {
+    if (!isNew && selectedRecord?.inUse) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'This designation is in use and cannot be modified.'
+      });
+      return;
+    }
+
     setSaving(true);
     try {
       const payload = {
         name: values.name.trim(),
-        categoryId: values.categoryId,
+        clinicalType:
+          values.clinicalType === DESIGNATION_CLINICAL_TYPE_UNSET
+            ? ''
+            : values.clinicalType.trim(),
         description: values.description.trim()
       };
 
@@ -133,11 +147,11 @@ export default function SectionDesignationDetail() {
         }
         toast({
           variant: 'destructive',
-          title: 'Save failed',
+          title: 'Error',
           description:
             (typeof (errors as any)?.message === 'string' && (errors as any).message) ||
             (typeof (errors as any)?.name?.[0] === 'string' && (errors as any).name[0]) ||
-            'Unable to save designation.'
+            'Designation save unsuccessful.'
         });
         return;
       }
@@ -145,8 +159,12 @@ export default function SectionDesignationDetail() {
       setIsNew(false);
       setSelectedId(result.data.id);
       toast({
-        title: 'Saved',
-        description: isNew || !selectedRecord ? 'Designation created.' : 'Designation updated.'
+        variant: 'success',
+        title: 'Success',
+        description:
+          isNew || !selectedRecord
+            ? 'Designation was created successfully.'
+            : 'Designation was updated successfully.'
       });
       router.refresh();
     } finally {
@@ -156,6 +174,15 @@ export default function SectionDesignationDetail() {
 
   const handleDelete = async () => {
     if (!selectedRecord) return;
+    if (selectedRecord.inUse) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'This designation is in use and cannot be deleted.'
+      });
+      setDeleteOpen(false);
+      return;
+    }
 
     setSaving(true);
     try {
@@ -163,10 +190,10 @@ export default function SectionDesignationDetail() {
       if (result.isError) {
         toast({
           variant: 'destructive',
-          title: 'Cannot delete',
+          title: 'Error',
           description:
             (result.errors as { message?: string })?.message ??
-            'Unable to delete designation.'
+            'Designation deletion unsuccessful.'
         });
         setDeleteOpen(false);
         return;
@@ -175,7 +202,11 @@ export default function SectionDesignationDetail() {
       setDeleteOpen(false);
       setSelectedId(null);
       setIsNew(false);
-      toast({ title: 'Deleted', description: 'Designation removed.' });
+      toast({
+        variant: 'success',
+        title: 'Success',
+        description: 'Designation was deleted successfully.'
+      });
       router.refresh();
     } finally {
       setSaving(false);
@@ -207,14 +238,40 @@ export default function SectionDesignationDetail() {
           onSubmit={handleSave}
         >
           {(formik) => {
-            const categoryLabel =
-              DESIGNATION_CATEGORY_LABELS[
-                formik.values.categoryId as DesignationCategoryId
-              ] ?? '';
+            const designationInUse = !isNew && Boolean(selectedRecord?.inUse);
+            const fieldsLocked = designationInUse;
+            const inUseParts: string[] = [];
+            if (designationInUse && selectedRecord) {
+              if (selectedRecord.staffCount > 0) {
+                inUseParts.push(`${selectedRecord.staffCount} staff member(s)`);
+              }
+              if (selectedRecord.vacancyRequestCount > 0) {
+                inUseParts.push(
+                  `${selectedRecord.vacancyRequestCount} vacancy request(s)`
+                );
+              }
+              if (selectedRecord.jobPostCount > 0) {
+                inUseParts.push(`${selectedRecord.jobPostCount} job post(s)`);
+              }
+            }
+            const inUseBanner = inUseParts.join(', ') || 'related records';
+
+            const clinicalTypeSelectValue =
+              formik.values.clinicalType &&
+              formik.values.clinicalType !== DESIGNATION_CLINICAL_TYPE_UNSET
+                ? formik.values.clinicalType
+                : DESIGNATION_CLINICAL_TYPE_UNSET;
 
             return (
               <Form id="designation-form" className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-4">
+                  {designationInUse ? (
+                    <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-950 dark:text-amber-100">
+                      This designation is in use ({inUseBanner}) and cannot be
+                      modified or deleted. Reassign related records first.
+                    </div>
+                  ) : null}
+
                   <div className="grid gap-4 md:grid-cols-2">
                     <CustomFormField
                       id="name"
@@ -224,6 +281,7 @@ export default function SectionDesignationDetail() {
                       onChange={formik.handleChange}
                       onBlur={formik.handleBlur}
                       required
+                      disabled={fieldsLocked}
                       styleClasses={fieldStyleClasses}
                     />
 
@@ -242,23 +300,21 @@ export default function SectionDesignationDetail() {
 
                   <div className="grid gap-4 md:grid-cols-2">
                     <CustomSelectField
-                      id="categoryId"
-                      placeholder="Select Category"
-                      value={formik.values.categoryId}
-                      onChange={(value) => formik.setFieldValue('categoryId', value)}
-                      required
-                      options={categoryOptions}
+                      id="clinicalType"
+                      label={DESIGNATION_CLINICAL_TYPE_LABEL}
+                      placeholder="Select clinical type"
+                      value={clinicalTypeSelectValue}
+                      onChange={(value) =>
+                        formik.setFieldValue(
+                          'clinicalType',
+                          value === DESIGNATION_CLINICAL_TYPE_UNSET ? '' : value
+                        )
+                      }
+                      required={false}
+                      disabled={fieldsLocked}
+                      options={clinicalTypeOptions}
                       styleClasses={fieldStyleClasses}
                     />
-
-                    <div className="rounded-lg border border-primary/10 bg-muted/40 px-3 py-3">
-                      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                        Selected Category
-                      </p>
-                      <p className="mt-1 text-sm text-foreground">
-                        {categoryLabel || 'Select a category'}
-                      </p>
-                    </div>
                   </div>
 
                   <CustomFormField
@@ -269,6 +325,7 @@ export default function SectionDesignationDetail() {
                     onChange={formik.handleChange}
                     onBlur={formik.handleBlur}
                     required={false}
+                    disabled={fieldsLocked}
                     styleClasses={fieldStyleClasses}
                   />
 
@@ -305,7 +362,10 @@ export default function SectionDesignationDetail() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="w-full sm:w-24 gap-1 border-red-500 text-red-500 transition-colors ease-in-out duration-100 hover:bg-red-500 hover:text-white"
+                    className={cn(
+                      'w-full sm:w-24 gap-1.5',
+                      buttonStyles.cancel.normal
+                    )}
                     disabled={saving}
                     onClick={() => {
                       if (isNew) {
@@ -324,8 +384,10 @@ export default function SectionDesignationDetail() {
                     variant="outline"
                     size="sm"
                     onClick={() => setDeleteOpen(true)}
-                    disabled={!selectedRecord || isNew || saving}
-                    className="h-9 gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    disabled={
+                      !selectedRecord || isNew || saving || designationInUse
+                    }
+                    className={cn('gap-1.5', buttonStyles.delete.warning)}
                   >
                     <Trash2 className="h-4 w-4" />
                     Delete
@@ -334,11 +396,13 @@ export default function SectionDesignationDetail() {
                     type="submit"
                     form="designation-form"
                     size="sm"
-                    className="h-9 gap-1.5"
-                    disabled={saving}
+                    className={cn('gap-1.5', buttonStyles.save)}
+                    disabled={
+                      saving || designationInUse || (!isNew && !formik.dirty)
+                    }
                   >
                     <SaveIcon className="h-4 w-4" />
-                    Save
+                    {isNew ? 'Save' : 'Update'}
                   </Button>
                 </div>
               </Form>
@@ -358,6 +422,10 @@ export default function SectionDesignationDetail() {
         handleVisibilityChange={setDeleteOpen}
         handleContinue={handleDelete}
         loading={saving}
+        className={{
+          cancelButton: 'h-9',
+          actionButton: buttonStyles.delete.danger
+        }}
       />
     </div>
   );

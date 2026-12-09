@@ -3,11 +3,15 @@
 import { Hash } from 'lucide-react';
 import { CustomDatePickerField, Input, Label, Textarea } from '@archmage/ui';
 import type { PatientBillDraft, PatientBillFormErrors } from '@/types/patient-bill';
+import { MRN_PLACEHOLDER, formatMrnInput } from '@/lib/patient-bills/mrn';
 
 type BillInformationSectionProps = {
   draft: PatientBillDraft;
   errors: PatientBillFormErrors;
   onChange: (patch: Partial<PatientBillDraft>) => void;
+  lockAdmissionDate?: boolean;
+  /** Legacy bills without an MRN are not forced to enter one when editing. */
+  mrnRequired?: boolean;
 };
 
 function parseDateString(value: string | null): Date | null {
@@ -52,7 +56,51 @@ function BhtNumberField({
   );
 }
 
-export function BillInformationSection({ draft, errors, onChange }: BillInformationSectionProps) {
+function MrnField({
+  id,
+  value,
+  error,
+  required,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  error?: string;
+  required: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>
+        MRN {required ? <span className="text-destructive">*</span> : null}
+      </Label>
+      <div className="relative">
+        <Hash className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          id={id}
+          value={value}
+          onChange={(e) => onChange(formatMrnInput(e.target.value))}
+          placeholder={MRN_PLACEHOLDER}
+          autoComplete="off"
+          className={`h-10 pl-9 font-medium ${error ? 'border-destructive' : ''}`}
+        />
+      </div>
+      {error ? (
+        <p className="text-xs text-destructive">{error}</p>
+      ) : (
+        <p className="text-xs text-muted-foreground">Medical Record Number</p>
+      )}
+    </div>
+  );
+}
+
+export function BillInformationSection({
+  draft,
+  errors,
+  onChange,
+  lockAdmissionDate = false,
+  mrnRequired = true,
+}: BillInformationSectionProps) {
   return (
     <div className="rounded-lg border bg-card p-5 shadow-sm space-y-5">
       <div>
@@ -88,6 +136,7 @@ export function BillInformationSection({ draft, errors, onChange }: BillInformat
           id="admission-date"
           placeholder="Admission Date"
           required
+          disabled={lockAdmissionDate}
           value={parseDateString(draft.admissionDate)}
           onChange={(date) => onChange({ admissionDate: toDateString(date ?? null) })}
           onBlur={() => {}}
@@ -104,9 +153,12 @@ export function BillInformationSection({ draft, errors, onChange }: BillInformat
           value={parseDateString(draft.dischargeDate)}
           onChange={(date) => onChange({ dischargeDate: toDateString(date ?? null) })}
           onBlur={() => {}}
+          error={errors.dischargeDate}
+          touched={!!errors.dischargeDate}
           useFormikError={false}
           captionLayout="dropdown-buttons"
           styleClasses={{ parentDiv: 'space-y-2' }}
+          minDate={parseDateString(draft.admissionDate) ?? undefined}
         />
       </div>
 
@@ -127,6 +179,13 @@ export function BillInformationSection({ draft, errors, onChange }: BillInformat
             <p className="text-xs text-destructive">{errors.customerName}</p>
           )}
         </div>
+        <MrnField
+          id="customer-mrn"
+          value={draft.mrn}
+          error={errors.mrn}
+          required={mrnRequired}
+          onChange={(value) => onChange({ mrn: value })}
+        />
         <div className="space-y-2">
           <Label htmlFor="customer-nic-phone">NIC / Phone</Label>
           <Input

@@ -1,3 +1,4 @@
+import { RECEIPT_PAYMENT_METHOD } from '@archmage/shared';
 import prisma from '@/lib/prisma';
 import type {
   ProcessDoctorPaymentInput,
@@ -10,6 +11,7 @@ import {
 } from '@/lib/patient-bills/payment-validations';
 import { generateDoctorPaymentReceiptNumber } from './generate-doctor-payment-receipt-number.service';
 import { getEligibleBillsForDoctor } from './get-eligible-bills.service';
+import { postTillJournal, requireActiveShift } from '@/lib/dpay-shift';
 
 export async function processDoctorPayment(
   input: ProcessDoctorPaymentInput,
@@ -20,11 +22,14 @@ export async function processDoctorPayment(
   if (!doctorName) {
     return { success: false, message: 'Doctor is required.' };
   }
-  if (!Array.isArray(input.billIds) || input.billIds.length === 0) {
-    return { success: false, message: 'Select at least one bill.' };
+  if (!Array.isArray(input.lineItemIds) || input.lineItemIds.length === 0) {
+    return { success: false, message: 'Select at least one bill line item.' };
   }
   if (!isPatientBillPaymentMethod(input.paymentMethod)) {
     return { success: false, message: 'Invalid payment method.' };
+  }
+  if (input.paymentMethod !== RECEIPT_PAYMENT_METHOD.CASH) {
+    return { success: false, message: 'Doctor payments must be cash only.' };
   }
 
   const metaError = validatePaymentMethodMetaMessage({
@@ -49,15 +54,18 @@ export async function processDoctorPayment(
   });
 
   const eligible = await getEligibleBillsForDoctor(doctorName);
-  const eligibleById = new Map(eligible.map((row) => [row.billId, row]));
+  const eligibleByLineItemId = new Map(eligible.map((row) => [row.lineItemId, row]));
   const selected: typeof eligible = [];
+  const seenLineItemIds = new Set<string>();
 
-  for (const billId of input.billIds) {
-    const row = eligibleById.get(billId);
+  for (const lineItemId of input.lineItemIds) {
+    if (seenLineItemIds.has(lineItemId)) continue;
+    seenLineItemIds.add(lineItemId);
+    const row = eligibleByLineItemId.get(lineItemId);
     if (!row) {
       return {
         success: false,
-        message: 'One or more selected bills are no longer eligible for payment.',
+        message: 'One or more selected bill line items are no longer eligible for payment.',
       };
     }
     selected.push(row);
@@ -71,6 +79,29 @@ export async function processDoctorPayment(
   const netAmount = Math.round(totalAmount * 100) / 100;
 
   const allLineItemIds = selected.flatMap((row) => row.lineItemIds);
+  const lineDoctors = await prisma.patientBillItem.findMany({
+    where: { id: { in: allLineItemIds } },
+    select: { doctorId: true, doctorCode: true, doctorName: true },
+  });
+  const doctor = lineDoctors.find((row) => row.doctorId?.trim() && row.doctorCode?.trim());
+  if (!doctor?.doctorId || !doctor.doctorCode) {
+    return {
+      success: false,
+      message: 'Reselect this doctor on the bill so the DPAY payable can be posted.',
+    };
+  }
+
+  const shiftGate = await requireActiveShift(createdBy);
+  if (!shiftGate.success) return { success: false, message: shiftGate.message };
+
+  const shares = [
+    {
+      doctorId: doctor.doctorId,
+      doctorCode: doctor.doctorCode,
+      doctorName: doctor.doctorName,
+      amount: totalAmount,
+    },
+  ];
 
   try {
     const generated = await generateDoctorPaymentReceiptNumber(createdBy);
@@ -100,6 +131,7 @@ export async function processDoctorPayment(
           slipReference: paymentMeta.slipReference,
           slipDate: paymentMeta.slipDate,
           remarks: input.remarks?.trim() || null,
+          handedToStaff: input.handedToStaff?.trim() || null,
           locationId: generated.locationId,
           locationCode: generated.locationCode,
           locationName: generated.locationName,
@@ -109,6 +141,9 @@ export async function processDoctorPayment(
           netAmount,
           applyWht: false,
           status: 'paid',
+          doctorId: doctor.doctorId,
+          doctorCode: doctor.doctorCode,
+          shiftId: shiftGate.shift.shiftId,
           createdBy: createdBy ?? undefined,
           createdByName: createdByName ?? undefined,
           items: {
@@ -139,6 +174,32 @@ export async function processDoctorPayment(
       return created;
     });
 
+    const journal = await postTillJournal({
+      shift: shiftGate.shift,
+      kind: 'doctor_payment',
+      referenceId: payment.id,
+      description: `DPAY doctor payment ${payment.receiptNumber}`,
+      paymentMethod: input.paymentMethod,
+      shares,
+      whtAmount: 0,
+    });
+    if (!journal.success) {
+      try {
+        await prisma.patientBillItem.updateMany({
+          where: { doctorPaymentId: payment.id },
+          data: { doctorPaymentId: null, doctorPaidAt: null },
+        });
+        await prisma.doctorPayment.delete({ where: { id: payment.id } });
+      } catch (rollbackError) {
+        console.error('processDoctorPayment rollback failed', rollbackError);
+        return {
+          success: false,
+          message: `${journal.message} The doctor payment could not be removed. Do not pay it again until it is checked.`,
+        };
+      }
+      return { success: false, message: journal.message };
+    }
+
     return {
       success: true,
       receiptNumber: payment.receiptNumber,
@@ -148,7 +209,7 @@ export async function processDoctorPayment(
     if (error instanceof Error && error.message === 'ALREADY_PAID') {
       return {
         success: false,
-        message: 'One or more selected bills were already paid to the doctor.',
+        message: 'One or more selected bill line items were already paid to the doctor.',
       };
     }
     console.error('processDoctorPayment failed', error);

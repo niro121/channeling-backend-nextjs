@@ -5,6 +5,7 @@ import type {
   PatientBillFormErrors,
 } from '@/types/patient-bill';
 import { isLineItemFilled } from '@/lib/patient-bills/calculations';
+import { validateMrn } from '@/lib/patient-bills/mrn';
 
 export function clampAmount(value: number): number {
   if (!Number.isFinite(value) || value < 0) return 0;
@@ -78,16 +79,63 @@ export function hasLineItemErrors(errors: LineItemFormErrors): boolean {
   return Boolean(errors.doctorName || errors.description || errors.amount);
 }
 
+export const DISCHARGE_BEFORE_ADMISSION =
+  'Discharge date must be on or after the admission date';
+
+/** Calendar-day compare on ISO strings from the date pickers. */
+export function isDischargeBeforeAdmission(
+  admissionDate: string | null | undefined,
+  dischargeDate: string | null | undefined
+): boolean {
+  if (!admissionDate || !dischargeDate) return false;
+  const admission = new Date(admissionDate);
+  const discharge = new Date(dischargeDate);
+  if (Number.isNaN(admission.getTime()) || Number.isNaN(discharge.getTime())) return false;
+  // Local calendar days — UTC getters falsely reject same-day in positive offsets.
+  const admissionDay = Date.UTC(
+    admission.getFullYear(),
+    admission.getMonth(),
+    admission.getDate()
+  );
+  const dischargeDay = Date.UTC(
+    discharge.getFullYear(),
+    discharge.getMonth(),
+    discharge.getDate()
+  );
+  return dischargeDay < admissionDay;
+}
+
 /**
  * Validates admission and customer fields only (edit bill page).
  */
 export function validatePatientBillDetailsForm(
-  draft: Pick<PatientBillDraft, 'admissionDate' | 'customerName'>
+  draft: Pick<PatientBillDraft, 'bxtNumber' | 'admissionDate' | 'dischargeDate' | 'customerName'> & {
+    mrn?: string;
+  },
+  options: { mrnRequired?: boolean } = {}
 ): PatientBillFormErrors {
   const errors: PatientBillFormErrors = {};
 
+  const bhtNo = draft.bxtNumber.trim();
+  if (!bhtNo) {
+    errors.bxtNumber = 'BHT number is required';
+  } else if (!/^[A-Za-z0-9/-]{3,30}$/.test(bhtNo)) {
+    errors.bxtNumber = 'Use 3-30 letters, numbers, "/" or "-" only';
+  }
+
+  // Legacy bills without an MRN may be edited without entering one;
+  // a value, when entered, must still match the MRN format.
+  const mrnError = validateMrn(draft.mrn, { required: options.mrnRequired ?? false });
+  if (mrnError) {
+    errors.mrn = mrnError;
+  }
+
   if (!draft.admissionDate) {
     errors.admissionDate = 'Admission date is required';
+  }
+
+  if (isDischargeBeforeAdmission(draft.admissionDate, draft.dischargeDate)) {
+    errors.dischargeDate = DISCHARGE_BEFORE_ADMISSION;
   }
 
   if (!draft.customerName.trim()) {
@@ -98,7 +146,13 @@ export function validatePatientBillDetailsForm(
 }
 
 export function hasPatientBillDetailsErrors(errors: PatientBillFormErrors): boolean {
-  return Boolean(errors.admissionDate || errors.customerName);
+  return Boolean(
+    errors.bxtNumber ||
+      errors.mrn ||
+      errors.admissionDate ||
+      errors.dischargeDate ||
+      errors.customerName
+  );
 }
 
 /**
@@ -115,8 +169,17 @@ export function validatePatientBillForm(draft: PatientBillDraft): PatientBillFor
     errors.bxtNumber = 'Use 3-30 letters, numbers, "/" or "-" only';
   }
 
+  const mrnError = validateMrn(draft.mrn, { required: true });
+  if (mrnError) {
+    errors.mrn = mrnError;
+  }
+
   if (!draft.admissionDate) {
     errors.admissionDate = 'Admission date is required';
+  }
+
+  if (isDischargeBeforeAdmission(draft.admissionDate, draft.dischargeDate)) {
+    errors.dischargeDate = DISCHARGE_BEFORE_ADMISSION;
   }
 
   if (!draft.customerName.trim()) {
@@ -142,7 +205,15 @@ export function validatePatientBillForm(draft: PatientBillDraft): PatientBillFor
 }
 
 export function hasValidationErrors(errors: PatientBillFormErrors): boolean {
-  if (errors.bxtNumber || errors.admissionDate || errors.customerName) return true;
+  if (
+    errors.bxtNumber ||
+    errors.mrn ||
+    errors.admissionDate ||
+    errors.dischargeDate ||
+    errors.customerName
+  ) {
+    return true;
+  }
   if (errors.lineItems && Object.keys(errors.lineItems).length > 0) return true;
   return false;
 }

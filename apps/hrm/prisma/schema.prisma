@@ -99,14 +99,17 @@ type StaffWelfareDetails {
 }
 
 type StaffEmploymentInfo {
-  institution     String?
-  department      String?
-  employeeStatus  String?
-  staffCategory   String?
-  staffGrade      String?
+  institution      String?
+  department       String?
+  employeeStatus   String?
+  staffCategory    String?
+  staffGrade       String?
+  /// Soft ref: Designation.id (service in-use guards; no Prisma relation on embedded type).
   staffDesignation String?
-  roster          String?
-  shift           String?
+  /// Current basic salary snapshot (LKR). History lives in StaffEmploymentChange (field = basic).
+  basic            Float?
+  roster           String?
+  shift            String?
 }
 
 type StaffPayrollDetails {
@@ -156,12 +159,17 @@ model Staff {
   migrateSourceId String? // Legacy staff Mongo id (Sails) for migrate import lookup
   /// Denormalized from hrDetails.fingerPrintRfid for punch lookup / uniqueness among active staff.
   fingerPrintRfid String?
+  /// Wave 9 — set when staff is created from an accepted AppointmentLetter.
+  /// Not @unique: Mongo unique indexes treat null as a value and block multiple unlinked staff.
+  /// One-staff-per-letter is enforced in linkStaffToAppointmentLetter / onboard checks.
+  appointmentLetterId String? @db.ObjectId
   hrDetails       StaffHrDetails?
   personnelDetails StaffPersonnelDetails?
   employmentDetails StaffEmploymentDetails?
 
   leaveEntitlements LeaveEntitlement[]
   leaveApplications LeaveApplication[]
+  lieuLeaveGrants LieuLeaveGrant[]
   overtimeRequests OvertimeRequest[]
   overtimeExtraTimes OvertimeExtraTime[]
   overtimeDayOffPhs OvertimeDayOffPh[]
@@ -172,6 +180,7 @@ model Staff {
   attendancePunches AttendancePunch[]
   attendanceDays    AttendanceDay[]
   attendanceCorrections AttendanceCorrection[]
+  employmentChanges StaffEmploymentChange[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -182,6 +191,7 @@ model Staff {
   @@index([status])
   @@index([name])
   @@index([fingerPrintRfid])
+  @@index([appointmentLetterId])
 }
 
 /* ---------------------------------
@@ -195,7 +205,8 @@ model LeaveType {
   description          String?
   isPaid               Boolean @default(true)
   requiresApproval     Boolean @default(true)
-  allowHalfDay         Boolean @default(true)
+  /// Compensatory bank for roster grantLieuLeave / Process Lieu Shift. At most one LeaveType with this true (any status); grants require status=1 (published).
+  isLieuLeave          Boolean @default(false)
   maxDaysPerYear       Float?
   carryForwardAllowed  Boolean @default(false)
   maxCarryForwardDays  Float?
@@ -203,6 +214,7 @@ model LeaveType {
 
   entitlements LeaveEntitlement[]
   applications LeaveApplication[]
+  lieuLeaveGrants LieuLeaveGrant[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -211,6 +223,7 @@ model LeaveType {
 
   @@index([status])
   @@index([name])
+  @@index([isLieuLeave])
 }
 
 model LeaveEntitlement {
@@ -226,7 +239,9 @@ model LeaveEntitlement {
   status       String   @default("active") // active | expired | pending
 
   staff     Staff     @relation(fields: [staffId], references: [id])
-  leaveType LeaveType @relation(fields: [leaveTypeId], references: [id])
+  /// Leave Types delete guard: paired with assertLeaveTypeDeletable (service UX).
+  leaveType LeaveType @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  lieuLeaveGrants LieuLeaveGrant[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -240,12 +255,48 @@ model LeaveEntitlement {
   @@index([status])
 }
 
+/// Phase B ledger: one grant per RosterAllocation when grantLieuLeave posts to Lieu entitlement.
+model LieuLeaveGrant {
+  id            String    @id @default(auto()) @map("_id") @db.ObjectId
+  /// RosterAllocation.id (loose id — no Prisma FK to roster).
+  allocationId  String    @unique @db.ObjectId
+  staffId       String    @db.ObjectId
+  leaveTypeId   String    @db.ObjectId
+  entitlementId String    @db.ObjectId
+  daysGranted   Float     @default(1)
+  dutyDate      DateTime
+  status        String    @default("granted") // granted | reversed
+  grantedAt     DateTime  @default(now())
+  reversedAt    DateTime?
+
+  staff       Staff            @relation(fields: [staffId], references: [id])
+  /// Leave Types delete guard: paired with assertLeaveTypeDeletable (service UX).
+  leaveType   LeaveType        @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  /// Entitlement delete guard: paired with assertLeaveEntitlementDeletable (service UX).
+  entitlement LeaveEntitlement @relation(fields: [entitlementId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+
+  @@index([staffId])
+  @@index([leaveTypeId])
+  @@index([entitlementId])
+  @@index([status])
+  @@index([dutyDate])
+}
+
 /// Shift rows produced by "Process Shift" on a leave application.
 type LeaveApplicationShift {
-  shiftLabel String
-  from       DateTime
-  to         DateTime
-  shiftDate  DateTime?
+  shiftLabel    String
+  from          DateTime
+  to            DateTime
+  shiftDate     DateTime?
+  /// Snapshot of roster duty department at Process Shift time.
+  department    String?
+  /// RosterAllocation.id when loaded from published/amended duty (deep-link).
+  allocationId  String?
 }
 
 model LeaveApplication {
@@ -255,9 +306,7 @@ model LeaveApplication {
   leaveTypeId   String    @db.ObjectId
   fromDate      DateTime
   toDate        DateTime
-  days          Float     @default(0) // Whole or half days (e.g. 0.5, 1)
-  /// Half-day session when days = 0.5: "AM" | "PM". Null for full-day leave.
-  halfDaySession String?
+  days          Float     @default(0) // Whole days only; half-day leave is deferred (see TIMEFRAME_ORG_QUESTIONNAIRE.md §F)
   requestedDate DateTime?
   /// Auth User.id of the approver (no cross-DB Prisma relation).
   approverId    String?   @db.ObjectId
@@ -277,7 +326,8 @@ model LeaveApplication {
   shifts LeaveApplicationShift[]
 
   staff     Staff     @relation(fields: [staffId], references: [id])
-  leaveType LeaveType @relation(fields: [leaveTypeId], references: [id])
+  /// Leave Types delete guard: paired with assertLeaveTypeDeletable (service UX).
+  leaveType LeaveType @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -445,19 +495,20 @@ model ShiftType {
   id                         String  @id @default(auto()) @map("_id") @db.ObjectId
   code                       String  @unique // SHF-n
   name                       String
-  category                   String  @default("")
   /// Optional grid chip (e.g. D / E / N). Not the primary key.
   chipLabel                  String?
   startTime                  String // HH:mm
   endTime                    String // HH:mm
   breakMinutes               Int     @default(0)
   durationHours              Float   @default(0)
-  graceMinutes               Int     @default(0)
-  lateThresholdMinutes       Int     @default(0)
-  earlyExitThresholdMinutes  Int     @default(0)
+  graceMinutes               Int     @default(0) // on time up to start + grace
+  lateThresholdMinutes       Int     @default(0) // Late (Major) after start + this; 0 = no major tier; must be >= grace when set
+  earlyExitThresholdMinutes  Int     @default(0) // early exit if out before end - this; 0 = any departure before end
   isNightShift               Boolean @default(false)
   isOvernight                Boolean @default(false)
   holidayEligible            Boolean @default(false)
+  /// Holiday handling: observes (default) | works_through. works_through forces holidayEligible off.
+  holidayMode                String  @default("observes")
   status                     String  @default("active") // active | inactive
 
   assignments          StaffShiftAssignment[]
@@ -483,6 +534,9 @@ model StaffShiftAssignment {
   code               String    @unique // SA-n
   staffId            String    @db.ObjectId
   shiftTypeId        String    @db.ObjectId
+  /// Manage Rosters group this assignment belongs to (ObjectId FK).
+  /// Optional on legacy rows; create/update always require it in the service layer.
+  manageRosterId     String?   @db.ObjectId
   staffCode          String
   staffName          String
   department         String    @default("")
@@ -495,8 +549,13 @@ model StaffShiftAssignment {
   autoAssign         Boolean   @default(true)
   status             String    @default("active") // active | pending | inactive
 
-  staff     Staff     @relation(fields: [staffId], references: [id])
-  shiftType ShiftType @relation(fields: [shiftTypeId], references: [id])
+  /// INT-H9 belt-and-suspenders: Prisma Client emulates Restrict (Mongo has no FK).
+  /// Service-layer assertStaffDeletable remains the product-facing guard.
+  staff        Staff         @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  /// Shift Types delete guard: paired with assertShiftTypeDeletable (service UX).
+  shiftType    ShiftType     @relation(fields: [shiftTypeId], references: [id], onDelete: Restrict)
+  manageRoster ManageRoster? @relation(fields: [manageRosterId], references: [id])
+  rosterAllocations RosterAllocation[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -505,6 +564,7 @@ model StaffShiftAssignment {
 
   @@index([staffId])
   @@index([shiftTypeId])
+  @@index([manageRosterId])
   @@index([status])
   @@index([effectiveFrom, effectiveTo])
   @@index([createdAt(sort: Desc)])
@@ -558,11 +618,22 @@ model RosterAllocation {
   otHours   Float   @default(0)
 
   dutyLocation    String  @default("")
+  /// Optional FK for duty place (holiday / duty modules). Display name stays in dutyLocation.
+  dutyLocationDepartmentId String? @db.ObjectId
+  /// Optional facility zone for duty place.
+  dutyZoneId String? @db.ObjectId
+  /// Optional facility room / unit for duty place.
+  dutyRoomId String? @db.ObjectId
   /// Snapshot of supervising staff (no Staff relation required).
   supervisorId    String? @db.ObjectId
   supervisorName  String  @default("")
   attendance      String? // present | late | absent
   comments        String  @default("")
+
+  /// standing = from StaffShiftAssignment; adhoc = manual Shift Type (no standing rule).
+  allocationSource String @default("adhoc") // standing | adhoc
+  /// Set when allocationSource = standing; null for adhoc / legacy rows.
+  staffShiftAssignmentId String? @db.ObjectId
 
   startAt                  DateTime?
   endAt                    DateTime?
@@ -583,19 +654,37 @@ model RosterAllocation {
   sendToPayroll     Boolean  @default(false)
 
   shiftRoster ShiftRoster       @relation(fields: [shiftRosterId], references: [id])
-  staff       Staff             @relation(fields: [staffId], references: [id])
-  shiftType   ShiftType         @relation(fields: [shiftTypeId], references: [id])
-  holiday     HolidayCalendar?  @relation(fields: [holidayId], references: [id])
+  /// INT-H9 belt-and-suspenders: Prisma Client emulates Restrict (Mongo has no FK).
+  staff       Staff             @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  /// Shift Types delete guard: paired with assertShiftTypeDeletable (service UX).
+  shiftType   ShiftType         @relation(fields: [shiftTypeId], references: [id], onDelete: Restrict)
+  /// Holiday Calendar delete guard: paired with deleteHolidayCalendar (service UX).
+  holiday     HolidayCalendar?  @relation(fields: [holidayId], references: [id], onDelete: Restrict)
+  /// Place delete guard: paired with assertDepartmentDeletable (service UX).
+  dutyLocationDepartment Department? @relation(fields: [dutyLocationDepartmentId], references: [id], onDelete: Restrict)
+  /// Place delete guard: paired with assertZoneDeletable (service UX).
+  dutyZone    Zone?             @relation(fields: [dutyZoneId], references: [id], onDelete: Restrict)
+  /// Place delete guard: paired with assertRoomDeletable (service UX).
+  dutyRoom    Room?             @relation(fields: [dutyRoomId], references: [id], onDelete: Restrict)
+  /// Standing-assignment delete guard: paired with assertShiftAssignmentDeletable (service UX).
+  staffShiftAssignment StaffShiftAssignment? @relation(fields: [staffShiftAssignmentId], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   createdBy String?  @db.ObjectId
   updatedBy String?  @db.ObjectId
 
-  @@unique([staffId, date])
+  /// Multiple shifts/day allowed; same shift type on the same calendar day is not.
+  @@unique([staffId, date, shiftTypeId])
+  @@index([staffId, date])
   @@index([shiftRosterId])
   @@index([shiftTypeId])
   @@index([holidayId])
+  @@index([dutyLocationDepartmentId])
+  @@index([dutyZoneId])
+  @@index([dutyRoomId])
+  @@index([staffShiftAssignmentId])
+  @@index([allocationSource])
   @@index([date])
   @@index([status])
   @@index([department, unit])
@@ -617,7 +706,11 @@ model RosterAmendment {
   amendedShiftLabel    String    @default("")
   swapStaffId          String?   @db.ObjectId
   swapStaffName        String    @default("")
+  /// Display snapshot; FKs below are source of truth for location_change.
   dutyLocation         String    @default("")
+  dutyLocationDepartmentId String? @db.ObjectId
+  dutyZoneId           String?   @db.ObjectId
+  dutyRoomId           String?   @db.ObjectId
   reason               String    @default("")
   remarks              String    @default("")
   requestedById        String?   @db.ObjectId
@@ -627,8 +720,15 @@ model RosterAmendment {
   status               String    @default("pending_approval") // draft | pending_approval | approved | rejected
 
   staff              Staff      @relation(fields: [staffId], references: [id])
-  originalShiftType  ShiftType  @relation("AmendmentOriginalShift", fields: [originalShiftTypeId], references: [id])
-  amendedShiftType   ShiftType? @relation("AmendmentAmendedShift", fields: [amendedShiftTypeId], references: [id])
+  /// Shift Types delete guard: paired with assertShiftTypeDeletable (service UX).
+  originalShiftType  ShiftType  @relation("AmendmentOriginalShift", fields: [originalShiftTypeId], references: [id], onDelete: Restrict)
+  amendedShiftType   ShiftType? @relation("AmendmentAmendedShift", fields: [amendedShiftTypeId], references: [id], onDelete: Restrict)
+  /// Place delete guard: paired with assertDepartmentDeletable (service UX).
+  dutyLocationDepartment Department? @relation(fields: [dutyLocationDepartmentId], references: [id], onDelete: Restrict)
+  /// Place delete guard: paired with assertZoneDeletable (service UX).
+  dutyZone           Zone?      @relation(fields: [dutyZoneId], references: [id], onDelete: Restrict)
+  /// Place delete guard: paired with assertRoomDeletable (service UX).
+  dutyRoom           Room?      @relation(fields: [dutyRoomId], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -640,7 +740,14 @@ model RosterAmendment {
   @@index([status])
   @@index([amendmentType])
   @@index([createdAt(sort: Desc)])
+  @@index([dutyLocationDepartmentId])
+  @@index([dutyZoneId])
+  @@index([dutyRoomId])
 }
+
+/* ---------------------------------
+HR ADMINISTRATION
+--------------------------------- */
 
 /// v1 Holiday Date stub (Roster-owned until HR Administration exists).
 model HolidayCalendar {
@@ -661,23 +768,23 @@ model HolidayCalendar {
   @@index([typeId])
 }
 
-/* ---------------------------------
-HR ADMINISTRATION — DESIGNATION
---------------------------------- */
-
 model Designation {
   id          String  @id @default(auto()) @map("_id") @db.ObjectId
   code        String  @unique // DES-n
   name        String  @unique
-  categoryId  String // clinical | non-clinical
-  description String  @default("")
+  /// Optional clinical type: clinical | non-clinical | "" (not StaffCategory).
+  clinicalType String @default("")
+  description  String @default("")
+
+  vacancyRequests VacancyRequest[]
+  jobPosts        JobPost[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   createdBy String?  @db.ObjectId
   updatedBy String?  @db.ObjectId
 
-  @@index([categoryId])
+  @@index([clinicalType])
 }
 
 model StaffGrade {
@@ -694,11 +801,46 @@ model StaffGrade {
   @@index([gradeLevelId])
 }
 
+/// Employment staff category master (Medical, Nursing, …).
+/// Soft-referenced from Staff.employmentDetails.employment.staffCategory.
+model StaffCategory {
+  id          String @id @default(auto()) @map("_id") @db.ObjectId
+  code        String @unique // SC-n
+  name        String @unique
+  description String @default("")
+  status      Int    @default(1) // 0 = Inactive, 1 = Active
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+
+  @@index([status])
+}
+
+model StaffSpecialityCategory {
+  id          String @id @default(auto()) @map("_id") @db.ObjectId
+  code        String @unique // SSC-n
+  name        String @unique
+  description String @default("")
+  status      Int    @default(1) // 0 = Inactive, 1 = Active
+
+  specialities StaffSpeciality[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+
+  @@index([status])
+}
+
 model StaffSpeciality {
   id          String @id @default(auto()) @map("_id") @db.ObjectId
   code        String @unique // SSP-n
   name        String @unique
-  categoryId  String // clinical | nursing | admin
+  categoryId  String @db.ObjectId
+  category    StaffSpecialityCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   description String @default("")
   status      Int    @default(1) // 0 = Inactive, 1 = Active
   sortOrder   Int    @default(0)
@@ -715,10 +857,14 @@ model StaffSpeciality {
 
 model ManageRoster {
   id                    String @id @default(auto()) @map("_id") @db.ObjectId
-  code                  String @unique // HR-entered business key, e.g. CHN (not SR-n)
+  code                  String @unique // Business key e.g. CHN (not SR-n); HR-entered or suggested from name+dept
   name                  String @unique
-  departmentId          String // placeholder enum until Department master
-  shiftsPerPersonPerDay Int
+  departmentId          String @db.ObjectId // Department master (many rosters per department allowed)
+  shiftsPerPersonPerDay Int // >= 1
+
+  /// Place delete guard: paired with assertDepartmentDeletable (service UX).
+  department       Department             @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  shiftAssignments StaffShiftAssignment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -728,34 +874,406 @@ model ManageRoster {
   @@index([departmentId])
 }
 
-/* ---------------------------------
-ORGANIZATION — DEPARTMENT
---------------------------------- */
-
-model Department {
-  id              String  @id @default(auto()) @map("_id") @db.ObjectId
-  name            String
-  description     String  @default("")
-  institution     Int // 0=RH, 1=RHD, 2=RHT, 3=RPS
-  status          Int     @default(1) // 0 = unpublish, 1 = publish
-  migrateSourceId String? // Channeling Department.id
+model PaysheetComponent {
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  code           String   @unique // PSC-n
+  name           String
+  kind           String // system | custom
+  typeId         String // basic_salary | fixed_allowance | …
+  orderNo        Int
+  percentage     Float?
+  includedForIds String[] @default([])
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   createdBy String?  @db.ObjectId
   updatedBy String?  @db.ObjectId
 
-  @@unique([name, institution])
-  @@index([migrateSourceId])
-  @@index([status])
-  @@index([institution])
+  @@unique([kind, orderNo])
+  @@index([kind])
+  @@index([typeId])
   @@index([name])
 }
 
-/* ---------------------------------
-ORGANIZATION — LOCATION
---------------------------------- */
+// HRM VARIABLE (EPF / ETF / PAYE)
+/// Singleton statutory rates + related PAYE slabs.
+model HrmVariable {
+  id          String @id @default(auto()) @map("_id") @db.ObjectId
+  key         String @unique @default("default") // singleton key
+  epfEmployee Float  @default(0)
+  epfCompany  Float  @default(0)
+  etfEmployee Float  @default(0)
+  etfCompany  Float  @default(0)
 
+  slabs HrmPayeSlab[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+}
+
+model HrmPayeSlab {
+  id            String  @id @default(auto()) @map("_id") @db.ObjectId
+  hrmVariableId String  @db.ObjectId
+  hrmVariable   HrmVariable @relation(fields: [hrmVariableId], references: [id])
+  fromSalary    Float
+  toSalary      Float? // null = open-ended (∞)
+  taxRate       Float
+  sortOrder     Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+
+  @@index([hrmVariableId])
+  @@index([fromSalary])
+}
+
+model SalaryCycle {
+  id             String    @id @default(auto()) @map("_id") @db.ObjectId
+  institutionId  Int // 0=RH, 1=RHD, 2=RHT, 3=RPS
+  salaryFromDate DateTime
+  salaryToDate   DateTime
+  advanceFromDate DateTime?
+  advanceToDate   DateTime?
+  otFromDate      DateTime?
+  otToDate        DateTime?
+  dayOffFromDate  DateTime?
+  dayOffToDate    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+
+  @@unique([institutionId, salaryFromDate, salaryToDate])
+  @@index([institutionId])
+  @@index([salaryFromDate])
+}
+
+/// Effective-dated employment attribute history (Change Staff module).
+/// One row per field segment: close prior open row (effectiveTo) then insert new open row.
+/// field: department | employeeStatus | category | grade | designation | basic
+model StaffEmploymentChange {
+  id            String    @id @default(auto()) @map("_id") @db.ObjectId
+  staffId       String    @db.ObjectId
+  /// Which employment attribute this segment versions (see Change Staff field ids).
+  field         String
+  /// Stored option id or numeric basic as string (e.g. "49900").
+  value         String    @default("")
+  /// Display label snapshot for history grids (optional; value alone may be enough).
+  valueLabel    String    @default("")
+  effectiveFrom DateTime
+  effectiveTo   DateTime?
+  /// Auth User.id who applied the change (no cross-DB Prisma relation).
+  changedBy     String?   @db.ObjectId
+  /// Denormalized display name for CHANGE USER column.
+  changedByName String    @default("")
+
+  staff Staff @relation(fields: [staffId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([staffId])
+  @@index([staffId, field])
+  @@index([staffId, field, effectiveFrom])
+  @@index([effectiveFrom, effectiveTo])
+}
+
+/* ---------------------------------
+PAYROLL
+--------------------------------- */
+type SalaryStructureLineEmbedded {
+  id          String
+  componentId String? // PaysheetComponent.id (optional)
+  name        String
+  calcMethod  String // fixed | percent_of_basic | tax_table | auto | …
+  value       String // amount or % as entered in UI
+  section     String // earnings | deductions | employerContributions | otherComponents
+}
+
+model SalaryStructure {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  code            String   @unique // SST-n
+  name            String
+  institutionId   String   @default("")
+  departmentId    String   @default("__all__")
+  staffCategoryId String
+  designationId   String
+  basicSalary     Float    @default(0)
+  allowancesTotal Float    @default(0)
+  deductionsTotal Float    @default(0)
+  gross           Float    @default(0)
+  staffCovered    Int      @default(0)
+  effectiveFrom   DateTime
+  effectiveTo     DateTime?
+  status          String // active | inactive | draft
+  lines           SalaryStructureLineEmbedded[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+
+  @@index([status])
+  @@index([name])
+  @@index([designationId])
+  @@index([departmentId])
+  @@index([staffCategoryId])
+  @@index([effectiveFrom])
+}
+
+/// Per-staff paysheet component assignment with effective date range.
+model PaysheetAssignment {
+  id            String    @id @default(auto()) @map("_id") @db.ObjectId
+  code          String    @unique // PSA-n
+  staffId       String    @db.ObjectId
+  componentId   String    @db.ObjectId
+  effectiveFrom DateTime
+  effectiveTo   DateTime?
+  value         Float     @default(0)
+
+  // Denormalized display / filter fields (snapshot from Staff + Component)
+  staffCode       String @default("")
+  staffName       String @default("")
+  componentName   String @default("")
+  epfNumber       String @default("")
+  institution     String @default("")
+  institutionId   String @default("")
+  department      String @default("")
+  departmentId    String @default("")
+  roster          String @default("")
+  rosterId        String @default("")
+  grade           String @default("")
+  staffCategory   String @default("")
+  staffCategoryId String @default("")
+  designation     String @default("")
+  designationId   String @default("")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+
+  @@index([staffId])
+  @@index([componentId])
+  @@index([staffId, componentId])
+  @@index([effectiveFrom])
+  @@index([effectiveTo])
+  @@index([staffCode])
+  @@index([epfNumber])
+  @@index([departmentId])
+  @@index([institutionId])
+  @@index([staffCategoryId])
+  @@index([designationId])
+  @@index([rosterId])
+}
+
+model PerformanceAllowance {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  code          String   @unique // PFA-n
+  staffId       String   @db.ObjectId
+  mode          String // percentage | fixed
+  value         Float    @default(0)
+  effectiveFrom DateTime
+  effectiveTo   DateTime
+
+  // Denormalized display / filter fields (snapshot from Staff)
+  staffCode     String @default("")
+  staffName     String @default("")
+  department    String @default("")
+  departmentId  String @default("")
+  designation   String @default("")
+  designationId String @default("")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+
+  @@index([staffId])
+  @@index([mode])
+  @@index([staffId, mode])
+  @@index([effectiveFrom])
+  @@index([effectiveTo])
+  @@index([departmentId])
+  @@index([designationId])
+  @@index([staffCode])
+}
+
+model LoanAdvance {
+  id                 String    @id @default(auto()) @map("_id") @db.ObjectId
+  code               String    @unique // LAN-n
+  componentId        String    @db.ObjectId
+  staffId            String    @db.ObjectId
+  loanNumber         String
+  bankId             String    @default("")
+  bankName           String    @default("")
+  branch             String    @default("")
+  accountNumber      String    @default("")
+  startingBalance    Float     @default(0)
+  loanAmount         Float     @default(0)
+  monthlyInstallment Float     @default(0)
+  outstanding        Float     @default(0)
+  fromDate           DateTime
+  toDate             DateTime
+  comments           String    @default("")
+  scheduleForPaid    Boolean   @default(false)
+  completed          Boolean   @default(false)
+  completionDate     DateTime?
+
+  // Denormalized display / filter fields
+  componentName   String    @default("")
+  staffCode       String    @default("")
+  staffName       String    @default("")
+  institution     String    @default("")
+  institutionId   String    @default("")
+  department      String    @default("")
+  departmentId    String    @default("")
+  roster          String    @default("")
+  rosterId        String    @default("")
+  grade           String    @default("")
+  staffCategory   String    @default("")
+  staffCategoryId String    @default("")
+  designation     String    @default("")
+  designationId   String    @default("")
+  resignDate      DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+
+  @@unique([staffId, loanNumber])
+  @@index([staffId])
+  @@index([componentId])
+  @@index([loanNumber])
+  @@index([fromDate])
+  @@index([toDate])
+  @@index([completed])
+  @@index([departmentId])
+  @@index([institutionId])
+  @@index([designationId])
+  @@index([rosterId])
+  @@index([staffCode])
+}
+
+/// Component snapshot on a payroll run line (denormalized for history).
+type PayrollRunLineComponentEmbedded {
+  source      String // structure | assignment | performance | loan
+  componentId String?
+  name        String
+  typeId      String @default("")
+  section     String // earnings | deductions
+  amount      Float  @default(0)
+}
+
+/// Draft / generated / processed payroll run for one salary cycle.
+model PayrollRun {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  code            String   @unique // PRN-n
+  salaryCycleId   String   @db.ObjectId
+  cycleLabel      String   @default("")
+  institutionId   Int
+  institution     String   @default("")
+  salaryFromDate  DateTime
+  salaryToDate    DateTime
+  workedFromDate  DateTime
+  workedToDate    DateTime
+  status          String // draft | generated | processed | on_hold | paid
+
+  staffCount            Int   @default(0)
+  totalEarnings         Float @default(0)
+  totalDeductions       Float @default(0)
+  netPayable            Float @default(0)
+  totalBasic            Float @default(0)
+  totalAllowances       Float @default(0)
+  totalOt               Float @default(0)
+  totalOtherEarnings    Float @default(0)
+  totalEpf8             Float @default(0)
+  totalPaye             Float @default(0)
+  totalLoans            Float @default(0)
+  totalOtherDeductions  Float @default(0)
+  totalEpf12            Float @default(0)
+  totalEtf3             Float @default(0)
+  loansApplied          Boolean @default(false)
+  processedAt           DateTime?
+  processedBy           String?  @db.ObjectId
+  holdReason            String   @default("")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+
+  @@index([salaryCycleId])
+  @@index([status])
+  @@index([institutionId])
+  @@index([salaryFromDate])
+  @@index([salaryCycleId, status])
+}
+
+/// Per-staff snapshot line belonging to a PayrollRun.
+model PayrollRunLine {
+  id            String @id @default(auto()) @map("_id") @db.ObjectId
+  payrollRunId  String @db.ObjectId
+  staffId       String @db.ObjectId
+  staffCode     String @default("")
+  staffName     String @default("")
+  roster        String @default("")
+  rosterId      String @default("")
+  designation   String @default("")
+  designationId String @default("")
+  department    String @default("")
+  departmentId  String @default("")
+  institution   String @default("")
+  institutionId String @default("")
+  staffCategory String @default("")
+  staffCategoryId String @default("")
+  resignDate    DateTime?
+
+  workingDaysPh   Float @default(0)
+  workingDaysWork Float @default(0)
+
+  basic       Float @default(0)
+  allowances  Float @default(0)
+  ot          Float @default(0)
+  otherEarnings Float @default(0)
+  gross       Float @default(0)
+  epf8        Float @default(0)
+  epf12       Float @default(0)
+  etf3        Float @default(0)
+  paye        Float @default(0)
+  loans       Float @default(0)
+  otherDeductions Float @default(0)
+  net         Float @default(0)
+  lineStatus  String @default("pending") // pending | on_hold | approved
+
+  structureId   String?
+  structureCode String @default("")
+  structureName String @default("")
+
+  components PayrollRunLineComponentEmbedded[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([payrollRunId, staffId])
+  @@index([payrollRunId])
+  @@index([staffId])
+  @@index([staffCode])
+  @@index([departmentId])
+  @@index([designationId])
+  @@index([rosterId])
+  @@index([lineStatus])
+}
+
+/* ---------------------------------
+ORGANIZATION
+--------------------------------- */
 model Location {
   id              String  @id @default(auto()) @map("_id") @db.ObjectId
   name            String
@@ -773,6 +1291,9 @@ model Location {
   color           String?
   migrateSourceId String? // Channeling Location.id
 
+  zones Zone[]
+  rooms Room[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   createdBy String?  @db.ObjectId
@@ -785,9 +1306,31 @@ model Location {
   @@index([name])
 }
 
-/* ---------------------------------
-ORGANIZATION — ZONE
---------------------------------- */
+model Department {
+  id              String  @id @default(auto()) @map("_id") @db.ObjectId
+  name            String
+  description     String  @default("")
+  institution     Int // 0=RH, 1=RHD, 2=RHT, 3=RPS
+  status          Int     @default(1) // 0 = unpublish, 1 = publish
+  migrateSourceId String? // Channeling Department.id
+
+  vacancyRequests VacancyRequest[]
+  jobPosts        JobPost[]
+  manageRosters   ManageRoster[]
+  rosterAllocations RosterAllocation[]
+  rosterAmendments RosterAmendment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+
+  @@unique([name, institution])
+  @@index([migrateSourceId])
+  @@index([status])
+  @@index([institution])
+  @@index([name])
+}
 
 model Zone {
   id              String  @id @default(auto()) @map("_id") @db.ObjectId
@@ -800,6 +1343,11 @@ model Zone {
   status          Int     @default(1)
   migrateSourceId String? // Channeling Zone.id
 
+  location Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  rosterAllocations RosterAllocation[]
+  rosterAmendments RosterAmendment[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   createdBy String?  @db.ObjectId
@@ -811,10 +1359,6 @@ model Zone {
   @@index([locationId])
   @@index([name])
 }
-
-/* ---------------------------------
-ORGANIZATION — ROOM
---------------------------------- */
 
 model Room {
   id              String  @id @default(auto()) @map("_id") @db.ObjectId
@@ -830,6 +1374,11 @@ model Room {
   /** 0 = unpublish, 1 = publish */
   status          Int     @default(1)
   migrateSourceId String? // Channeling Room.id
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  rosterAllocations RosterAllocation[]
+  rosterAmendments RosterAmendment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -913,7 +1462,7 @@ model AttendanceDay {
   verifiedLastOutAt   DateTime?
   verifiedBy          String?   @db.ObjectId
   verifiedAt          DateTime?
-  status              String    @default("absent") // present | late | absent | missing_punch | on_leave | not_rostered
+  status              String    @default("absent") // present | late | late_major | absent | missing_punch | on_leave | not_rostered
   flags               String[]  @default([])
   shiftTypeId         String?   @db.ObjectId
   rosterAllocationId  String?   @db.ObjectId
@@ -1010,6 +1559,541 @@ model ActivityLog {
   @@index([importance, createdAt(sort: Desc)])
   @@index([createdAt(sort: Desc)])
 }
+
+/* ---------------------------------
+RECRUITMENT
+--------------------------------- */
+
+/// Staffing vacancy request raised by departments; root of the recruitment pipeline.
+model VacancyRequest {
+  id     String @id @default(auto()) @map("_id") @db.ObjectId
+  /// Human-readable code from Sequence, e.g. VR-1
+  requestId String @unique
+
+  departmentId   String @db.ObjectId
+  designationId  String @db.ObjectId
+  /// Denormalized for list/filter display (resolved from Department / Designation on write).
+  departmentName  String @default("")
+  designationName String @default("")
+
+  vacancies      Int
+  employmentType String // permanent | contract | temporary | casual
+  priority       String // low | medium | high | urgent
+  /// draft | pending_approval | approved | rejected | closed | cancelled
+  status String @default("draft")
+
+  requiredQualifications String   @default("")
+  requiredExperience     String   @default("")
+  skills                 String[] @default([])
+  jobDescription         String   @default("")
+  salaryRange            String   @default("")
+  justification          String   @default("")
+  remarks                String   @default("")
+
+  requiredDate  DateTime
+  requestedDate DateTime?
+  /// Auth User.id who raised the request (no cross-DB Prisma relation).
+  requestedById   String? @db.ObjectId
+  requestedByName String?
+
+  /// Auth User.id of the approver / rejector.
+  decidedById   String?   @db.ObjectId
+  decidedByName String?
+  decidedAt     DateTime?
+  rejectReason  String?
+
+  /// True once linked to a Job Post (one vacancy → at most one open post).
+  linkedJobPost   Boolean @default(false)
+  linkedJobPostId String? @db.ObjectId
+
+  /// Place delete guard: paired with assertDepartmentDeletable (service UX).
+  department  Department  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  designation Designation @relation(fields: [designationId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId // Auth User.id
+  updatedBy String?  @db.ObjectId // Auth User.id
+
+  @@index([departmentId])
+  @@index([designationId])
+  @@index([status])
+  @@index([employmentType])
+  @@index([priority])
+  @@index([requiredDate])
+  @@index([requestedDate])
+  @@index([requestedById])
+  @@index([linkedJobPost])
+  @@index([linkedJobPostId])
+  @@index([createdAt(sort: Desc)])
+}
+
+/// Snapshot of a VacancyRequest attached to a Job Post (supports combining depts).
+type JobPostVacancyLink {
+  vacancyRequestId String
+  /// Human code e.g. VR-1
+  requestId        String
+  departmentId     String
+  departmentName   String
+  openings         Int
+}
+
+/// Public-facing recruitment post; may combine multiple approved VacancyRequests
+/// for the same designation across departments.
+model JobPost {
+  id        String @id @default(auto()) @map("_id") @db.ObjectId
+  /// Human-readable code from Sequence, e.g. JP-1
+  jobPostId String @unique
+  /// URL slug for careers site (unique).
+  slug      String @unique
+
+  jobTitle String
+  /// Public short summary (website list cards).
+  shortDescription String @default("")
+  jobDescription   String @default("")
+  responsibilities String @default("")
+  qualifications   String @default("")
+  experience       String @default("")
+  skills           String[] @default([])
+  salaryInformation String @default("")
+  applicationInstructions String @default("")
+
+  designationId   String @db.ObjectId
+  designationName String @default("")
+  /// Display label when multiple departments are linked (e.g. "ICU, Ward 3").
+  departmentName  String @default("")
+  /// Optional primary department when a single vacancy is linked.
+  departmentId    String? @db.ObjectId
+
+  employmentType String // permanent | contract | temporary | casual
+  /// Total openings (usually sum of linked vacancy openings; may be overridden).
+  openings Int
+
+  /// Linked VacancyRequest ObjectIds (same designation; combine across depts).
+  vacancyRequestIds String[] @default([])
+  linkedVacancies   JobPostVacancyLink[]
+
+  /// draft | published | unpublished | closed
+  status      String    @default("draft")
+  postedDate  DateTime?
+  closingDate DateTime
+  /// Denormalized count; Wave 4+ keeps in sync with Application.
+  applicationsCount Int @default(0)
+
+  designation  Designation   @relation(fields: [designationId], references: [id], onDelete: Restrict)
+  /// Place delete guard: paired with assertDepartmentDeletable (service UX).
+  department   Department?   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  applications Application[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId // Auth User.id
+  updatedBy String?  @db.ObjectId // Auth User.id
+
+  @@index([status])
+  @@index([designationId])
+  @@index([departmentId])
+  @@index([employmentType])
+  @@index([closingDate])
+  @@index([postedDate])
+  @@index([vacancyRequestIds])
+  @@index([createdAt(sort: Desc)])
+}
+
+/// Embedded timeline row for Application stage / status changes.
+type ApplicationHistoryEntry {
+  id        String
+  title     String
+  detail    String   @default("")
+  userLabel String   @default("")
+  at        DateTime
+}
+
+/// Candidate application against a JobPost. Optional link to ResumeBankProfile
+/// (add-to-job). Public careers apply (Wave 11) reuses the same create path.
+/// Shortlisting (Wave 5) is a mid-pipeline view over this model — no separate table.
+model Application {
+  id            String @id @default(auto()) @map("_id") @db.ObjectId
+  /// Human-readable code from Sequence, e.g. APP-1
+  applicationId String @unique
+
+  candidateName  String
+  candidateEmail String
+  candidatePhone String @default("")
+  experienceYears Int   @default(0)
+  /// Candidate qualifications snapshot (resume bank / apply form).
+  qualifications  String   @default("")
+  skills          String[] @default([])
+
+  jobPostId   String @db.ObjectId
+  /// Denormalized JobPost.jobPostId for list/filter display.
+  jobPostCode String @default("")
+  jobTitle    String @default("")
+  /// Denormalized department label from JobPost.
+  departmentName String @default("")
+  departmentId   String? @db.ObjectId
+  /// Denormalized JobPost designation for shortlisting filters / compare.
+  designationId   String? @db.ObjectId
+  designationName String  @default("")
+
+  /// hospital_website | newspaper | resume_bank | referral | job_portal
+  source String
+  /// Pipeline: applied | screening | shortlisted | interview | selected | offer | hired | rejected
+  currentStage String @default("applied")
+  /// Lifecycle: active | rejected | withdrawn | hired
+  status String @default("active")
+  /// Shortlisting lane: to_review | shortlisted | on_hold | rejected
+  shortlistStatus String @default("to_review")
+  /// Screening score 0–100 (manual / computed in Wave 5).
+  screeningScore  Int    @default(0)
+
+  appliedDate DateTime @default(now())
+  notes       String   @default("")
+  rejectReason String?
+  holdReason   String?
+
+  resumeFileName String @default("")
+  /// Object storage key — populated when CV is uploaded (Resume Bank / Wave 10 / public apply).
+  resumeFileKey  String?
+
+  /// Optional ResumeBankProfile ObjectId when created via add-to-job.
+  resumeBankProfileId String? @db.ObjectId
+
+  history ApplicationHistoryEntry[]
+
+  jobPost    JobPost     @relation(fields: [jobPostId], references: [id])
+  interviews Interview[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId // Auth User.id
+  updatedBy String?  @db.ObjectId // Auth User.id
+
+  @@index([jobPostId])
+  @@index([jobPostCode])
+  @@index([candidateEmail])
+  @@index([candidateName])
+  @@index([currentStage])
+  @@index([status])
+  @@index([shortlistStatus])
+  @@index([screeningScore])
+  @@index([source])
+  @@index([departmentId])
+  @@index([departmentName])
+  @@index([designationId])
+  @@index([designationName])
+  @@index([appliedDate])
+  @@index([resumeBankProfileId])
+  @@index([createdAt(sort: Desc)])
+  @@unique([jobPostId, candidateEmail])
+}
+
+/// Candidate interview against an Application. Wave 6 Interview Schedule.
+model Interview {
+  id            String @id @default(auto()) @map("_id") @db.ObjectId
+  /// Human-readable code from Sequence, e.g. INT-1
+  interviewCode String @unique
+
+  applicationId String @db.ObjectId
+  /// Denormalized Application.applicationId (APP-*).
+  applicationCode String @default("")
+
+  candidateName String
+  jobPostId     String @db.ObjectId
+  /// Denormalized JobPost.jobPostId for list/filter display.
+  jobPostCode   String @default("")
+  jobTitle      String @default("")
+  departmentName String @default("")
+
+  /// Calendar date (time stored separately as HH:mm strings).
+  interviewDate DateTime
+  startTime     String
+  endTime       String
+  interviewerPanel String @default("")
+  /// phone | video | in_person | panel
+  interviewType String
+  location          String @default("")
+  notesToCandidate  String @default("")
+
+  /// scheduled | confirmed | rescheduled | completed | no_show | cancelled
+  status       String  @default("scheduled")
+  cancelReason String?
+
+  application Application @relation(fields: [applicationId], references: [id])
+  evaluation  Evaluation?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId // Auth User.id
+  updatedBy String?  @db.ObjectId // Auth User.id
+
+  @@index([applicationId])
+  @@index([applicationCode])
+  @@index([jobPostId])
+  @@index([jobPostCode])
+  @@index([candidateName])
+  @@index([departmentName])
+  @@index([interviewDate])
+  @@index([interviewType])
+  @@index([status])
+  @@index([interviewerPanel])
+  @@index([createdAt(sort: Desc)])
+}
+
+/// Panel evaluation against an Interview. Wave 7 Evaluation — one eval per interview.
+model Evaluation {
+  id             String @id @default(auto()) @map("_id") @db.ObjectId
+  /// Human-readable code from Sequence, e.g. EVAL-1
+  evaluationCode String @unique
+
+  interviewId String @unique @db.ObjectId
+  /// Denormalized Interview.interviewCode (INT-*).
+  interviewCode String @default("")
+
+  /// Denormalized from Interview / Application for list + form header.
+  applicationId   String @db.ObjectId
+  applicationCode String @default("")
+  candidateName   String
+  jobTitle        String @default("")
+  interviewDate   DateTime
+  interviewer     String @default("")
+  /// phone | video | in_person | panel
+  interviewType   String
+  interviewStage  String @default("")
+
+  /// Criterion id → rating (excellent|good|average|poor). Keys from EVALUATION_CRITERIA.
+  ratings Json
+
+  strengths         String @default("")
+  weaknesses        String @default("")
+  interviewComments String @default("")
+
+  /// recommended | recommended_with_conditions | hold | not_recommended | ""
+  recommendation String @default("")
+  finalDecision  String @default("")
+
+  /// Cached 0–100 from computeEvaluationScore(ratings).
+  overallScore Int @default(0)
+
+  /// draft | submitted
+  status String @default("draft")
+
+  interview          Interview           @relation(fields: [interviewId], references: [id])
+  appointmentLetter  AppointmentLetter?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId // Auth User.id
+  updatedBy String?  @db.ObjectId // Auth User.id
+
+  @@index([interviewCode])
+  @@index([applicationId])
+  @@index([applicationCode])
+  @@index([candidateName])
+  @@index([jobTitle])
+  @@index([interviewDate])
+  @@index([interviewType])
+  @@index([status])
+  @@index([overallScore])
+  @@index([recommendation])
+  @@index([finalDecision])
+  @@index([createdAt(sort: Desc)])
+}
+
+/// Offer / appointment letter for a submitted Evaluation. Wave 8 Appointment Letters.
+model AppointmentLetter {
+  id           String @id @default(auto()) @map("_id") @db.ObjectId
+  /// Human-readable code from Sequence, e.g. LETTER-1
+  letterNumber String @unique
+
+  evaluationId String @unique @db.ObjectId
+  /// Denormalized Evaluation.evaluationCode (EVAL-*).
+  evaluationCode String @default("")
+
+  /// Denormalized from Evaluation / Application for list + form.
+  applicationId   String @db.ObjectId
+  applicationCode String @default("")
+  candidateName   String
+  /// Job / designation title (UI: position).
+  position        String @default("")
+  department      String @default("")
+
+  /// permanent | contract | temporary | casual
+  employmentType String @default("")
+  /// Reporting / joining date.
+  appointmentDate DateTime?
+  salary          String @default("")
+  letterDate      DateTime?
+
+  reportingLocation String @default("")
+  reportingManager  String @default("")
+  /// 3_months | 6_months | 12_months | none | free text
+  probationPeriod   String @default("")
+  benefits            String @default("")
+  termsAndConditions  String @default("")
+
+  /// draft | pending_approval | issued | accepted | declined
+  status String @default("draft")
+  /// True once letter content has been generated for preview/PDF.
+  letterGenerated Boolean @default(false)
+  declineReason   String?
+
+  /// Object storage key for generated appointment-letter PDF (S3).
+  letterFileKey String?
+
+  /// Wave 9 — Staff created from this letter (onboarding handoff).
+  staffId String? @db.ObjectId
+
+  evaluation Evaluation @relation(fields: [evaluationId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId // Auth User.id
+  updatedBy String?  @db.ObjectId // Auth User.id
+
+  @@index([evaluationCode])
+  @@index([applicationId])
+  @@index([applicationCode])
+  @@index([candidateName])
+  @@index([position])
+  @@index([department])
+  @@index([employmentType])
+  @@index([appointmentDate])
+  @@index([letterDate])
+  @@index([status])
+  @@index([letterGenerated])
+  @@index([staffId])
+  @@index([createdAt(sort: Desc)])
+}
+
+/// Talent pool profile; independent of JobPost. Wave 4 “add to job” creates Application
+/// and may set status to linked / shortlisted.
+model ResumeBankProfile {
+  id        String @id @default(auto()) @map("_id") @db.ObjectId
+  /// Human-readable code from Sequence, e.g. RB-1
+  profileId String @unique
+
+  candidateName  String
+  email          String
+  phone          String   @default("")
+  qualifications String   @default("")
+  experienceYears Int     @default(0)
+  skills         String[] @default([])
+
+  /// Preferred role / designation label (free text for search).
+  preferredPosition   String @default("")
+  /// Preferred department label (free text for search).
+  preferredDepartment String @default("")
+  location            String @default("")
+
+  /// hospital_website | newspaper | resume_bank | referral | job_portal
+  source String
+  /// in_bank | linked | shortlisted
+  status String @default("in_bank")
+  notes  String @default("")
+
+  /// Original CV file name shown in UI.
+  resumeFileName String @default("")
+  /// Object storage key — populated in Wave 10 document storage.
+  resumeFileKey  String?
+
+  /// Application ObjectIds once Wave 4+ links this profile (add-to-job).
+  linkedApplicationIds String[] @default([])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId // Auth User.id
+  updatedBy String?  @db.ObjectId // Auth User.id
+
+  @@index([email])
+  @@index([phone])
+  @@index([status])
+  @@index([source])
+  @@index([preferredPosition])
+  @@index([preferredDepartment])
+  @@index([location])
+  @@index([experienceYears])
+  @@index([skills])
+  @@index([linkedApplicationIds])
+  @@index([createdAt(sort: Desc)])
+}
+
+/* ---------------------------------
+PUBLIC API CLIENTS (Careers machine auth)
+--------------------------------- */
+/// OAuth2-style client credentials for Public Careers API.
+/// actingUserId → Auth DB User.id (userType = apiUser). No cross-DB Prisma relation.
+model ApiClient {
+  id               String   @id @default(auto()) @map("_id") @db.ObjectId
+  /// OAuth client_id (UUID)
+  clientId         String   @unique
+  /// argon2 hash of client_secret — plaintext returned only once on create/rotate
+  clientSecretHash String
+  name             String
+  isBlocked        Boolean  @default(false)
+  /// Auth User.id — must be active API User (userType = 4)
+  actingUserId     String   @db.ObjectId
+  /// e.g. careers:read, careers:apply
+  scopes           String[] @default([])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+
+  @@index([isBlocked])
+  @@index([actingUserId])
+  @@index([name])
+  @@index([createdAt(sort: Desc)])
+}
+
+/* ---------------------------------
+HRM SETTINGS
+--------------------------------- */
+
+// TIMEFRAME POLICY (Settings)
+/// Singleton hospital date-time rules. Code defaults apply until the first save.
+model HrmTimeframePolicy {
+  id                    String   @id @default(auto()) @map("_id") @db.ObjectId
+  key                   String   @unique @default("default") // singleton key
+  /// Asia/Colombo minutes from midnight when the roster day starts (default 420 = 07:00).
+  rosterDayStartMinutes Int      @default(420)
+  /// Least gap between duties in minutes. 0 = check off.
+  minRestMinutes        Int      @default(0)
+  /// Fixed for v1; stored so a future change is explicit.
+  timezone              String   @default("Asia/Colombo")
+  /// Fixed for v1: duty belongs to the roster day its start falls in.
+  attributionRule       String   @default("shift_start")
+  /// Optional date from which the current values apply (informational in v1).
+  effectiveFrom         DateTime?
+  /// Last required change reason (also stored on each history row).
+  lastChangeReason      String?
+
+  changes HrmTimeframePolicyChange[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+}
+
+/// Mandatory before → after audit for timeframe policy edits (always written).
+model HrmTimeframePolicyChange {
+  id           String @id @default(auto()) @map("_id") @db.ObjectId
+  policyId     String @db.ObjectId
+  policy       HrmTimeframePolicy @relation(fields: [policyId], references: [id])
+  /// Snapshot of policy fields before the change.
+  before       Json
+  /// Snapshot of policy fields after the change.
+  after        Json
+  changeReason String
+  createdAt    DateTime @default(now())
+  createdBy    String?  @db.ObjectId
+
+  @@index([policyId, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+}
+
 
 /* ---------------------------------
 SEQUENCE TABLE

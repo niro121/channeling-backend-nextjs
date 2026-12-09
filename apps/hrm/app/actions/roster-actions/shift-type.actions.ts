@@ -39,7 +39,6 @@ function listParams(params: GetShiftTypesParams): GetShiftTypesParams {
     search: params.search,
     code: params.code,
     name: params.name,
-    category: params.category,
     status: params.status,
     nightShift: params.nightShift,
     overnight: params.overnight,
@@ -113,7 +112,6 @@ export async function getShiftTypeSummaryAction() {
       isError: false,
       data: result.data ?? {
         total: 0,
-        categories: 0,
         active: 0,
         nightOrOvernight: 0,
         holidayEligible: 0
@@ -383,36 +381,43 @@ export async function bulkActivateShiftTypesAction(ids: string[]) {
 }
 
 export async function getShiftTypesExport(params: GetShiftTypesParams) {
+  await requirePermission('shift-roster', 'view');
+
   try {
-    await requirePermission('shift-roster', 'view');
-    const result = await getShiftTypesForExport({
+    const response = await getShiftTypesForExport({
       search: params.search,
       code: params.code,
       name: params.name,
-      category: params.category,
       status: params.status,
       nightShift: params.nightShift,
       overnight: params.overnight,
       holidayEligible: params.holidayEligible
     });
-    if (!result.success) {
+
+    if (!response.data?.length) {
       return {
         success: false,
-        message: result.error?.message ?? 'Failed to export shift types',
-        data: []
+        message: 'No shift types found',
+        data: [],
+        totalRecords: 0
       };
     }
+
     return {
       success: true,
-      data: result.data ?? [],
-      message: result.message
+      data: response.data,
+      totalRecords: response.totalRecords
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('getShiftTypesExport error', error);
     return {
       success: false,
-      message: error.message ?? 'Failed to export shift types',
-      data: []
+      message:
+        error instanceof Error
+          ? error.message
+          : 'Error getting data. Please try again later',
+      data: [],
+      totalRecords: 0
     };
   }
 }

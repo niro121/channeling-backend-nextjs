@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { logActivityNonBlocking } from '@/lib/activity-log';
 import { getAuditUser } from '@/lib/audit-user';
 import { requirePermission } from '@/lib/server-permissions';
-import { toColomboDateIso } from '@/lib/helpers/attendance-timezone.helper';
+import { toColomboDateIso } from '@/lib/helpers/attendance/attendance-timezone.helper';
 import { recomputeAttendanceDaysForDate } from '@/services/attendance-services/attendance-day.service';
 
 /**

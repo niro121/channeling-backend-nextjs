@@ -1,4 +1,5 @@
 import type { AuthUserSummary } from '@/lib/helpers/resolve-auth-users.helper';
+import type { HolidayTypeId } from '@/types/holiday-calendar';
 
 /** `generateRecordCode('SHF')` → SHF-1 */
 export const SHIFT_TYPE_CODE_PREFIX = 'SHF';
@@ -13,18 +14,6 @@ export const HOLIDAY_CALENDAR_CODE_PREFIX = 'HOL';
 
 export const SHIFT_TYPE_STATUSES = ['active', 'inactive'] as const;
 export type ShiftTypeStatus = (typeof SHIFT_TYPE_STATUSES)[number];
-
-/** Locked Shift Type categories. Independent of Night / Overnight / Holiday *rules*. */
-export const SHIFT_TYPE_CATEGORIES = [
-  'General',
-  'Nursing',
-  'Emergency',
-  'Rotational',
-  'Night',
-  'Overnight',
-  'Holiday'
-] as const;
-export type ShiftTypeCategory = (typeof SHIFT_TYPE_CATEGORIES)[number];
 
 export const SHIFT_ASSIGNMENT_STATUSES = [
   'active',
@@ -81,22 +70,14 @@ export const OVERNIGHT_ALLOCATION_DATES = ['shift_start', 'shift_end', 'split_bo
 export type OvernightAllocationDate =
   (typeof OVERNIGHT_ALLOCATION_DATES)[number];
 
-export const HOLIDAY_TYPES = ['poya', 'mercantile', 'public'] as const;
-export type HolidayTypeId = (typeof HOLIDAY_TYPES)[number];
-
 export const HOLIDAY_PAY_RATES = ['1.50', '2.00', '2.50'] as const;
 export type HolidayPayRate = (typeof HOLIDAY_PAY_RATES)[number];
+export const DEFAULT_HOLIDAY_PAY_RATE: HolidayPayRate = '2.00';
 
 export type RosterFilterOption = {
   id: string;
   name: string;
 };
-
-export const SHIFT_TYPE_CATEGORY_OPTIONS: RosterFilterOption[] =
-  SHIFT_TYPE_CATEGORIES.map((name) => ({
-    id: name.toLowerCase(),
-    name
-  }));
 
 export const SHIFT_TYPE_STATUS_OPTIONS: RosterFilterOption[] = [
   { id: 'active', name: 'Active' },
@@ -121,11 +102,19 @@ export type RosterAuditFields = {
 Shift Type
 --------------------------------- */
 
+/**
+ * Holiday handling per shift type (mandatory on the form).
+ * - observes: holidays are off; Auto Assign skips them; manual duties on a holiday
+ *   must go through Public Holiday Shifts (only when Public Holiday Eligible is on).
+ * - works_through: treated like any normal day (hospital/nursing); no PH eligibility.
+ */
+export const HOLIDAY_MODES = ['observes', 'works_through'] as const;
+export type HolidayMode = (typeof HOLIDAY_MODES)[number];
+
 export type ShiftTypeRecord = RosterAuditFields & {
   id: string;
   code: string;
   name: string;
-  category: string;
   chipLabel: string | null;
   startTime: string;
   endTime: string;
@@ -137,12 +126,17 @@ export type ShiftTypeRecord = RosterAuditFields & {
   isNightShift: boolean;
   isOvernight: boolean;
   holidayEligible: boolean;
+  holidayMode: HolidayMode | string;
   status: ShiftTypeStatus | string;
+  /**
+   * True when assignments, allocations or amendments use this type. Start and
+   * end times are locked while it is true. Set by the list and by-id queries.
+   */
+  inUse?: boolean;
 };
 
 export type ShiftTypePayload = {
   name: string;
-  category?: string | null;
   chipLabel?: string | null;
   startTime: string;
   endTime: string;
@@ -154,6 +148,7 @@ export type ShiftTypePayload = {
   isNightShift?: boolean;
   isOvernight?: boolean;
   holidayEligible?: boolean;
+  holidayMode?: HolidayMode | string;
   status?: ShiftTypeStatus | string;
 };
 
@@ -163,17 +158,16 @@ export type GetShiftTypesParams = {
   search?: string;
   code?: string;
   name?: string;
-  category?: string;
   status?: string;
   nightShift?: string;
   overnight?: string;
   holidayEligible?: string;
+  holidayMode?: string;
 };
 
 export type ShiftTypeFormValues = {
   code: string;
   name: string;
-  categoryId: string;
   startTime: string;
   endTime: string;
   breakMinutes: string;
@@ -184,12 +178,12 @@ export type ShiftTypeFormValues = {
   isOvernight: boolean;
   isNightShift: boolean;
   holidayEligible: boolean;
+  holidayMode: HolidayMode;
   isActive: boolean;
 };
 
 export type ShiftTypeSummary = {
   total: number;
-  categories: number;
   active: number;
   nightOrOvernight: number;
   holidayEligible: number;
@@ -212,6 +206,7 @@ export type ShiftAssignmentRecord = RosterAuditFields & {
   code: string;
   staffId: string;
   shiftTypeId: string;
+  manageRosterId: string;
   staffCode: string;
   staffName: string;
   department: string;
@@ -224,11 +219,16 @@ export type ShiftAssignmentRecord = RosterAuditFields & {
   autoAssign: boolean;
   status: ShiftAssignmentStatus | string;
   shiftTypeName?: string;
+  manageRosterCode?: string;
+  manageRosterName?: string;
+  /** Roster duties created from this standing assignment (`staffShiftAssignmentId`). */
+  dutyCount?: number;
 };
 
 export type ShiftAssignmentPayload = {
   staffId: string;
   shiftTypeId: string;
+  manageRosterId: string;
   rotationPattern?: string | null;
   effectiveFrom: Date | string;
   effectiveTo?: Date | string | null;
@@ -263,6 +263,8 @@ export const SHIFT_ASSIGNMENT_STATUS_OPTIONS: RosterFilterOption[] = [
 ];
 
 export type ShiftAssignmentFormValues = {
+  /** ManageRoster.id (ObjectId FK on StaffShiftAssignment). */
+  manageRosterId: string;
   staffId: string;
   shiftTypeId: string;
   rotationPatternId: string;
@@ -271,6 +273,33 @@ export type ShiftAssignmentFormValues = {
   weeklyOffDayId: string;
   status: string;
   autoAssign: boolean;
+};
+
+/** Context card for Assign / Bulk / Edit sheets (from Manage Rosters). */
+export type ShiftAssignmentRosterContext = {
+  id: string;
+  code: string;
+  name: string;
+  departmentName: string;
+  institutionName: string;
+  shiftsPerPersonPerDay: number;
+};
+
+/** Staff option scoped to a roster group; label includes active standing rules. */
+export type ShiftAssignmentStaffOption = RosterFilterOption & {
+  code: string;
+  staffName: string;
+  activeAssignmentCount: number;
+};
+
+export type ShiftAssignmentRosterScope = {
+  context: ShiftAssignmentRosterContext;
+  staff: ShiftAssignmentStaffOption[];
+};
+
+export type ShiftAssignmentFormOptions = {
+  rosters: RosterFilterOption[];
+  shiftTypes: RosterFilterOption[];
 };
 
 export type ShiftAssignmentSummary = {
@@ -455,14 +484,35 @@ export type ShiftCell = {
   label: string;
   timeRange: string;
   isLeave: boolean;
+  /**
+   * Approved leave application overlaps this duty window (grid amber hint).
+   * Independent of `isLeave` (duty leave flag).
+   */
+  hasApprovedLeave?: boolean;
+  /** Gazetted holiday duty (`RosterAllocation.holidayId` set) — distinct PH chip style. */
+  holidayId?: string | null;
   hours: number;
   otHours: number;
   status: RosterAllocationStatus | string;
   comments?: string;
+  /** Duty-parity fields for Allocate/Edit hydrate (same RosterAllocation store). */
+  allocationSource?: 'standing' | 'adhoc' | string;
+  staffShiftAssignmentId?: string | null;
+  dutyLocationDepartmentId?: string | null;
+  dutyZoneId?: string | null;
+  dutyRoomId?: string | null;
+  supervisorId?: string | null;
   createdAt?: string | null;
   updatedAt?: string | null;
   createdUser?: AuthUserSummary | null;
   updatedUser?: AuthUserSummary | null;
+  /** Duty place and supervisor names for the read-only details sheet. */
+  dutyLocation?: string;
+  supervisorName?: string;
+  /** Shift Roster may replace or remove this duty here (draft, no PH / night / overnight data). */
+  editableHere?: boolean;
+  /** Module that owns a duty this grid cannot change. */
+  ownerModule?: 'roster_amendments' | 'public_holiday' | 'night' | 'overnight' | null;
 };
 
 export type RosterStaffRow = {
@@ -472,10 +522,37 @@ export type RosterStaffRow = {
   department: string;
   unit: string;
   designation: string;
-  shifts: Record<string, ShiftCell | null>;
+  /** Day ISO → zero or more allocated shifts (multi-shift / day allowed). */
+  shifts: Record<string, ShiftCell[]>;
+  /**
+   * Day ISO → staff has approved leave covering that civil day
+   * (empty-cell amber hint when no allocation yet).
+   */
+  approvedLeaveByDay?: Record<string, boolean>;
+  /**
+   * Day ISO → true when the day sits inside a published period for this staff
+   * (Allocate hidden; use Roster Amendments → Extra Duty).
+   */
+  publishedLockByDay?: Record<string, boolean>;
+  /** Day ISO → cell context (weekly off, holiday, roster day limit). */
+  dayContext?: Record<string, RosterDayCellContext>;
+  /** Active standing assignments overlapping the loaded range. */
+  assignments?: RosterRowAssignment[];
+  /** The staff member's own Manage Roster code ('' when none). */
+  rosterCode?: string;
+  hasHomeRoster?: boolean;
   totalHours: number;
   otHours: number;
   status: 'published' | 'draft' | 'amended' | 'none';
+};
+
+/** Overlapping duty windows on the same staff × day (Shift Roster summary). */
+export type RosterConflictItem = {
+  staffId: string;
+  staffCode: string;
+  staffName: string;
+  dateIso: string;
+  detail: string;
 };
 
 export type RosterGridSummary = {
@@ -484,12 +561,17 @@ export type RosterGridSummary = {
   shiftsThisWeek: number;
   totalHours: number;
   conflicts: number;
+  conflictItems: RosterConflictItem[];
 };
 
 export type RosterFilterOptions = {
   departments: RosterFilterOption[];
   units: RosterFilterOption[];
   rosters: RosterFilterOption[];
+  /** Designation master options (INT-R1). */
+  designations: RosterFilterOption[];
+  /** Staff Grade master options (INT-R2). */
+  staffGrades: RosterFilterOption[];
 };
 
 export type ShiftTypeChip = {
@@ -498,17 +580,77 @@ export type ShiftTypeChip = {
   name: string;
   timeRange: string;
   durationHours: number;
+  /** `works_through` runs on gazetted holidays; `observes` (default) does not. */
+  holidayMode?: string | null;
+  /** Observes shifts that Public Holiday Shifts may staff on a holiday. */
+  holidayEligible?: boolean;
 };
+
+/**
+ * A duty a standing Shift Assignment plans for an empty day.
+ * Nothing is saved until the row is filled; the grid shows it as a ghost chip.
+ */
+export type PlannedDutyCell = {
+  assignmentId: string;
+  assignmentCode: string;
+  shiftTypeId: string;
+  shiftCode: string;
+  shiftName: string;
+  timeRange: string;
+  /** `works_through` shifts keep rostering on gazetted holidays. */
+  holidayMode: string | null;
+  autoAssign: boolean;
+  /** Department of the Manage Roster this assignment belongs to. */
+  rosterDepartmentId: string;
+  rosterDepartmentName: string;
+};
+
+/** Standing assignment facts shown in the row's fill and view sheets. */
+export type RosterRowAssignment = {
+  id: string;
+  code: string;
+  shiftName: string;
+  shiftCode: string;
+  timeRange: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  weeklyOffDay: string;
+  autoAssign: boolean;
+  rotationPattern: string;
+};
+
+/** Per staff × day facts the grid needs to decide what a cell offers. */
+export type RosterDayCellContext = {
+  /** Duty a standing assignment plans here (empty days only). */
+  planned?: PlannedDutyCell | null;
+  /** Standing weekly off day. */
+  weeklyOff: boolean;
+  /** Gazetted holiday name on this day, if any. */
+  holidayName: string | null;
+  /** Duties already on this roster day (07:00 → 07:00), all shifts. */
+  rosterUsed: number;
+  /** Manage Roster shifts-per-person-per-day for this staff member. */
+  rosterLimit: number;
+};
+
+/** Print / Excel / PDF row cap chosen in the export scope dialog. */
+export type ShiftRosterExportScope = '100' | '500' | 'all';
 
 export type LoadRosterParams = {
   department?: string;
   unit?: string;
   roster?: string;
+  /** Designation master id (assignment snapshot). */
+  designation?: string;
+  /** Staff Grade master id (employment). */
+  staffGrade?: string;
   fromDate: string;
   toDate: string;
   search?: string;
   page?: string;
   limit?: string;
+  /** When set, bypasses the grid page-size cap (100) for export. */
+  exportScope?: ShiftRosterExportScope;
 };
 
 export type ShiftRosterPeriodAudit = {
@@ -517,6 +659,73 @@ export type ShiftRosterPeriodAudit = {
   updatedByLabel: string;
   updatedAt: string | null;
   publishedLabel: string | null;
+};
+
+/** Activity-log timeline for Shift Roster Change History (staff × week cells). */
+export type ShiftRosterHistoryEntry = {
+  id: string;
+  title: string;
+  detail: string;
+  userLabel: string;
+  at: string;
+};
+
+export type DeleteShiftRosterStaffAllocationsPayload = {
+  staffId: string;
+  fromDate: string;
+  toDate: string;
+};
+
+/** Shift Roster toolbar "Copy from previous period" request (preview and save). */
+export type CopyFromPreviousPeriodRequest = {
+  department?: string;
+  unit?: string;
+  roster?: string;
+  fromDate: string;
+  toDate: string;
+  source: 'previous_week' | 'previous_month' | 'same_length' | 'custom';
+  /** Custom source window (yyyy-MM-dd). */
+  customFrom?: string;
+  customTo?: string;
+  /** Also copy Shift Roster draft duties from the source window (published only by default). */
+  includeDrafts?: boolean;
+};
+
+export type CopyFromPreviousPeriodData = {
+  /** True for a preview; nothing was written. */
+  dryRun: boolean;
+  sourceFrom: string;
+  sourceTo: string;
+  /** Duties found in the source window by status. */
+  sourcePublished: number;
+  sourceDraft: number;
+  /** Draft duties in the window left out because "include drafts" is off. */
+  draftAvailable: number;
+  /** Copied (save) or would be copied (preview). */
+  copied: number;
+  skipped: number;
+  skippedOccupied: number;
+  skippedWeeklyOff: number;
+  skippedOutOfRange: number;
+  skippedRuleFailed: number;
+};
+
+/** Shift Roster toolbar "Clear drafts for this range" request (preview and save). */
+export type ClearShiftRosterDraftsRequest = {
+  department?: string;
+  unit?: string;
+  roster?: string;
+  fromDate: string;
+  toDate: string;
+};
+
+export type ClearShiftRosterDraftsData = {
+  dryRun: boolean;
+  /** Deleted (save) or that would be deleted (preview). */
+  deletedCount: number;
+  staffCount: number;
+  /** Published, amended or other-module duties left untouched. */
+  skippedLockedCount: number;
 };
 
 export type LoadRosterResult = {
@@ -529,6 +738,25 @@ export type LoadRosterResult = {
   weekRangeShort: string;
   dayIsos: string[];
   periodAudit: ShiftRosterPeriodAudit | null;
+  /** Day ISO → Holiday Calendar name (grid header hint). */
+  holidayByDay?: Record<string, string>;
+};
+
+export const ROSTER_ALLOCATION_SOURCES = ['standing', 'adhoc', 'extra'] as const;
+export type RosterAllocationSource = (typeof ROSTER_ALLOCATION_SOURCES)[number];
+
+/** Live INT-L2 leave hint for duty-writing sheets (not Shift Assignment). */
+export type RosterLeavePreview = {
+  hasLeave: boolean;
+  message: string;
+  details: string[];
+};
+
+export type GetRosterLeavePreviewInput = {
+  staffId: string;
+  date: Date | string;
+  startTime?: string;
+  staffLabel?: string;
 };
 
 export type SaveRosterAllocationDraftPayload = {
@@ -542,12 +770,18 @@ export type SaveRosterAllocationDraftPayload = {
   unit?: string | null;
   designation?: string | null;
   roster?: string | null;
-  isLeave?: boolean;
-  otHours?: number;
   comments?: string | null;
   dutyLocation?: string | null;
+  dutyLocationDepartmentId?: string | null;
+  dutyZoneId?: string | null;
+  dutyRoomId?: string | null;
   supervisorId?: string | null;
   attendance?: DutyAttendance | string | null;
+  /** standing = StaffShiftAssignment; adhoc = Shift Type master only. */
+  allocationSource?: RosterAllocationSource | string | null;
+  staffShiftAssignmentId?: string | null;
+  /** INT-L2 — Continue after leave soft-warn. */
+  acknowledgedWarnings?: boolean;
 };
 
 /* ---------------------------------
@@ -564,15 +798,32 @@ export type DutyRosterRow = RosterAuditFields & {
   startTime: string;
   endTime: string;
   dutyLocation: string;
+  dutyLocationDepartmentId: string | null;
+  dutyZoneId: string | null;
+  dutyRoomId: string | null;
   wardUnit: string;
   department: string;
   roster: string;
   supervisorId: string | null;
   supervisorName: string;
+  allocationSource: RosterAllocationSource | string;
+  staffShiftAssignmentId: string | null;
   status: RosterAllocationStatus | string;
+  /**
+   * True when the cell or its Shift Roster period is published/amended.
+   * Matches the server write lock (assign / edit / swap / replace / delete).
+   */
+  writeLocked: boolean;
   attendance: DutyAttendance | string | null;
   comments: string;
   isLeave: boolean;
+  /**
+   * Approved Leave Application covers this duty's roster day.
+   * Independent of `isLeave` (allocation leave flag).
+   */
+  hasApprovedLeave?: boolean;
+  /** Gazetted holiday name for the duty calendar day, when any. */
+  holidayName?: string | null;
   date: string;
 };
 
@@ -583,44 +834,105 @@ export type DutyRosterSummary = {
   unfilledDuties: number;
 };
 
-export const DUTY_ROSTER_VIEW_MODES = ['daily', 'weekly', 'monthly'] as const;
+/** List = table; Days/Weeks/Months = card browsers with drill-down. */
+export const DUTY_ROSTER_VIEW_MODES = [
+  'list',
+  'days',
+  'weeks',
+  'months'
+] as const;
 export type DutyRosterViewMode = (typeof DUTY_ROSTER_VIEW_MODES)[number];
+
+/** Legacy query aliases still accepted by `parseDutyView`. */
+export const DUTY_ROSTER_VIEW_ALIASES: Record<string, DutyRosterViewMode> = {
+  daily: 'list',
+  weekly: 'weeks',
+  monthly: 'months'
+};
 
 export type DutyRosterFilterOptions = {
   departments: RosterFilterOption[];
   units: RosterFilterOption[];
   rosters: RosterFilterOption[];
+  designations: RosterFilterOption[];
+  staffGrades: RosterFilterOption[];
   shifts: RosterFilterOption[];
+  staff: RosterFilterOption[];
 };
 
 export type DutyRosterShiftOption = RosterFilterOption & {
   startTime: string;
   endTime: string;
+  /** Net working hours (times minus break). Used for Total Hours on Shift Roster. */
+  durationHours?: number;
 };
 
 export type DutyRosterStaffOption = RosterFilterOption & {
   staffCode: string;
   dutyLocation: string;
   wardUnit: string;
+  institutionId: string;
+  institutionName: string;
+  workingDepartmentId: string;
+  workingDepartmentName: string;
+  roster: string;
+};
+
+export type DutyRosterDepartmentOption = RosterFilterOption & {
+  institutionId: string;
+};
+
+export type DutyRosterZoneOption = RosterFilterOption & {
+  locationId: string;
+};
+
+export type DutyRosterRoomOption = RosterFilterOption & {
+  zoneId: string;
+  locationId: string;
+};
+
+export type DutyRosterStandingAssignmentOption = RosterFilterOption & {
+  shiftTypeId: string;
+  shiftName: string;
+  startTime: string;
+  endTime: string;
+  rosterCode: string;
+  rosterName: string;
+  department: string;
+  unit: string;
+  designation: string;
+  rotationPattern: string;
+  weeklyOffDay: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  status: string;
 };
 
 export type DutyRosterFormOptions = {
   staff: DutyRosterStaffOption[];
   shiftTypes: DutyRosterShiftOption[];
   supervisors: RosterFilterOption[];
+  departments: DutyRosterDepartmentOption[];
+  /** Published locations — UI cascade only; not stored on RosterAllocation. */
   locations: RosterFilterOption[];
-  units: RosterFilterOption[];
+  zones: DutyRosterZoneOption[];
+  rooms: DutyRosterRoomOption[];
 };
 
 export type DutyRosterFormValues = {
+  /** true = standing assignment mode; false = ad-hoc */
+  useStandingAssignment: boolean;
   staffId: string;
   otherStaffId: string;
+  staffShiftAssignmentId: string;
   shiftTypeId: string;
   dutyDate: Date | null;
   startTime: string;
   endTime: string;
-  dutyLocation: string;
-  wardUnit: string;
+  useWorkingDepartment: boolean;
+  dutyLocationDepartmentId: string;
+  dutyZoneId: string;
+  dutyRoomId: string;
   supervisorId: string;
   attendance: string;
   comments: string;
@@ -632,10 +944,33 @@ export type GetDutyRosterParams = {
   department?: string;
   unit?: string;
   roster?: string;
+  designation?: string;
+  staffGrade?: string;
   shiftTypeId?: string;
+  staffId?: string;
   dutyDate?: string;
   view?: DutyRosterViewMode | string;
   search?: string;
+};
+
+/** Live assign/edit browse strip — hard blocks + soft leave / weekly-off signals. */
+export type DutyConflictPreview = {
+  allocations: Array<{
+    id: string;
+    shiftTypeId: string;
+    shiftLabel: string;
+    startTime: string;
+    endTime: string;
+    status: string;
+  }>;
+  sameShiftTypeExists: boolean;
+  dayLimit: number;
+  existingCount: number;
+  dayLimitReached: boolean;
+  blocksSave: boolean;
+  blockReason: string | null;
+  infoMessage: string | null;
+  softWarnMessages: string[];
 };
 
 export type DutyRosterHistoryEntry = {
@@ -651,6 +986,32 @@ export type SwapDutyPayload = {
   staffId: string;
   otherStaffId: string;
   dutyDate: Date | string;
+  /** UI-only — confirm dialog copy (stripped by Zod on save). */
+  confirmSummary?: string;
+  /** INT-L2 — Continue after leave soft-warn. */
+  acknowledgedWarnings?: boolean;
+};
+
+/** Staff already on duty for a calendar date — Swap partner picker. */
+export type DutyRosterSwapCandidate = {
+  id: string;
+  allocationId: string;
+  staffId: string;
+  name: string;
+  staffCode: string;
+  staffName: string;
+  shiftTypeId: string;
+  shiftName: string;
+  startTime: string;
+  endTime: string;
+  dutyLocation: string;
+  wardUnit: string;
+  department: string;
+  roster: string;
+  supervisorName: string;
+  status: string;
+  allocationSource: string;
+  date: string;
 };
 
 export type ReplaceDutyPayload = {
@@ -658,16 +1019,15 @@ export type ReplaceDutyPayload = {
   staffId: string;
   replacementStaffId: string;
   dutyDate: Date | string;
+  /** UI-only — confirm dialog copy (stripped before service call). */
+  confirmSummary?: string;
+  /** INT-L2 — Continue after leave soft-warn. */
+  acknowledgedWarnings?: boolean;
 };
 
 export type UpdateDutyAttendancePayload = {
   allocationId: string;
   attendance: DutyAttendance | string | null;
-};
-
-export type ToggleRosterAllocationLeavePayload = {
-  allocationId: string;
-  isLeave: boolean;
 };
 
 /* ---------------------------------
@@ -690,6 +1050,9 @@ export type RosterAmendmentRecord = RosterAuditFields & {
   swapStaffId: string | null;
   swapStaffName: string;
   dutyLocation: string;
+  dutyLocationDepartmentId: string;
+  dutyZoneId: string;
+  dutyRoomId: string;
   reason: string;
   remarks: string;
   requestedById: string | null;
@@ -697,6 +1060,10 @@ export type RosterAmendmentRecord = RosterAuditFields & {
   decidedById: string | null;
   decidedAt: string | null;
   status: RosterAmendmentStatus | string;
+  /** Approved Leave Application covers the amendment duty date. */
+  hasApprovedLeave?: boolean;
+  /** Gazetted holiday name for the duty calendar day, when any. */
+  holidayName?: string | null;
 };
 
 export type RosterAmendmentPayload = {
@@ -706,11 +1073,17 @@ export type RosterAmendmentPayload = {
   amendedShiftTypeId?: string | null;
   amendmentType: RosterAmendmentType | string;
   swapStaffId?: string | null;
+  /** Snapshot name; server may overwrite from department resolve. */
   dutyLocation?: string | null;
+  dutyLocationDepartmentId?: string | null;
+  dutyZoneId?: string | null;
+  dutyRoomId?: string | null;
   reason?: string | null;
   remarks?: string | null;
   requestedById?: string | null;
   status?: RosterAmendmentStatus | string;
+  /** INT-L2 / weekly-off soft warn Continue. */
+  acknowledgedWarnings?: boolean;
 };
 
 export type GetRosterAmendmentsParams = {
@@ -720,6 +1093,9 @@ export type GetRosterAmendmentsParams = {
   staffSearch?: string;
   staffId?: string;
   department?: string;
+  unit?: string;
+  designation?: string;
+  staffGrade?: string;
   amendmentType?: string;
   status?: string;
   fromDate?: string;
@@ -737,6 +1113,9 @@ export type RosterAmendmentSummary = {
 
 export type RosterAmendmentFilterOptions = {
   departments: RosterFilterOption[];
+  units: RosterFilterOption[];
+  designations: RosterFilterOption[];
+  staffGrades: RosterFilterOption[];
   amendmentTypes: RosterFilterOption[];
   statuses: RosterFilterOption[];
   requesters: RosterFilterOption[];
@@ -745,17 +1124,31 @@ export type RosterAmendmentFilterOptions = {
 export type RosterAmendmentStaffOption = RosterFilterOption & {
   staffCode: string;
   department: string;
+  institutionId: string;
   originalShiftTypeId: string;
   originalShiftLabel: string;
 };
 
+export type RosterAmendmentReplacementStaffOption = RosterFilterOption & {
+  staffCode: string;
+  institutionId: string;
+  institutionName: string;
+  workingDepartmentName: string;
+  roster: string;
+};
+
 export type RosterAmendmentFormOptions = {
   staff: RosterAmendmentStaffOption[];
-  replacementStaff: RosterFilterOption[];
+  replacementStaff: RosterAmendmentReplacementStaffOption[];
   shiftTypes: RosterFilterOption[];
   amendmentTypes: RosterFilterOption[];
   statuses: RosterFilterOption[];
   requesters: RosterFilterOption[];
+  departments: DutyRosterDepartmentOption[];
+  /** Published locations — UI cascade only; not stored on amendment. */
+  locations: RosterFilterOption[];
+  zones: DutyRosterZoneOption[];
+  rooms: DutyRosterRoomOption[];
 };
 
 export type RosterAmendmentHistoryEntry = {
@@ -766,13 +1159,51 @@ export type RosterAmendmentHistoryEntry = {
   at: string;
 };
 
-export type RosterAmendmentAllocationLookup = {
+export type RosterAmendmentPublishedDuty = {
   allocationId: string;
+  staffId: string;
+  staffCode: string;
+  staffName: string;
+  dutyDate: string;
   originalShiftTypeId: string;
   originalShiftLabel: string;
+  startTime: string;
+  endTime: string;
   department: string;
+  unit: string;
+  roster: string;
+  dutyLocation: string;
+  dutyLocationDepartmentId: string;
+  dutyLocationDepartmentName: string;
+  dutyZoneId: string;
+  dutyZoneName: string;
+  dutyRoomId: string;
+  dutyRoomName: string;
+  supervisorName: string;
   status: RosterAllocationStatus | string;
-} | null;
+};
+
+export type RosterAmendmentAllocationLookup = RosterAmendmentPublishedDuty | null;
+
+export type RosterAmendmentDayConflict = {
+  id: string;
+  shiftTypeId: string;
+  shiftLabel: string;
+  startTime: string;
+  endTime: string;
+  status: string;
+};
+
+export type RosterAmendmentConflictPreview = {
+  allocations: RosterAmendmentDayConflict[];
+  sameShiftTypeExists: boolean;
+  dayLimit: number;
+  existingCount: number;
+  dayLimitReached: boolean;
+  blocksSave: boolean;
+  blockReason: string | null;
+  infoMessage: string | null;
+};
 
 export function isRosterAmendmentLocked(
   status: RosterAmendmentStatus | string
@@ -822,6 +1253,10 @@ export type NightShiftRecord = RosterAuditFields & {
   payrollReady: boolean;
   status: RosterAllocationStatus | string;
   remarks: string;
+  /** Approved Leave Application covers this night duty's roster day. */
+  hasApprovedLeave?: boolean;
+  /** Gazetted holiday name for the shift calendar day, when any. */
+  holidayName?: string | null;
 };
 
 export type NightShiftSummary = {
@@ -840,6 +1275,8 @@ export type GetNightShiftsParams = {
   toDate?: string;
   department?: string;
   unit?: string;
+  designation?: string;
+  staffGrade?: string;
   shiftTypeId?: string;
   staffSearch?: string;
   status?: string;
@@ -856,11 +1293,15 @@ export type NightShiftPayload = {
   mealAllowance?: number | null;
   sendToPayroll?: boolean;
   remarks?: string | null;
+  /** INT-L2 / weekly-off — Continue after soft-warn. */
+  acknowledgedWarnings?: boolean;
 };
 
 export type NightShiftFilterOptions = {
   departments: RosterFilterOption[];
   units: RosterFilterOption[];
+  designations: RosterFilterOption[];
+  staffGrades: RosterFilterOption[];
   shiftTypes: RosterFilterOption[];
   statuses: RosterFilterOption[];
 };
@@ -873,9 +1314,42 @@ export type NightShiftTypeFormOption = RosterFilterOption & {
   mealAllowance: string;
 };
 
+export type NightShiftStaffOption = RosterFilterOption & {
+  staffCode: string;
+  institutionId: string;
+  institutionName: string;
+  workingDepartmentName: string;
+  unit: string;
+  roster: string;
+};
+
 export type NightShiftFormOptions = {
-  staff: RosterFilterOption[];
+  staff: NightShiftStaffOption[];
   shiftTypes: NightShiftTypeFormOption[];
+};
+
+/** Proactive conflict strip for Add/Edit night shift sheet. */
+export type NightShiftDayConflict = {
+  id: string;
+  shiftTypeId: string;
+  shiftLabel: string;
+  startTime: string;
+  endTime: string;
+  status: string;
+  isNightShift: boolean;
+};
+
+export type NightShiftConflictPreview = {
+  allocations: NightShiftDayConflict[];
+  sameShiftTypeExists: boolean;
+  dayLimit: number;
+  existingCount: number;
+  dayLimitReached: boolean;
+  consecutiveNightsPreview: number;
+  exceedsConsecutivePolicy: boolean;
+  blocksSave: boolean;
+  blockReason: string | null;
+  infoMessage: string | null;
 };
 
 export type NightShiftHistoryEntry = {
@@ -925,6 +1399,10 @@ export type OvernightShiftRecord = RosterAuditFields & {
   autoSplit: boolean;
   status: RosterAllocationStatus | string;
   remarks: string;
+  /** Approved Leave Application covers this overnight duty's start roster day. */
+  hasApprovedLeave?: boolean;
+  /** Gazetted holiday name for the start calendar day, when any. */
+  holidayName?: string | null;
 };
 
 export type OvernightShiftSummary = {
@@ -942,6 +1420,8 @@ export type GetOvernightShiftsParams = {
   toDate?: string;
   department?: string;
   unit?: string;
+  designation?: string;
+  staffGrade?: string;
   shiftTypeId?: string;
   allocationDate?: string;
   staffSearch?: string;
@@ -954,8 +1434,9 @@ export type OvernightShiftPayload = {
   shiftTypeId: string;
   startDate: Date | string;
   endDate: Date | string;
-  startTime: string;
-  endTime: string;
+  /** Ignored on save — server uses ShiftType.startTime / endTime. */
+  startTime?: string | null;
+  endTime?: string | null;
   day1Hours?: number | null;
   day2Hours?: number | null;
   totalHours?: number | null;
@@ -965,11 +1446,37 @@ export type OvernightShiftPayload = {
   autoSplit?: boolean;
   sendToPayroll?: boolean;
   remarks?: string | null;
+  /** INT-L2 / weekly-off — Continue after soft-warn. */
+  acknowledgedWarnings?: boolean;
+};
+
+/** Proactive conflict strip for Add/Edit overnight shift sheet. */
+export type OvernightShiftDayConflict = {
+  id: string;
+  shiftTypeId: string;
+  shiftLabel: string;
+  startTime: string;
+  endTime: string;
+  status: string;
+  isOvernight: boolean;
+};
+
+export type OvernightShiftConflictPreview = {
+  allocations: OvernightShiftDayConflict[];
+  sameShiftTypeExists: boolean;
+  dayLimit: number;
+  existingCount: number;
+  dayLimitReached: boolean;
+  blocksSave: boolean;
+  blockReason: string | null;
+  infoMessage: string | null;
 };
 
 export type OvernightShiftFilterOptions = {
   departments: RosterFilterOption[];
   units: RosterFilterOption[];
+  designations: RosterFilterOption[];
+  staffGrades: RosterFilterOption[];
   shiftTypes: RosterFilterOption[];
   allocationOptions: RosterFilterOption[];
   statuses: RosterFilterOption[];
@@ -981,8 +1488,17 @@ export type OvernightShiftTypeFormOption = RosterFilterOption & {
   allowance: string;
 };
 
+export type OvernightShiftStaffOption = RosterFilterOption & {
+  staffCode: string;
+  institutionId: string;
+  institutionName: string;
+  workingDepartmentName: string;
+  unit: string;
+  roster: string;
+};
+
 export type OvernightShiftFormOptions = {
-  staff: RosterFilterOption[];
+  staff: OvernightShiftStaffOption[];
   shiftTypes: OvernightShiftTypeFormOption[];
 };
 
@@ -1038,20 +1554,40 @@ export type GetHolidayCalendarParams = {
 Public Holiday Shifts
 --------------------------------- */
 
+/** User-selectable on PH Add/Edit. Published / Amended are system-managed. */
+export const PUBLIC_HOLIDAY_SHIFT_EDITABLE_STATUSES = [
+  'pending_approval',
+  'approved',
+  'rejected'
+] as const;
+
+export type PublicHolidayShiftEditableStatus =
+  (typeof PUBLIC_HOLIDAY_SHIFT_EDITABLE_STATUSES)[number];
+
+export const PUBLIC_HOLIDAY_SHIFT_EDITABLE_STATUS_OPTIONS: RosterFilterOption[] =
+  [
+    { id: 'pending_approval', name: 'Pending Approval' },
+    { id: 'approved', name: 'Approved' },
+    { id: 'rejected', name: 'Rejected' }
+  ];
+
+/** Filters + register labels (includes system statuses; no Draft). */
+export const PUBLIC_HOLIDAY_SHIFT_STATUSES = [
+  ...PUBLIC_HOLIDAY_SHIFT_EDITABLE_STATUSES,
+  'published',
+  'amended'
+] as const;
+
 export const PUBLIC_HOLIDAY_SHIFT_STATUS_OPTIONS: RosterFilterOption[] = [
-  { id: 'draft', name: 'Draft' },
-  { id: 'pending_approval', name: 'Pending Approval' },
-  { id: 'approved', name: 'Approved' },
-  { id: 'rejected', name: 'Rejected' },
+  ...PUBLIC_HOLIDAY_SHIFT_EDITABLE_STATUS_OPTIONS,
+  { id: 'published', name: 'Published' },
   { id: 'amended', name: 'Amended' }
 ];
 
 export type PublicHolidayShiftStatus =
-  | 'draft'
-  | 'pending_approval'
-  | 'approved'
-  | 'rejected'
-  | 'amended';
+  | (typeof PUBLIC_HOLIDAY_SHIFT_STATUSES)[number]
+  /** @deprecated legacy rows only — treat as pending_approval */
+  | 'draft';
 
 export type PublicHolidayShiftRecord = RosterAuditFields & {
   id: string;
@@ -1071,10 +1607,15 @@ export type PublicHolidayShiftRecord = RosterAuditFields & {
   payRate: string;
   holidayAllowance: number;
   dutyLocation: string;
+  dutyLocationDepartmentId: string;
+  dutyZoneId: string;
+  dutyRoomId: string;
   lieuLeave: boolean;
   sendToPayroll: boolean;
   status: PublicHolidayShiftStatus;
   remarks: string;
+  /** Approved Leave Application covers this holiday duty's roster day. */
+  hasApprovedLeave?: boolean;
 };
 
 export type PublicHolidayShiftSummary = {
@@ -1094,6 +1635,8 @@ export type GetPublicHolidayShiftsParams = {
   toDate?: string;
   department?: string;
   unit?: string;
+  designation?: string;
+  staffGrade?: string;
   payRate?: string;
   status?: string;
   search?: string;
@@ -1103,15 +1646,40 @@ export type PublicHolidayShiftPayload = {
   holidayId: string;
   staffId: string;
   shiftTypeId: string;
-  dutyDate: Date | string;
+  /** Optional; server always derives duty date from HolidayCalendar. */
+  dutyDate?: Date | string | null;
   workedHours?: number | null;
   payRate: string;
   holidayAllowance?: number | null;
-  dutyLocation?: string | null;
+  /** Department ObjectId — server snapshots name into dutyLocation. */
+  dutyLocationDepartmentId?: string | null;
+  dutyZoneId?: string | null;
+  dutyRoomId?: string | null;
   grantLieuLeave: boolean;
   sendToPayroll: boolean;
   status: string;
   remarks?: string | null;
+  /** INT-L2 — Continue after leave soft-warn. */
+  acknowledgedWarnings?: boolean;
+};
+
+/** Bulk Assign Holiday Duty — one shared form applied per selected staff. */
+export type PublicHolidayBulkShiftPayload = Omit<
+  PublicHolidayShiftPayload,
+  'staffId'
+> & {
+  staffIds: string[];
+  /**
+   * When true (default), each staff keeps their working department
+   * (`dutyLocationDepartmentId` ignored). When false, shared place FKs apply.
+   */
+  useWorkingDepartment?: boolean;
+};
+
+export type PublicHolidayBulkCreateResult = {
+  count: number;
+  ids: string[];
+  skipped: Array<{ staffId: string; reason: string }>;
 };
 
 export type PublicHolidayShiftFilterOptions = {
@@ -1119,6 +1687,8 @@ export type PublicHolidayShiftFilterOptions = {
   holidayTypes: RosterFilterOption[];
   departments: RosterFilterOption[];
   units: RosterFilterOption[];
+  designations: RosterFilterOption[];
+  staffGrades: RosterFilterOption[];
   payRates: RosterFilterOption[];
   statuses: RosterFilterOption[];
 };
@@ -1129,13 +1699,41 @@ export type PublicHolidayShiftFormOptions = {
   shifts: (RosterFilterOption & { workedHours: string })[];
   staff: (RosterFilterOption & {
     staffCode: string;
+    departmentId: string;
     department: string;
     unit: string;
-    dutyLocation: string;
+    institutionId: string;
+    institutionName: string;
   })[];
+  /** Published departments; filter client-side by staff institutionId. */
+  departments: (RosterFilterOption & { institutionId: string })[];
+  /** Published locations — UI cascade only; not stored on holiday allocation. */
   locations: RosterFilterOption[];
+  zones: DutyRosterZoneOption[];
+  rooms: DutyRosterRoomOption[];
   payRates: RosterFilterOption[];
   statuses: RosterFilterOption[];
+};
+
+/** Proactive conflict strip for Add/Edit holiday shift sheet. */
+export type PublicHolidayShiftDayConflict = {
+  id: string;
+  shiftTypeId: string;
+  shiftLabel: string;
+  startTime: string;
+  endTime: string;
+  status: string;
+};
+
+export type PublicHolidayShiftConflictPreview = {
+  allocations: PublicHolidayShiftDayConflict[];
+  sameShiftTypeExists: boolean;
+  dayLimit: number;
+  existingCount: number;
+  dayLimitReached: boolean;
+  blocksSave: boolean;
+  blockReason: string | null;
+  infoMessage: string | null;
 };
 
 export type PublicHolidayShiftHistoryEntry = {
@@ -1144,4 +1742,84 @@ export type PublicHolidayShiftHistoryEntry = {
   detail: string;
   userLabel: string;
   at: string;
+};
+
+/** An active Fixed shift assignment the header "Allocate Shift" sheet can write from. */
+export type AllocatableAssignment = {
+  id: string;
+  code: string;
+  staffId: string;
+  staffCode: string;
+  staffName: string;
+  shiftTypeId: string;
+  shiftName: string;
+  timeRange: string;
+  department: string;
+  unit: string;
+  rosterCode: string;
+  /** Department of the assignment's Manage Roster (the duty department is locked to it). */
+  rosterDepartmentId: string;
+  rosterDepartmentName: string;
+  /** yyyy-MM-dd */
+  effectiveFrom: string;
+  /** yyyy-MM-dd, null = open ended */
+  effectiveTo: string | null;
+  weeklyOffDay: string;
+  autoAssign: boolean;
+};
+
+export type AllocateRangeMode = 'standing' | 'adhoc';
+
+export type AllocateRangeRequest = {
+  mode: AllocateRangeMode;
+  staffId: string;
+  /** Standing mode: the shift assignment to allocate from. */
+  assignmentId?: string | null;
+  /** Ad-hoc mode: the shift type to allocate. */
+  shiftTypeId?: string | null;
+  /** yyyy-MM-dd, inside the loaded roster period. */
+  fromDate: string;
+  toDate: string;
+  /** The loaded roster period (the same one the grid shows). */
+  periodFromDate: string;
+  periodToDate: string;
+  dutyLocationDepartmentId?: string | null;
+  dutyZoneId?: string | null;
+  dutyRoomId?: string | null;
+  supervisorId?: string | null;
+  /** Days to write (yyyy-MM-dd). Used by the save only. */
+  dates?: string[];
+};
+
+export type AllocateRangeDayStatus =
+  | 'create'
+  | 'create_on_leave'
+  | 'outside_window'
+  | 'published'
+  | 'occupied'
+  | 'holiday'
+  | 'on_leave'
+  | 'weekly_off'
+  | 'covered_by_standing';
+
+export type AllocateRangeDayPreview = {
+  dateIso: string;
+  status: AllocateRangeDayStatus;
+  selectable: boolean;
+  defaultSelected: boolean;
+  reason: string;
+};
+
+export type AllocateRangePreview = {
+  staffLabel: string;
+  shiftLabel: string;
+  days: AllocateRangeDayPreview[];
+};
+
+export type AllocateRangeResult = {
+  created: number;
+  flaggedOnLeave: number;
+  failed: number;
+  /** First few reasons a day could not be saved (ad-hoc saves only). */
+  failures: Array<{ dateIso: string; message: string }>;
 };

@@ -67,9 +67,42 @@ export const overnightShiftColumns: ColumnDef<OvernightShiftRecord>[] = [
     id: 'shiftStart',
     header: () => <span className="whitespace-nowrap">Shift Start</span>,
     cell: ({ row }) => (
-      <span className="whitespace-nowrap tabular-nums">
-        {formatShiftDateTime(row.original.startDate, row.original.startTime)}
-      </span>
+      <div>
+        <span
+          className={cn(
+            'whitespace-nowrap tabular-nums',
+            row.original.holidayName ? 'font-medium text-rose-800' : undefined
+          )}
+          title={
+            row.original.holidayName
+              ? `Gazetted holiday: ${row.original.holidayName}`
+              : undefined
+          }
+        >
+          {formatShiftDateTime(row.original.startDate, row.original.startTime)}
+        </span>
+        {(row.original.hasApprovedLeave || row.original.holidayName) && (
+          <div className="mt-1 flex flex-wrap gap-1">
+            {row.original.hasApprovedLeave ? (
+              <Badge
+                variant="secondary"
+                className="rounded-full border-0 bg-amber-100 px-2 py-0 text-[10px] font-medium text-amber-900 hover:bg-amber-100"
+              >
+                Approved leave
+              </Badge>
+            ) : null}
+            {row.original.holidayName ? (
+              <Badge
+                variant="outline"
+                className="rounded-full border-rose-300 bg-rose-50 px-2 py-0 text-[10px] font-medium text-rose-800"
+                title={`Gazetted holiday: ${row.original.holidayName}`}
+              >
+                Holiday · {row.original.holidayName}
+              </Badge>
+            ) : null}
+          </div>
+        )}
+      </div>
     )
   },
   {

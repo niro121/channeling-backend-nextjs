@@ -1,21 +1,33 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { Session } from 'next-auth';
 import { Button, Sheet, SheetContent, SheetTrigger, NavLink } from '@archmage/ui';
-import { PanelLeft, LayoutGrid, Landmark, FileText, Receipt, Wallet, BarChart3 } from 'lucide-react';
-import { canAccessRoute } from '@/lib/permissions';
-import { userTypes } from '@/lib/roles';
+import { PanelLeft, LayoutGrid, Landmark, BarChart3, Users, Shield, Plus, ClipboardCheck } from 'lucide-react';
+import type { Permissions } from '@archmage/shared';
+import { ADMIN_LINKS, FINANCE_LINKS, QUICK_ACTIONS, canSeeAction, canSeeLink, type DpayNavLink } from '@/lib/dpay-nav';
 
-export default function MobileNavClient({ session }: { session: Session | null }) {
-  const userType = session?.user?.userType;
-  const permissions = session?.user?.permissions;
+const ICONS: Record<string, ReactNode> = {
+  '/approvals': <ClipboardCheck className="h-5 w-5" />,
+  '/reports': <BarChart3 className="h-5 w-5" />,
+  '/users': <Users className="h-5 w-5" />,
+  '/user-groups': <Shield className="h-5 w-5" />,
+};
 
-  const hasAccess = (path: string) => {
-    if (userType === userTypes.admin) return true;
-    if (permissions) return canAccessRoute(permissions, path);
-    return false;
-  };
+function visible(links: DpayNavLink[], permissions?: Permissions | null, userType?: number | null) {
+  return links.filter((link) => canSeeLink(link, permissions, userType));
+}
+
+export default function MobileNavClient({
+  permissions,
+  userType,
+}: {
+  permissions?: Permissions | null;
+  userType?: number | null;
+}) {
+  const finance = visible(FINANCE_LINKS, permissions, userType);
+  const admin = visible(ADMIN_LINKS, permissions, userType);
+  const actions = QUICK_ACTIONS.filter((a) => canSeeAction(a, permissions, userType));
 
   return (
     <Sheet>
@@ -41,25 +53,42 @@ export default function MobileNavClient({ session }: { session: Session | null }
         <nav className="scrollbar-thin flex-1 overflow-y-auto flex flex-col gap-6 py-4 px-3 min-h-0">
           <div className="space-y-3">
             <NavLink href="/welcome" label="Dashboard" icon={<LayoutGrid className="h-5 w-5" />} />
-            <div>
-              <p className="px-2 mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Finance
-              </p>
-              <div className="space-y-0.5">
-                {hasAccess('/patient-bills') && (
-                  <NavLink href="/patient-bills" label="Patient Bills" icon={<FileText className="h-5 w-5" />} />
-                )}
-                {hasAccess('/receipts') && (
-                  <NavLink href="/receipts" label="Receipts" icon={<Receipt className="h-5 w-5" />} />
-                )}
-                {hasAccess('/doctor-payments') && (
-                  <NavLink href="/doctor-payments" label="Doctor Payments" icon={<Wallet className="h-5 w-5" />} />
-                )}
-                {hasAccess('/reports') && (
-                  <NavLink href="/reports" label="Reports" icon={<BarChart3 className="h-5 w-5" />} />
-                )}
+            {actions.length > 0 ? (
+              <div className="space-y-2">
+                {actions.map((action) => (
+                  <Button key={action.href} asChild size="sm" className="w-full min-w-0 justify-start gap-1.5 overflow-hidden px-2.5 text-xs">
+                    <Link href={action.href}>
+                      <Plus className="h-3.5 w-3.5 shrink-0" />
+                      <span className="min-w-0 truncate">{action.label}</span>
+                    </Link>
+                  </Button>
+                ))}
               </div>
-            </div>
+            ) : null}
+            {finance.length > 0 ? (
+              <div>
+                <p className="px-2 mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Finance
+                </p>
+                <div className="space-y-0.5">
+                  {finance.map((link) => (
+                    <NavLink key={link.href} href={link.href} label={link.label} icon={ICONS[link.href]} />
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {admin.length > 0 ? (
+              <div>
+                <p className="px-2 mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Administration
+                </p>
+                <div className="space-y-0.5">
+                  {admin.map((link) => (
+                    <NavLink key={link.href} href={link.href} label={link.label} icon={ICONS[link.href]} />
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
         </nav>
       </SheetContent>

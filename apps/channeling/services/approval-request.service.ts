@@ -39,6 +39,7 @@ import {
   withCashVoucherAccountLock,
 } from "@/services/ledger/cash-voucher.service"
 import { resolveBankDepositSlipSnapshot } from "@/services/bank-deposit-slip.service"
+import { fetchDpayOpenApprovalCount } from "@/lib/dpay-open-approvals"
 
 export type ApprovalFailure = { success: false; errorCode: string; message: string }
 export type ApprovalActionResult =
@@ -254,10 +255,33 @@ export async function getBookingApprovalSummaries(bookingId: string): Promise<{
   }
 }
 
+/**
+ * DPAY bill cancel / refund requests are completed on the requester's own shift too,
+ * so they count here. A DPAY outage must not trap a cashier in their shift, so a failed
+ * lookup counts as none.
+ */
+async function countOpenDpayApprovalsForUser(userId: string): Promise<number> {
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true, username: true },
+    })
+    if (!user?.email && !user?.username) return 0
+    return await fetchDpayOpenApprovalCount({ email: user.email, username: user.username })
+  } catch (error) {
+    console.error("countOpenDpayApprovalsForUser", error)
+    return 0
+  }
+}
+
 export async function countOpenApprovalsForUser(userId: string): Promise<number> {
-  return prisma.approvalRequest.count({
-    where: { requestedById: userId, status: { in: OPEN_STATUS } },
-  })
+  const [channeling, dpay] = await Promise.all([
+    prisma.approvalRequest.count({
+      where: { requestedById: userId, status: { in: OPEN_STATUS } },
+    }),
+    countOpenDpayApprovalsForUser(userId),
+  ])
+  return channeling + dpay
 }
 
 export async function openApprovalsBlockingShiftMessage(userId: string): Promise<string | null> {

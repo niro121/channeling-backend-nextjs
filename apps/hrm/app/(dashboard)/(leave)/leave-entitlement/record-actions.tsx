@@ -13,6 +13,7 @@ import { Pencil, Trash2 } from 'lucide-react';
 import { usePermissions } from '@/components/hooks/use-permissions';
 import { deleteLeaveEntitlementAction } from '@/app/actions/leave-actions/leave-entitlement.actions';
 import type { LeaveEntitlementRecord } from '@/types/leave';
+import { buttonStyles } from '@/lib/utils/common-styles';
 
 interface LeaveEntitlementRecordActionsProps {
   row: Row<LeaveEntitlementRecord>;
@@ -65,15 +66,18 @@ export default function LeaveEntitlementRecordActions({
     }
   };
 
+  const isLieuLeave = Boolean(record.isLieuLeave);
+
   return (
     <div className="flex justify-end">
       <DataTableRowActions>
-        {has('leave-entitlement', 'edit') && (
+        {has('leave-entitlement', 'edit') && !isLieuLeave && (
           <Button
             variant="ghost"
             size="sm"
             className="h-8 w-8 cursor-pointer p-0"
             onClick={() => onEdit?.(record)}
+            title="Edit"
           >
             <Pencil className="h-4 w-4" />
             <span className="sr-only">Edit</span>
@@ -99,6 +103,10 @@ export default function LeaveEntitlementRecordActions({
         title="Delete leave entitlement?"
         description={`This will remove the entitlement for ${record.leaveTypeName ?? 'this leave type'}.`}
         handleContinue={onDelete}
+        className={{
+          actionButton: buttonStyles.delete.danger,
+          cancelButton: `h-9!`
+        }}
       />
     </div>
   );

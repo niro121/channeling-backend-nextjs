@@ -74,6 +74,26 @@ export const REPORT_PRIVILEGES: ReportPrivilege[] = [
     rank: 5,
   },
   {
+    id: "45",
+    action: "dpay-doctor-balance",
+    name: "DPAY Doctor Balance Report",
+    description:
+      "View each doctor's DPAY payable balance as of a selected date. Separate from the channeling doctor payable.",
+    route: "/reports/dpay-doctor-balance",
+    category: "Doctors",
+    rank: 5.1,
+  },
+  {
+    id: "46",
+    action: "dpay-doctor-statement",
+    name: "DPAY Doctor Statement",
+    description:
+      "Statement of one doctor's DPAY payable for a date range, with opening balance, movements, and closing balance.",
+    route: "/reports/dpay-doctor-statement",
+    category: "Doctors",
+    rank: 5.2,
+  },
+  {
     id: "5",
     action: "channel-patient-count-accounting-wise",
     name: "Channel Patient Count (Accounting Wise)",
@@ -380,6 +400,16 @@ export const REPORT_PRIVILEGES: ReportPrivilege[] = [
     rank: 35,
   },
   {
+    id: "41b",
+    action: "shift-end-date-manual-edit",
+    name: "Shift End Date Manual Edit",
+    description:
+      "Audit trail of manual shift end date/time changes, including old and new end times, reason, editor, and cashier.",
+    route: "/reports/shift-end-date-manual-edit",
+    category: "Cashier",
+    rank: 35.5,
+  },
+  {
     id: "29",
     action: "sms-reports",
     name: "SMS Reports",
@@ -427,6 +457,7 @@ export const REPORTS_WITH_USER_OPTIONS = [
   "unreconciled-handovers",
   "approval-requests",
   "agent-history-credit-limit-update",
+  "shift-end-date-manual-edit",
 ] as const
 
 const PRIVILEGE_BY_ACTION = new Map(REPORT_PRIVILEGES.map((report) => [report.action, report]))

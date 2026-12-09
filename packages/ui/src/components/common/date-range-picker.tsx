@@ -32,13 +32,24 @@ interface DateRangePickerProps {
   from?: string;
   to?: string;
   onChange: (range: { from?: string; to?: string }) => void;
+  /** Earliest selectable day (YYYY-MM-DD). Days before it are disabled. */
+  minDate?: string;
+  /** Latest selectable day (YYYY-MM-DD). Days after it are disabled. */
+  maxDate?: string;
 }
 
 export function DateRangePicker({
   from,
   to,
-  onChange
+  onChange,
+  minDate,
+  maxDate
 }: DateRangePickerProps) {
+  const disabledDays = [
+    ...(minDate ? [{ before: parseLocalDate(minDate) }] : []),
+    ...(maxDate ? [{ after: parseLocalDate(maxDate) }] : [])
+  ];
+
   const selectedRange: DateRange | undefined =
     from || to
       ? {
@@ -79,6 +90,10 @@ export function DateRangePicker({
           mode="range"
           selected={selectedRange}
           onSelect={handleSelect}
+          disabled={disabledDays.length ? disabledDays : undefined}
+          defaultMonth={
+            minDate ? (selectedRange?.from ?? parseLocalDate(minDate)) : undefined
+          }
           numberOfMonths={2}
           captionLayout="dropdown"
           hideNavigation

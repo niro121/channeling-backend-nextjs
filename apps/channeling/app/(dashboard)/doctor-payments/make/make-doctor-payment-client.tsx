@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ReferenceSelect } from "@/components/common/reference-select";
+import { getDoctorById } from "@/app/actions/doctor.actions";
 import {
   getEligibleDoctorPaymentBookings,
   getDoctorPaymentBookingDetails,
@@ -17,6 +18,7 @@ import { formatReferenceLabel } from "@/types/reference";
 import { PAYMENT_METHOD_NAMES, RECEIPT_PAYMENT_METHOD } from "@/types/receipt";
 import { useToast } from "@/components/hooks/use-toast";
 import { formatLKR } from "@/lib/format-money";
+import { planDoctorPaymentWhtSplit } from "@/lib/doctor-payment-wht-split";
 import {
   Table,
   TableBody,
@@ -145,6 +147,8 @@ type MakeDoctorPaymentClientProps = {
   /** Optional to-date; defaults to today. */
   initialDateTo?: string | null;
   whtPercentage: number;
+  /** Doctor id → percent of bookings paid with WHT when the full-WHT tick is off. */
+  doctorWhtPercentages: Record<string, number>;
   doctorPaymentMethodCodes: number[];
 };
 
@@ -159,11 +163,13 @@ export function MakeDoctorPaymentClient({
   initialDateFrom,
   initialDateTo,
   whtPercentage,
+  doctorWhtPercentages,
   doctorPaymentMethodCodes,
 }: MakeDoctorPaymentClientProps) {
   const router = useRouter();
   const { toast } = useToast();
   const [doctorId, setDoctorId] = useState(initialDoctorId ?? "");
+  const [doctorShares, setDoctorShares] = useState(doctorWhtPercentages);
   const [specialityId, setSpecialityId] = useState(() => {
     if (!initialDoctorId) return ALL_SPECIALITIES_VALUE;
     const doctor = doctors.find((d) => d.id === initialDoctorId);
@@ -210,6 +216,23 @@ export function MakeDoctorPaymentClient({
     () => doctorsForSpeciality(doctors, specialityId),
     [doctors, specialityId]
   );
+
+  useEffect(() => {
+    if (!doctorId.trim()) return;
+    let cancelled = false;
+    void (async () => {
+      const res = await getDoctorById(doctorId);
+      if (cancelled || !res.success || !res.data) return;
+      const share = Number(res.data.whtPercentage ?? 0);
+      setDoctorShares((current) => ({
+        ...current,
+        [doctorId]: Number.isFinite(share) ? Math.max(0, Math.min(100, share)) : 0,
+      }));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [doctorId]);
 
   useEffect(() => {
     const allowed = paymentMethodOptions.map((o) => o.value);
@@ -283,9 +306,26 @@ export function MakeDoctorPaymentClient({
 
   const whtPct = Math.max(0, Math.min(100, whtPercentage));
   const payingNum = parseFloat(payingThisTime) || 0;
-  const whtAmount = wht ? (payingNum * whtPct) / 100 : 0;
-  const netAmount = Math.max(0, payingNum - whtAmount);
-  const confirmShowsWhtBreakdown = wht && whtPct > 0 && payingNum > 0 && whtAmount > 0;
+  const doctorShare = Math.max(0, Math.min(100, doctorShares[doctorId] ?? 0));
+  const selectedDetailRows = detailRows.filter((row) => selectedForPaymentIds.has(row.id));
+  const splitPlan = planDoctorPaymentWhtSplit(selectedDetailRows, doctorShare);
+  const isBookingSplit =
+    !wht && splitPlan.whtCount > 0 && splitPlan.whtCount < selectedDetailRows.length;
+  const fullWht =
+    wht || (!wht && selectedDetailRows.length > 0 && splitPlan.whtCount >= selectedDetailRows.length);
+  const splitWhtGross = splitPlan.wht.reduce((sum, row) => sum + row.paymentRs, 0);
+  const splitRestGross = splitPlan.rest.reduce((sum, row) => sum + row.paymentRs, 0);
+  const whtAmount = fullWht
+    ? Math.round((payingNum * whtPct) / 100)
+    : isBookingSplit
+      ? Math.round((splitWhtGross * whtPct) / 100)
+      : 0;
+  const netAmount = fullWht
+    ? Math.max(0, payingNum - whtAmount)
+    : isBookingSplit
+      ? Math.max(0, splitWhtGross - whtAmount) + splitRestGross
+      : payingNum;
+  const confirmShowsWhtBreakdown = whtAmount > 0 && payingNum > 0;
 
   const currentStep = detailRows.length > 0 ? 3 : sessions.length > 0 ? 2 : 1;
 
@@ -302,7 +342,9 @@ export function MakeDoctorPaymentClient({
       const res = await getEligibleDoctorPaymentBookings(doctorId, dateFrom, dateTo, sessionLocationId);
       if (res.success) {
         setSessions(res.sessions);
-        setSelectedSessionIds(new Set(res.sessions.map((s) => s.sessionId)));
+        setSelectedSessionIds(
+          new Set(res.sessions.filter((session) => session.payable).map((session) => session.sessionId))
+        );
         if (res.sessions.length === 0) {
           toast({
             title: sessionLocationId
@@ -456,7 +498,8 @@ export function MakeDoctorPaymentClient({
         userId,
       });
       if (res.success) {
-        toast({ title: `Payment completed. Receipt: ${res.receiptNoString}` });
+        const receiptNumbers = res.receipts?.map((receipt) => receipt.receiptNoString) ?? [res.receiptNoString];
+        toast({ title: `Payment completed. Receipt: ${receiptNumbers.join(", ")}` });
         const printed = await printDoctorPaymentReceiptById(res.receiptId);
         if (!printed.success) {
           toast({
@@ -494,7 +537,13 @@ export function MakeDoctorPaymentClient({
     setShowPayConfirm(true);
   };
 
+  const payableSessions = sessions.filter((session) => session.payable);
+  const allPayableSelected =
+    payableSessions.length > 0 && payableSessions.every((session) => selectedSessionIds.has(session.sessionId));
+
   const toggleSession = (sessionId: string) => {
+    const session = sessions.find((item) => item.sessionId === sessionId);
+    if (!session?.payable) return;
     setSelectedSessionIds((prev) => {
       const next = new Set(prev);
       if (next.has(sessionId)) next.delete(sessionId);
@@ -504,10 +553,10 @@ export function MakeDoctorPaymentClient({
   };
 
   const toggleAll = () => {
-    if (selectedSessionIds.size === sessions.length) {
+    if (allPayableSelected) {
       setSelectedSessionIds(new Set());
     } else {
-      setSelectedSessionIds(new Set(sessions.map((s) => s.sessionId)));
+      setSelectedSessionIds(new Set(payableSessions.map((session) => session.sessionId)));
     }
   };
 
@@ -687,8 +736,8 @@ export function MakeDoctorPaymentClient({
               <CardTitle className="text-lg">
                 <span className="text-muted-foreground font-normal">Step 2 —</span> Sessions with pending payment
               </CardTitle>
-              <Button variant="outline" size="sm" onClick={toggleAll}>
-                {selectedSessionIds.size === sessions.length ? "Deselect all" : "Select all"}
+              <Button variant="outline" size="sm" onClick={toggleAll} disabled={payableSessions.length === 0}>
+                {allPayableSelected ? "Deselect all" : "Select all"}
               </Button>
             </div>
           </CardHeader>
@@ -698,10 +747,13 @@ export function MakeDoctorPaymentClient({
               return (
                 <label
                   key={session.sessionId}
-                  className="flex flex-wrap items-center gap-3 p-3 rounded-lg border bg-muted/30 cursor-pointer hover:bg-muted/50"
+                  className={`flex flex-wrap items-center gap-3 p-3 rounded-lg border bg-muted/30 ${
+                    session.payable ? "cursor-pointer hover:bg-muted/50" : "cursor-not-allowed opacity-60"
+                  }`}
                 >
                   <Checkbox
                     checked={isSelected}
+                    disabled={!session.payable}
                     onCheckedChange={() => toggleSession(session.sessionId)}
                   />
                   <span className="font-medium text-sm">
@@ -715,6 +767,9 @@ export function MakeDoctorPaymentClient({
                   <span className="text-muted-foreground text-sm">
                     {session.bookingCount} booking{session.bookingCount !== 1 ? "s" : ""} · {formatLKR(session.totalAmount)}
                   </span>
+                  {session.payable ? null : (
+                    <span className="text-xs text-muted-foreground">Future session</span>
+                  )}
                 </label>
               );
             })}
@@ -842,7 +897,7 @@ export function MakeDoctorPaymentClient({
                         htmlFor="wht"
                         className={`font-normal cursor-pointer ${whtPct === 0 ? "text-muted-foreground cursor-not-allowed" : "text-muted-foreground"}`}
                       >
-                        Apply WHT at {whtPct}%
+                        Apply All WHT at {whtPct}%
                       </Label>
                     </div>
                   </div>
@@ -990,7 +1045,8 @@ export function MakeDoctorPaymentClient({
                 <AlertDialogTitle>Confirm doctor payment</AlertDialogTitle>
                 <AlertDialogDescription>
                   You are about to process the doctor payment for {selectedForPaymentIds.size} booking
-                  {selectedForPaymentIds.size !== 1 ? "s" : ""}. This will create a receipt and update the bookings.
+                  {selectedForPaymentIds.size !== 1 ? "s" : ""}. This will create{" "}
+                  {isBookingSplit ? "two receipts" : "a receipt"} and update the bookings.
                   {payingNum > 0 && Math.abs(payingNum - totalDueForPayment) > 0.005 ? (
                     <>
                       {" "}
@@ -1014,10 +1070,26 @@ export function MakeDoctorPaymentClient({
                     <dt className="text-muted-foreground">Gross (paying this time)</dt>
                     <dd className="tabular-nums font-medium">Rs. {formatLKR(payingNum)}</dd>
                   </div>
+                  {isBookingSplit ? (
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-muted-foreground">
+                        WHT bookings ({splitPlan.whtCount})
+                      </dt>
+                      <dd className="tabular-nums">Rs. {formatLKR(splitWhtGross)}</dd>
+                    </div>
+                  ) : null}
                   {confirmShowsWhtBreakdown ? (
                     <div className="flex justify-between gap-4">
-                      <dt className="text-muted-foreground">Withholding tax ({whtPct}%)</dt>
+                      <dt className="text-muted-foreground">
+                        Withholding tax ({whtPct}%{isBookingSplit ? " of WHT bookings" : ""})
+                      </dt>
                       <dd className="tabular-nums text-muted-foreground">− Rs. {formatLKR(whtAmount)}</dd>
+                    </div>
+                  ) : null}
+                  {isBookingSplit ? (
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-muted-foreground">Without WHT ({splitPlan.rest.length})</dt>
+                      <dd className="tabular-nums">Rs. {formatLKR(splitRestGross)}</dd>
                     </div>
                   ) : null}
                   <div className="flex justify-between gap-4 border-t border-border pt-2 mt-2">

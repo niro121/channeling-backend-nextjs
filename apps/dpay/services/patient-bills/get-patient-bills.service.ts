@@ -56,6 +56,7 @@ function buildWhere(
       { customerName: { contains: keyword, mode: 'insensitive' } },
       { billNumber: { contains: keyword, mode: 'insensitive' } },
       { bxtNumber: { contains: keyword, mode: 'insensitive' } },
+      { mrn: { contains: keyword, mode: 'insensitive' } },
     ];
   }
 

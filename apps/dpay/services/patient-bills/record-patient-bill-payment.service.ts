@@ -8,6 +8,11 @@ import {
 import { parsePaymentSlipDate } from '@/lib/patient-bills/payment-validations';
 import { isUniqueConstraintError } from '@/lib/patient-bills/sequence';
 import { generateReceiptNumber } from './generate-receipt-number.service';
+import { requireActiveShift, postTillJournal } from '@/lib/dpay-shift';
+import { allocatePaymentShares, parsePayableShares } from '@/lib/patient-bills/payable-shares';
+import { activeLineItemWhere } from '@/lib/patient-bills/line-item-status';
+import { isVoidablePaymentReceipt } from '@/lib/receipts/helpers';
+import { openBillApprovalBlockMessage } from '@/services/patient-bill-approval-requests/open-bill-approval.service';
 
 export type RecordPatientBillPaymentResult =
   | {
@@ -74,6 +79,7 @@ function validatePaymentMeta(
   }
 
   if (method === RECEIPT_PAYMENT_METHOD.E_WALLET) {
+    if (!bank) return 'Bank is required for e-wallet payments';
     if (!input.cardReference?.trim()) {
       return 'E-wallet reference is required';
     }
@@ -114,8 +120,8 @@ function buildPaymentMeta(input: RecordPatientBillPaymentInput) {
 
   if (method === RECEIPT_PAYMENT_METHOD.E_WALLET) {
     return {
-      bank: null,
-      bankId: null,
+      bank,
+      bankId,
       cardReference: cardReferenceRaw,
       slipReference: null,
       slipDate: null,
@@ -152,15 +158,41 @@ export async function recordPatientBillPayment(
     return { success: false, message: metaError };
   }
 
+  const approvalBlock = await openBillApprovalBlockMessage(input.billId);
+  if (approvalBlock) return { success: false, message: approvalBlock };
+
+  const shiftGate = await requireActiveShift(createdBy);
+  if (!shiftGate.success) return { success: false, message: shiftGate.message };
+
   try {
     const bill = await prisma.patientBill.findUnique({
       where: { id: input.billId },
       select: {
         id: true,
+        billNumber: true,
         status: true,
         totalAmount: true,
         paidAmount: true,
         outstandingAmount: true,
+        lineItems: {
+          where: { AND: [activeLineItemWhere] },
+          select: {
+            doctorId: true,
+            doctorCode: true,
+            doctorName: true,
+            amount: true,
+            sortOrder: true,
+          },
+        },
+        receipts: {
+          select: {
+            amountPaid: true,
+            status: true,
+            cancelReceiptNumber: true,
+            refundOfReceiptId: true,
+            payableShares: true,
+          },
+        },
       },
     });
 
@@ -172,7 +204,8 @@ export async function recordPatientBillPayment(
       return { success: false, message: 'Cannot record payment on a cancelled bill.' };
     }
 
-    if (bill.status === 'closed') {
+    // A closed bill can only take payments that settle its patient due (the balance left at close).
+    if (bill.status === 'closed' && bill.outstandingAmount <= 0) {
       return { success: false, message: 'Cannot record payment on a closed bill.' };
     }
 
@@ -190,9 +223,19 @@ export async function recordPatientBillPayment(
       };
     }
 
+    const priorShares = bill.receipts
+      .filter(isVoidablePaymentReceipt)
+      .flatMap((receipt) => parsePayableShares(receipt.payableShares));
+    const allocated = allocatePaymentShares(bill.lineItems, priorShares, amountReceived);
+    if (!allocated.success) return allocated;
+
     const newPaidAmount = bill.paidAmount + amountReceived;
     const newOutstandingAmount = Math.max(0, bill.totalAmount - newPaidAmount);
-    const status = computeBillPaymentStatus(newPaidAmount, bill.totalAmount);
+    // Closing is a separate state: paying the patient due on a closed bill must not reopen it.
+    const status =
+      bill.status === 'closed'
+        ? 'closed'
+        : computeBillPaymentStatus(newPaidAmount, bill.totalAmount);
     const providedReceiptNumber = input.receiptNumber?.trim() || null;
     const paymentMeta = buildPaymentMeta(input);
 
@@ -232,6 +275,8 @@ export async function recordPatientBillPayment(
               remarks: input.remarks?.trim() || null,
               outstandingAfter: newOutstandingAmount,
               status: 'active',
+              shiftId: shiftGate.shift.shiftId,
+              payableShares: allocated.shares,
               createdBy: createdBy ?? undefined,
               createdByName: createdByName?.trim() || undefined,
             },
@@ -270,6 +315,35 @@ export async function recordPatientBillPayment(
 
           return created;
         });
+
+        const journal = await postTillJournal({
+          shift: shiftGate.shift,
+          kind: 'patient_payment',
+          referenceId: receipt.id,
+          description: `DPAY payment ${receipt.receiptNumber}`,
+          paymentMethod: input.paymentMethod,
+          shares: allocated.shares,
+        });
+        if (!journal.success) {
+          try {
+            await prisma.patientBillReceipt.delete({ where: { id: receipt.id } });
+            await prisma.patientBill.update({
+              where: { id: bill.id },
+              data: {
+                paidAmount: bill.paidAmount,
+                outstandingAmount: bill.outstandingAmount,
+                status: bill.status,
+              },
+            });
+          } catch (rollbackError) {
+            console.error('recordPatientBillPayment rollback failed', rollbackError);
+            return {
+              success: false,
+              message: `${journal.message} The receipt could not be removed. Do not take this payment again until it is checked.`,
+            };
+          }
+          return { success: false, message: journal.message };
+        }
 
         return {
           success: true,

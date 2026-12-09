@@ -7,22 +7,36 @@ import prisma, { Prisma } from '@/lib/prisma';
 import type { AuditUser } from '@/lib/audit-user';
 import { toAuditUser } from '@/lib/audit-user';
 import { generateRecordCode } from '@/lib/conventions/record-code-generator';
+import { format } from 'date-fns';
 import {
-  computeLeaveApplicationDays,
-  isHalfDaySession,
-  isSameLocalDay
-} from '@/lib/helpers/leave-application-days.helper';
+  addColomboCivilDays,
+  colomboCivilDayUtc,
+  colomboWallTimeToUtc,
+  parseHhMmToMinutes,
+  toColomboDateIso
+} from '@/lib/helpers/attendance/attendance-timezone.helper';
+import { computeLeaveApplicationDays } from '@/lib/helpers/leave-application-days.helper';
+import { syncRosterLeaveFlagsSafely } from '@/services/roster-services/roster-leave-sync.service';
 import { resolveAuthUsers } from '@/lib/helpers/resolve-auth-users.helper';
 import { hasPermission } from '@/lib/permissions';
 import { userTypes } from '@/lib/roles';
 import { formatDate } from '@/lib/utils/date';
 import {
   computeEntitlementRemaining,
-  LEAVE_HALF_DAY_SESSIONS,
+  LEAVE_APPLICATION_DELETABLE_STATUSES,
+  LIEU_SOURCE_LOOKBACK_DAYS,
   type GetLeaveApplicationsParams,
+  type GetLeaveApplicationsReturn,
   type LeaveApplicationPayload,
-  type LeaveApplicationShiftRow
+  type LeaveApplicationRecord,
+  type LeaveApplicationShiftRow,
+  type LeaveLieuSourceDutyRow,
+  type LeaveProcessedDutyRow
 } from '@/types/leave';
+
+const DELETABLE_STATUS_SET = new Set<string>([
+  ...LEAVE_APPLICATION_DELETABLE_STATUSES
+]);
 
 const leaveApplicationPayloadSchema = z
   .object({
@@ -34,46 +48,26 @@ const leaveApplicationPayloadSchema = z
     approverId: z.string().nullable().optional(),
     comment: z.string().nullable().optional(),
     outWithCancel: z.boolean().optional().default(false),
-    isHalfDay: z.boolean().optional().default(false),
-    halfDaySession: z.preprocess(
-      (value) => (value === '' || value === undefined ? null : value),
-      z.enum(LEAVE_HALF_DAY_SESSIONS).nullable().optional()
-    ),
     lieuShiftId: z.string().nullable().optional(),
     lieuShiftLabel: z.string().nullable().optional(),
     entitleSnapshot: z.coerce.number().finite().nullable().optional(),
     utilizedSnapshot: z.coerce.number().finite().nullable().optional(),
     balanceSnapshot: z.coerce.number().finite().nullable().optional(),
+    acknowledgedWarnings: z.boolean().optional().default(false),
     shifts: z
       .array(
         z.object({
           shiftLabel: z.string().min(1),
           from: z.coerce.date(),
           to: z.coerce.date(),
-          shiftDate: z.coerce.date().nullable().optional()
+          shiftDate: z.coerce.date().nullable().optional(),
+          department: z.string().nullable().optional(),
+          allocationId: z.string().nullable().optional()
         })
       )
       .optional()
   })
   .superRefine((data, ctx) => {
-    if (data.isHalfDay) {
-      if (!isHalfDaySession(data.halfDaySession)) {
-        ctx.addIssue({
-          code: 'custom',
-          message: 'Select Morning or Afternoon for half-day leave',
-          path: ['halfDaySession']
-        });
-      }
-      if (!isSameLocalDay(data.fromDate, data.toDate)) {
-        ctx.addIssue({
-          code: 'custom',
-          message: 'Half-day leave must be a single date',
-          path: ['toDate']
-        });
-      }
-      return;
-    }
-
     if (data.toDate < data.fromDate) {
       ctx.addIssue({
         code: 'custom',
@@ -97,7 +91,13 @@ function mapShiftsForWrite(shifts?: LeaveApplicationShiftRow[]) {
     shiftLabel: shift.shiftLabel,
     from: new Date(shift.from),
     to: new Date(shift.to),
-    ...(shift.shiftDate ? { shiftDate: new Date(shift.shiftDate) } : {})
+    ...(shift.shiftDate ? { shiftDate: new Date(shift.shiftDate) } : {}),
+    ...(shift.department?.trim()
+      ? { department: shift.department.trim() }
+      : {}),
+    ...(shift.allocationId?.trim()
+      ? { allocationId: shift.allocationId.trim() }
+      : {})
   }));
 }
 
@@ -111,15 +111,10 @@ function deriveShiftDate(record: {
 
 function mapApplicationRecord(record: any) {
   const days = Number(record.days ?? 0);
-  const halfDaySession =
-    record.halfDaySession === 'AM' || record.halfDaySession === 'PM'
-      ? record.halfDaySession
-      : null;
   return {
     ...record,
     leaveType: record.leaveType?.name ?? record.leaveTypeName ?? '',
     leaveTypeId: record.leaveTypeId,
-    allowHalfDay: Boolean(record.leaveType?.allowHalfDay),
     staffName: record.staff?.name ?? record.staffName ?? '',
     staffCode: record.staff?.code ?? record.staffCode ?? '',
     fromDate: formatDate(record.fromDate),
@@ -132,8 +127,6 @@ function mapApplicationRecord(record: any) {
     approverId: record.approverId ?? null,
     approverName: record.approverName ?? '',
     comment: record.comment ?? null,
-    halfDaySession,
-    isHalfDay: days === 0.5 || Boolean(halfDaySession),
     days
   };
 }
@@ -188,15 +181,155 @@ function buildApplicationWhere(
   return where;
 }
 
-async function resolveApproverName(
-  approverId?: string | null
-): Promise<string | null> {
-  if (!approverId) return null;
-  const user = await authPrisma.user.findUnique({
-    where: { id: approverId },
-    select: { id: true, name: true }
+type LeaveDbClient = Prisma.TransactionClient | typeof prisma;
+
+async function getCoveringEntitlementAvailability(
+  params: {
+    staffId: string;
+    leaveTypeId: string;
+    fromDate: Date;
+    toDate: Date;
+    excludeApplicationId?: string;
+  },
+  db: LeaveDbClient = prisma
+): Promise<{
+  entitlement: {
+    id: string;
+    entitled: number;
+    carryForward: number;
+    used: number;
+    remaining: number;
+    fromDate: Date;
+    toDate: Date;
+  } | null;
+  pendingReserved: number;
+  available: number;
+}> {
+  const entitlement = await db.leaveEntitlement.findFirst({
+    where: {
+      staffId: params.staffId,
+      leaveTypeId: params.leaveTypeId,
+      status: { in: ['active', 'pending'] },
+      fromDate: { lte: params.toDate },
+      toDate: { gte: params.fromDate }
+    },
+    orderBy: { fromDate: 'desc' },
+    select: {
+      id: true,
+      entitled: true,
+      carryForward: true,
+      used: true,
+      remaining: true,
+      fromDate: true,
+      toDate: true
+    }
   });
-  return user?.name ?? null;
+
+  if (!entitlement) {
+    return { entitlement: null, pendingReserved: 0, available: 0 };
+  }
+
+  const pendingApps = await db.leaveApplication.findMany({
+    where: {
+      staffId: params.staffId,
+      leaveTypeId: params.leaveTypeId,
+      status: 'pending',
+      ...(params.excludeApplicationId
+        ? { id: { not: params.excludeApplicationId } }
+        : {}),
+      fromDate: { lte: entitlement.toDate },
+      toDate: { gte: entitlement.fromDate }
+    },
+    select: { days: true }
+  });
+
+  const pendingReserved = pendingApps.reduce(
+    (sum, row) => sum + Number(row.days ?? 0),
+    0
+  );
+  const available = Math.max(0, entitlement.remaining - pendingReserved);
+
+  return { entitlement, pendingReserved, available };
+}
+
+function insufficientBalanceError(
+  required: number,
+  available: number,
+  remaining: number,
+  pendingReserved: number
+) {
+  const pendingNote =
+    pendingReserved > 0
+      ? ` (${remaining} remaining minus ${pendingReserved} reserved by other pending applications)`
+      : '';
+  return {
+    success: false as const,
+    error: {
+      message: `Insufficient leave balance (available ${available}, required ${required})${pendingNote}`,
+      issues: {
+        toDate: [
+          `Requested ${required} day(s) exceeds available balance (${available}).`
+        ],
+        fromDate: [
+          `Requested ${required} day(s) exceeds available balance (${available}).`
+        ]
+      }
+    }
+  };
+}
+
+/**
+ * Soft warn when published/amended roster duties already exist in the leave
+ * range (approve / auto-approve). Pass acknowledgedWarnings to continue.
+ */
+async function assertPublishedDutySoftWarn(input: {
+  staffId: string;
+  fromDate: Date;
+  toDate: Date;
+  acknowledgedWarnings?: boolean;
+}): Promise<
+  | { ok: true }
+  | {
+      ok: false;
+      requiresAck: true;
+      message: string;
+      softWarnings: string[];
+    }
+> {
+  if (input.acknowledgedWarnings) {
+    return { ok: true };
+  }
+
+  const duties = await listPublishedDutiesForLeavePeriod({
+    staffId: input.staffId,
+    fromDate: input.fromDate,
+    toDate: input.toDate
+  });
+
+  if (!duties.success) {
+    return { ok: true };
+  }
+
+  const count = duties.data?.length ?? 0;
+  if (count === 0) {
+    return { ok: true };
+  }
+
+  const message =
+    count === 1
+      ? 'This staff member already has 1 published duty in the leave date range. Continue approving leave anyway? If they work, cancel the leave later to restore entitlement.'
+      : `This staff member already has ${count} published duties in the leave date range. Continue approving leave anyway? If they work, cancel the leave later to restore entitlement.`;
+
+  return {
+    ok: false,
+    requiresAck: true,
+    message,
+    softWarnings: [message]
+  };
+}
+
+function isDeletableLeaveApplicationStatus(status: string | null | undefined) {
+  return DELETABLE_STATUS_SET.has(String(status ?? ''));
 }
 
 export async function getLeaveApplications(
@@ -236,7 +369,7 @@ export async function getLeaveApplications(
         orderBy: [{ createdAt: 'desc' }],
         include: {
           leaveType: {
-            select: { id: true, name: true, code: true, allowHalfDay: true }
+            select: { id: true, name: true, code: true }
           },
           staff: { select: { id: true, name: true, code: true } }
         }
@@ -262,41 +395,57 @@ export async function getLeaveApplications(
   }
 }
 
-export async function getLeaveApplicationsForExport(
-  params: Omit<GetLeaveApplicationsParams, 'page' | 'limit'>
-): Promise<{
-  success: boolean;
-  data?: any[];
-  message?: string;
-  error?: { message?: string };
-}> {
+export async function getLeaveApplicationsForExport({
+  staffId,
+  leaveTypeId,
+  approverId,
+  fromDate,
+  toDate,
+  dateSearchBy,
+  outWithCancel
+}: {
+  staffId?: string;
+  leaveTypeId?: string;
+  approverId?: string;
+  fromDate?: string;
+  toDate?: string;
+  dateSearchBy?: string;
+  outWithCancel?: string;
+}): Promise<GetLeaveApplicationsReturn> {
   try {
-    const where = buildApplicationWhere(params);
-    const exportLimit =
-      Number.parseInt(process.env.EXPORT_LIMIT ?? '1000', 10) || 1000;
+    const where = buildApplicationWhere({
+      staffId,
+      leaveTypeId,
+      approverId,
+      fromDate,
+      toDate,
+      dateSearchBy,
+      outWithCancel
+    });
+
     const records = await prisma.leaveApplication.findMany({
       where,
       orderBy: [{ createdAt: 'desc' }],
-      take: exportLimit,
       include: {
         leaveType: {
-          select: { id: true, name: true, code: true, allowHalfDay: true }
+          select: { id: true, name: true, code: true }
         },
         staff: { select: { id: true, name: true, code: true } }
       }
     });
-    const withUsers = await resolveAuthUsers(records);
+
+    const recordsWithUsers = await resolveAuthUsers(records);
+    const data = recordsWithUsers.map(
+      mapApplicationRecord
+    ) as LeaveApplicationRecord[];
+
     return {
-      success: true,
-      data: withUsers.map(mapApplicationRecord),
-      message: 'Leave applications export fetched successfully'
+      data,
+      totalRecords: data.length
     };
-  } catch (error: any) {
-    console.error('getLeaveApplicationsForExport error:', error);
-    return {
-      success: false,
-      error: { message: error.message || 'Failed to export leave applications' }
-    };
+  } catch (error) {
+    console.error('getLeaveApplicationsForExport error', error);
+    throw new Error('Error getting data');
   }
 }
 
@@ -315,7 +464,7 @@ export async function getLeaveApplicationById(id: string): Promise<{
       where: { id },
       include: {
         leaveType: {
-          select: { id: true, name: true, code: true, allowHalfDay: true }
+          select: { id: true, name: true, code: true }
         },
         staff: { select: { id: true, name: true, code: true } }
       }
@@ -350,7 +499,13 @@ export async function createLeaveApplication(
   success: boolean;
   data?: any;
   message?: string;
-  error?: { message?: string; issues?: Record<string, string[]> };
+  autoApproved?: boolean;
+  error?: {
+    message?: string;
+    issues?: Record<string, string[]>;
+    requiresAck?: boolean;
+    softWarnings?: string[];
+  };
 }> {
   try {
     const parsed = leaveApplicationPayloadSchema.safeParse(payload);
@@ -377,7 +532,13 @@ export async function createLeaveApplication(
       }),
       prisma.leaveType.findUnique({
         where: { id: data.leaveTypeId },
-        select: { id: true, status: true, allowHalfDay: true, name: true }
+        select: {
+          id: true,
+          status: true,
+          isLieuLeave: true,
+          requiresApproval: true,
+          name: true
+        }
       })
     ]);
 
@@ -421,28 +582,26 @@ export async function createLeaveApplication(
       };
     }
 
-    if (data.isHalfDay && !leaveType.allowHalfDay) {
+    const lieuTypeCheck = assertLieuLeaveTypeRules({
+      isLieuLeave: Boolean(leaveType.isLieuLeave),
+      lieuShiftId: data.lieuShiftId
+    });
+    if (!lieuTypeCheck.ok) {
       return {
         success: false,
         error: {
-          message: 'Half-day leave is not allowed for this leave type',
-          issues: { isHalfDay: ['Half-day leave is not allowed for this type'] }
+          message: lieuTypeCheck.message,
+          issues: lieuTypeCheck.issues
         }
       };
     }
 
     const leaveFromDate = data.fromDate;
-    const leaveToDate = data.isHalfDay ? data.fromDate : data.toDate;
-    const halfDaySession = data.isHalfDay
-      ? (data.halfDaySession ?? null)
-      : null;
+    const leaveToDate = data.toDate;
 
     const days = computeLeaveApplicationDays({
       fromDate: leaveFromDate,
-      toDate: leaveToDate,
-      isHalfDay: data.isHalfDay,
-      allowHalfDay: leaveType.allowHalfDay,
-      halfDaySession
+      toDate: leaveToDate
     });
 
     if (days <= 0) {
@@ -453,6 +612,38 @@ export async function createLeaveApplication(
           issues: { toDate: ['Leave duration must be greater than 0'] }
         }
       };
+    }
+
+    const availability = await getCoveringEntitlementAvailability({
+      staffId: data.staffId,
+      leaveTypeId: data.leaveTypeId,
+      fromDate: leaveFromDate,
+      toDate: leaveToDate
+    });
+    if (!availability.entitlement) {
+      return {
+        success: false,
+        error: {
+          message:
+            'No covering leave entitlement found for this staff, leave type, and dates',
+          issues: {
+            leaveTypeId: [
+              'No leave entitlement covers this leave type and date range'
+            ],
+            fromDate: [
+              'No leave entitlement covers this leave type and date range'
+            ]
+          }
+        }
+      };
+    }
+    if (days > availability.available) {
+      return insufficientBalanceError(
+        days,
+        availability.available,
+        availability.entitlement.remaining,
+        availability.pendingReserved
+      );
     }
 
     const generated = await generateRecordCode(staff.code);
@@ -468,57 +659,170 @@ export async function createLeaveApplication(
       };
     }
 
-    const approverName = await resolveApproverName(data.approverId);
-    if (data.approverId && !approverName) {
+    const shifts = mapShiftsForWrite(data.shifts as LeaveApplicationShiftRow[]);
+
+    const lieuCheck = await assertLieuShiftEligible({
+      staffId: data.staffId,
+      fromDate: leaveFromDate,
+      lieuShiftId: data.lieuShiftId,
+      lieuShiftLabel: data.lieuShiftLabel
+    });
+    if (!lieuCheck.ok) {
       return {
         success: false,
         error: {
-          message: 'Approver not found',
-          issues: { approverId: ['Selected approver was not found'] }
+          message: lieuCheck.message,
+          issues: { lieuShiftId: [lieuCheck.message] }
         }
       };
     }
 
-    const shifts = mapShiftsForWrite(data.shifts as LeaveApplicationShiftRow[]);
+    const requiresApproval = leaveType.requiresApproval !== false;
+    const autoApprove = !requiresApproval;
 
-    const record = await prisma.leaveApplication.create({
-      data: {
-        formNumber: generated.code,
+    if (autoApprove) {
+      if (!auditUser?.id) {
+        return {
+          success: false,
+          error: {
+            message:
+              'User identity is required to auto-approve leave that does not require approval'
+          }
+        };
+      }
+
+      const dutyWarn = await assertPublishedDutySoftWarn({
         staffId: data.staffId,
-        leaveTypeId: data.leaveTypeId,
         fromDate: leaveFromDate,
         toDate: leaveToDate,
-        days,
-        halfDaySession,
-        requestedDate: data.requestedDate ?? new Date(),
-        approverId: data.approverId || null,
-        approverName: approverName,
-        status: 'pending',
-        outWithCancel: data.outWithCancel ?? false,
-        comment: data.comment ?? null,
-        lieuShiftId: data.lieuShiftId ?? null,
-        lieuShiftLabel: data.lieuShiftLabel ?? null,
-        entitleSnapshot: data.entitleSnapshot ?? null,
-        utilizedSnapshot: data.utilizedSnapshot ?? null,
-        balanceSnapshot: data.balanceSnapshot ?? null,
-        shifts,
-        ...(auditUser?.id && {
-          createdBy: auditUser.id,
-          updatedBy: auditUser.id
-        })
-      },
-      include: {
-        leaveType: {
-          select: { id: true, name: true, code: true, allowHalfDay: true }
-        },
-        staff: { select: { id: true, name: true, code: true } }
+        acknowledgedWarnings: Boolean(data.acknowledgedWarnings)
+      });
+      if (!dutyWarn.ok) {
+        return {
+          success: false,
+          error: {
+            message: dutyWarn.message,
+            requiresAck: true,
+            softWarnings: dutyWarn.softWarnings
+          }
+        };
       }
+    }
+
+    const createData = {
+      formNumber: generated.code,
+      staffId: data.staffId,
+      leaveTypeId: data.leaveTypeId,
+      fromDate: leaveFromDate,
+      toDate: leaveToDate,
+      days,
+      requestedDate: data.requestedDate ?? new Date(),
+      outWithCancel: data.outWithCancel ?? false,
+      comment: data.comment ?? null,
+      lieuShiftId: lieuCheck.lieuShiftId,
+      lieuShiftLabel: lieuCheck.lieuShiftLabel,
+      entitleSnapshot: data.entitleSnapshot ?? null,
+      utilizedSnapshot: data.utilizedSnapshot ?? null,
+      balanceSnapshot: data.balanceSnapshot ?? null,
+      shifts,
+      ...(auditUser?.id && {
+        createdBy: auditUser.id,
+        updatedBy: auditUser.id
+      })
+    };
+
+    if (!autoApprove) {
+      const record = await prisma.leaveApplication.create({
+        data: {
+          ...createData,
+          approverId: null,
+          approverName: null,
+          status: 'pending'
+        },
+        include: {
+          leaveType: {
+            select: { id: true, name: true, code: true }
+          },
+          staff: { select: { id: true, name: true, code: true } }
+        }
+      });
+
+      return {
+        success: true,
+        data: mapApplicationRecord(record),
+        autoApproved: false,
+        message: 'Leave application created successfully'
+      };
+    }
+
+    const autoResult = await prisma.$transaction(async (tx) => {
+      const availabilityTx = await getCoveringEntitlementAvailability(
+        {
+          staffId: data.staffId,
+          leaveTypeId: data.leaveTypeId,
+          fromDate: leaveFromDate,
+          toDate: leaveToDate
+        },
+        tx
+      );
+      if (!availabilityTx.entitlement) {
+        return {
+          ok: false as const,
+          message:
+            'No covering leave entitlement found for this staff, leave type, and dates'
+        };
+      }
+      if (days > availabilityTx.available) {
+        return {
+          ok: false as const,
+          message: `Insufficient leave balance (available ${availabilityTx.available}, required ${days})`
+        };
+      }
+
+      const entitlement = availabilityTx.entitlement;
+      const used = entitlement.used + days;
+      const remaining = computeEntitlementRemaining(
+        entitlement.entitled,
+        entitlement.carryForward,
+        used
+      );
+
+      await tx.leaveEntitlement.update({
+        where: { id: entitlement.id },
+        data: { used, remaining }
+      });
+
+      const record = await tx.leaveApplication.create({
+        data: {
+          ...createData,
+          status: 'approved',
+          approverId: auditUser!.id,
+          approverName: auditUser!.name ?? null,
+          approvedAt: new Date()
+        },
+        include: {
+          leaveType: {
+            select: { id: true, name: true, code: true }
+          },
+          staff: { select: { id: true, name: true, code: true } }
+        }
+      });
+
+      return { ok: true as const, record };
     });
+
+    if (!autoResult.ok) {
+      return {
+        success: false,
+        error: { message: autoResult.message }
+      };
+    }
 
     return {
       success: true,
-      data: mapApplicationRecord(record),
-      message: 'Leave application created successfully'
+      data: mapApplicationRecord(autoResult.record),
+      autoApproved: true,
+      message: 'Leave application created and auto-approved successfully'
     };
   } catch (error: any) {
     console.error('createLeaveApplication error:', error);
@@ -592,7 +896,11 @@ export async function updateLeaveApplication(
       }),
       prisma.leaveType.findUnique({
         where: { id: data.leaveTypeId },
-        select: { id: true, status: true, allowHalfDay: true }
+        select: {
+          id: true,
+          status: true,
+          isLieuLeave: true
+        }
       })
     ]);
 
@@ -616,28 +924,26 @@ export async function updateLeaveApplication(
       };
     }
 
-    if (data.isHalfDay && !leaveType.allowHalfDay) {
+    const lieuTypeCheck = assertLieuLeaveTypeRules({
+      isLieuLeave: Boolean(leaveType.isLieuLeave),
+      lieuShiftId: data.lieuShiftId
+    });
+    if (!lieuTypeCheck.ok) {
       return {
         success: false,
         error: {
-          message: 'Half-day leave is not allowed for this leave type',
-          issues: { isHalfDay: ['Half-day leave is not allowed for this type'] }
+          message: lieuTypeCheck.message,
+          issues: lieuTypeCheck.issues
         }
       };
     }
 
     const leaveFromDate = data.fromDate;
-    const leaveToDate = data.isHalfDay ? data.fromDate : data.toDate;
-    const halfDaySession = data.isHalfDay
-      ? (data.halfDaySession ?? null)
-      : null;
+    const leaveToDate = data.toDate;
 
     const days = computeLeaveApplicationDays({
       fromDate: leaveFromDate,
-      toDate: leaveToDate,
-      isHalfDay: data.isHalfDay,
-      allowHalfDay: leaveType.allowHalfDay,
-      halfDaySession
+      toDate: leaveToDate
     });
 
     if (days <= 0) {
@@ -650,21 +956,60 @@ export async function updateLeaveApplication(
       };
     }
 
-    const approverName = await resolveApproverName(data.approverId);
-    if (data.approverId && !approverName) {
+    const availability = await getCoveringEntitlementAvailability({
+      staffId: data.staffId,
+      leaveTypeId: data.leaveTypeId,
+      fromDate: leaveFromDate,
+      toDate: leaveToDate,
+      excludeApplicationId: id
+    });
+    if (!availability.entitlement) {
       return {
         success: false,
         error: {
-          message: 'Approver not found',
-          issues: { approverId: ['Selected approver was not found'] }
+          message:
+            'No covering leave entitlement found for this staff, leave type, and dates',
+          issues: {
+            leaveTypeId: [
+              'No leave entitlement covers this leave type and date range'
+            ],
+            fromDate: [
+              'No leave entitlement covers this leave type and date range'
+            ]
+          }
         }
       };
+    }
+    if (days > availability.available) {
+      return insufficientBalanceError(
+        days,
+        availability.available,
+        availability.entitlement.remaining,
+        availability.pendingReserved
+      );
     }
 
     const shifts =
       data.shifts !== undefined
         ? mapShiftsForWrite(data.shifts as LeaveApplicationShiftRow[])
         : undefined;
+
+    const lieuCheck = await assertLieuShiftEligible({
+      staffId: data.staffId,
+      fromDate: leaveFromDate,
+      lieuShiftId: data.lieuShiftId,
+      lieuShiftLabel: data.lieuShiftLabel,
+      excludeApplicationId: id
+    });
+    if (!lieuCheck.ok) {
+      return {
+        success: false,
+        error: {
+          message: lieuCheck.message,
+          issues: { lieuShiftId: [lieuCheck.message] }
+        }
+      };
+    }
 
     const record = await prisma.leaveApplication.update({
       where: { id },
@@ -674,14 +1019,12 @@ export async function updateLeaveApplication(
         fromDate: leaveFromDate,
         toDate: leaveToDate,
         days,
-        halfDaySession,
         requestedDate: data.requestedDate ?? existing.requestedDate,
-        approverId: data.approverId || null,
-        approverName: approverName,
+        // Do not overwrite leave-management approver from the application form.
         outWithCancel: data.outWithCancel ?? false,
         comment: data.comment ?? null,
-        lieuShiftId: data.lieuShiftId ?? null,
-        lieuShiftLabel: data.lieuShiftLabel ?? null,
+        lieuShiftId: lieuCheck.lieuShiftId,
+        lieuShiftLabel: lieuCheck.lieuShiftLabel,
         ...(data.entitleSnapshot !== undefined && {
           entitleSnapshot: data.entitleSnapshot
         }),
@@ -696,7 +1039,7 @@ export async function updateLeaveApplication(
       },
       include: {
         leaveType: {
-          select: { id: true, name: true, code: true, allowHalfDay: true }
+          select: { id: true, name: true, code: true }
         },
         staff: { select: { id: true, name: true, code: true } }
       }
@@ -740,6 +1083,18 @@ export async function deleteLeaveApplication(id: string): Promise<{
       };
     }
 
+    if (!isDeletableLeaveApplicationStatus(existing.status)) {
+      return {
+        success: false,
+        error: {
+          message:
+            existing.status === 'approved'
+              ? 'Approved leave cannot be deleted. Cancel it first to restore entitlement usage.'
+              : `Cannot delete a leave application with status "${existing.status}"`
+        }
+      };
+    }
+
     await prisma.leaveApplication.delete({ where: { id } });
     return {
       success: true,
@@ -766,12 +1121,17 @@ export async function deleteLeaveApplication(id: string): Promise<{
  */
 export async function approveLeaveApplication(
   id: string,
-  user?: AuditUser
+  user?: AuditUser,
+  options?: { acknowledgedWarnings?: boolean }
 ): Promise<{
   success: boolean;
   data?: any;
   message?: string;
-  error?: { message?: string };
+  error?: {
+    message?: string;
+    requiresAck?: boolean;
+    softWarnings?: string[];
+  };
 }> {
   try {
     if (!id) {
@@ -783,6 +1143,48 @@ export async function approveLeaveApplication(
       return {
         success: false,
         error: { message: 'Approver identity is required' }
+      };
+    }
+
+    const existingForWarn = await prisma.leaveApplication.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        status: true,
+        staffId: true,
+        fromDate: true,
+        toDate: true
+      }
+    });
+    if (!existingForWarn) {
+      return {
+        success: false,
+        error: { message: 'Leave application not found' }
+      };
+    }
+    if (existingForWarn.status !== 'pending') {
+      return {
+        success: false,
+        error: {
+          message: `Cannot approve an application with status "${existingForWarn.status}"`
+        }
+      };
+    }
+
+    const dutyWarn = await assertPublishedDutySoftWarn({
+      staffId: existingForWarn.staffId,
+      fromDate: existingForWarn.fromDate,
+      toDate: existingForWarn.toDate,
+      acknowledgedWarnings: Boolean(options?.acknowledgedWarnings)
+    });
+    if (!dutyWarn.ok) {
+      return {
+        success: false,
+        error: {
+          message: dutyWarn.message,
+          requiresAck: true,
+          softWarnings: dutyWarn.softWarnings
+        }
       };
     }
 
@@ -798,25 +1200,6 @@ export async function approveLeaveApplication(
         };
       }
 
-      const entitlement = await tx.leaveEntitlement.findFirst({
-        where: {
-          staffId: existing.staffId,
-          leaveTypeId: existing.leaveTypeId,
-          status: { in: ['active', 'pending'] },
-          fromDate: { lte: existing.toDate },
-          toDate: { gte: existing.fromDate }
-        },
-        orderBy: { fromDate: 'desc' }
-      });
-
-      if (!entitlement) {
-        return {
-          ok: false as const,
-          message:
-            'No covering leave entitlement found for this staff, leave type, and dates'
-        };
-      }
-
       const days = Number(existing.days ?? 0);
       if (days <= 0) {
         return {
@@ -825,13 +1208,37 @@ export async function approveLeaveApplication(
         };
       }
 
-      if (entitlement.remaining < days) {
+      const availability = await getCoveringEntitlementAvailability(
+        {
+          staffId: existing.staffId,
+          leaveTypeId: existing.leaveTypeId,
+          fromDate: existing.fromDate,
+          toDate: existing.toDate,
+          excludeApplicationId: id
+        },
+        tx
+      );
+
+      if (!availability.entitlement) {
         return {
           ok: false as const,
-          message: `Insufficient leave balance (remaining ${entitlement.remaining}, required ${days})`
+          message:
+            'No covering leave entitlement found for this staff, leave type, and dates'
         };
       }
 
+      if (days > availability.available) {
+        const pendingNote =
+          availability.pendingReserved > 0
+            ? ` (${availability.entitlement.remaining} remaining minus ${availability.pendingReserved} reserved by other pending applications)`
+            : '';
+        return {
+          ok: false as const,
+          message: `Insufficient leave balance (available ${availability.available}, required ${days})${pendingNote}`
+        };
+      }
+
+      const entitlement = availability.entitlement;
       const used = entitlement.used + days;
       const remaining = computeEntitlementRemaining(
         entitlement.entitled,
@@ -855,7 +1262,7 @@ export async function approveLeaveApplication(
         },
         include: {
           leaveType: {
-            select: { id: true, name: true, code: true, allowHalfDay: true }
+            select: { id: true, name: true, code: true }
           },
           staff: { select: { id: true, name: true, code: true } }
         }
@@ -867,6 +1274,12 @@ export async function approveLeaveApplication(
     if (!result.ok) {
       return { success: false, error: { message: result.message } };
     }
+
+    await syncRosterLeaveFlagsSafely({
+      staffId: result.record.staffId,
+      fromDate: result.record.fromDate,
+      toDate: result.record.toDate
+    });
 
     return {
       success: true,
@@ -936,7 +1349,7 @@ export async function rejectLeaveApplication(
       },
       include: {
         leaveType: {
-          select: { id: true, name: true, code: true, allowHalfDay: true }
+          select: { id: true, name: true, code: true }
         },
         staff: { select: { id: true, name: true, code: true } }
       }
@@ -1036,7 +1449,7 @@ export async function cancelLeaveApplication(
         },
         include: {
           leaveType: {
-            select: { id: true, name: true, code: true, allowHalfDay: true }
+            select: { id: true, name: true, code: true }
           },
           staff: { select: { id: true, name: true, code: true } }
         }
@@ -1048,6 +1461,12 @@ export async function cancelLeaveApplication(
     if (!result.ok) {
       return { success: false, error: { message: result.message } };
     }
+
+    await syncRosterLeaveFlagsSafely({
+      staffId: result.record.staffId,
+      fromDate: result.record.fromDate,
+      toDate: result.record.toDate
+    });
 
     return {
       success: true,
@@ -1074,8 +1493,41 @@ export async function deleteLeaveApplications(ids: string[]): Promise<{
       return { success: false, error: { message: 'No applications selected' } };
     }
 
+    const rows = await prisma.leaveApplication.findMany({
+      where: { id: { in: uniqueIds } },
+      select: { id: true, status: true, formNumber: true }
+    });
+
+    if (rows.length !== uniqueIds.length) {
+      return {
+        success: false,
+        error: { message: 'One or more leave applications were not found' }
+      };
+    }
+
+    const blocked = rows.filter(
+      (row) => !isDeletableLeaveApplicationStatus(row.status)
+    );
+    if (blocked.length > 0) {
+      const approvedCount = blocked.filter(
+        (row) => row.status === 'approved'
+      ).length;
+      return {
+        success: false,
+        error: {
+          message:
+            approvedCount > 0
+              ? `Cannot delete ${approvedCount} approved application(s). Cancel approved leave first, or select only pending, rejected, or cancelled rows.`
+              : `Cannot delete ${blocked.length} application(s) with status that is not pending, rejected, or cancelled.`
+        }
+      };
+    }
+
     await prisma.leaveApplication.deleteMany({
-      where: { id: { in: uniqueIds } }
+      where: {
+        id: { in: uniqueIds },
+        status: { in: [...LEAVE_APPLICATION_DELETABLE_STATUSES] }
+      }
     });
 
     return {
@@ -1095,7 +1547,10 @@ export async function deleteLeaveApplications(ids: string[]): Promise<{
 
 export type LeaveApproverOption = { id: string; name: string };
 
-/** Auth users who can act as leave approvers (admin or leave-application/leave-management edit). */
+/**
+ * Auth users who can approve leave (for filters / leave management identity).
+ * Application form shows approver read-only after approval.
+ */
 export async function getLeaveApproverOptions(): Promise<{
   success: boolean;
   data?: LeaveApproverOption[];
@@ -1144,18 +1599,22 @@ export async function getLeaveApproverOptions(): Promise<{
   }
 }
 
-/** Snapshot for Recalculate: covering entitlement for staff + type + leave dates. */
+/** Snapshot for covering entitlement for staff + type + leave dates. */
 export async function getLeaveApplicationBalanceSnapshot(params: {
   staffId: string;
   leaveTypeId: string;
   fromDate: Date | string;
   toDate: Date | string;
+  excludeApplicationId?: string;
 }): Promise<{
   success: boolean;
   data?: {
     entitle: number;
     utilized: number;
     balance: number;
+    pendingReserved: number;
+    available: number;
+    hasEntitlement: boolean;
   };
   message?: string;
   error?: { message?: string };
@@ -1172,34 +1631,50 @@ export async function getLeaveApplicationBalanceSnapshot(params: {
     ) {
       return {
         success: true,
-        data: { entitle: 0, utilized: 0, balance: 0 }
+        data: {
+          entitle: 0,
+          utilized: 0,
+          balance: 0,
+          pendingReserved: 0,
+          available: 0,
+          hasEntitlement: false
+        }
       };
     }
 
-    const entitlement = await prisma.leaveEntitlement.findFirst({
-      where: {
-        staffId: params.staffId,
-        leaveTypeId: params.leaveTypeId,
-        status: { in: ['active', 'pending'] },
-        fromDate: { lte: toDate },
-        toDate: { gte: fromDate }
-      },
-      orderBy: { fromDate: 'desc' }
+    const availability = await getCoveringEntitlementAvailability({
+      staffId: params.staffId,
+      leaveTypeId: params.leaveTypeId,
+      fromDate,
+      toDate,
+      excludeApplicationId: params.excludeApplicationId
     });
 
-    if (!entitlement) {
+    if (!availability.entitlement) {
       return {
         success: true,
-        data: { entitle: 0, utilized: 0, balance: 0 }
+        data: {
+          entitle: 0,
+          utilized: 0,
+          balance: 0,
+          pendingReserved: 0,
+          available: 0,
+          hasEntitlement: false
+        }
       };
     }
 
     return {
       success: true,
       data: {
-        entitle: entitlement.entitled + entitlement.carryForward,
-        utilized: entitlement.used,
-        balance: entitlement.remaining
+        entitle:
+          availability.entitlement.entitled +
+          availability.entitlement.carryForward,
+        utilized: availability.entitlement.used,
+        balance: availability.entitlement.remaining,
+        pendingReserved: availability.pendingReserved,
+        available: availability.available,
+        hasEntitlement: true
       }
     };
   } catch (error: any) {
@@ -1209,4 +1684,446 @@ export async function getLeaveApplicationBalanceSnapshot(params: {
       error: { message: error.message || 'Failed to recalculate leave balance' }
     };
   }
+}
+
+function formatDutyShiftLabel(shiftType: {
+  code?: string | null;
+  name?: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+}): string {
+  const code = shiftType.code?.trim() ?? '';
+  const name = shiftType.name?.trim() ?? '';
+  const base =
+    code && name ? `${code} — ${name}` : code || name || 'Shift';
+  const start = shiftType.startTime?.trim() ?? '';
+  const end = shiftType.endTime?.trim() ?? '';
+  if (start && end) return `${base} (${start}–${end})`;
+  return base;
+}
+
+function dutyWindowFromAllocation(input: {
+  date: Date;
+  startTime: string;
+  endTime: string;
+}): { from: Date; to: Date } {
+  const civilDay = colomboCivilDayUtc(input.date);
+  const startMins = parseHhMmToMinutes(input.startTime) ?? 0;
+  const endMins = parseHhMmToMinutes(input.endTime);
+  const startHours = Math.floor(startMins / 60);
+  const startMinutes = startMins % 60;
+  const from = colomboWallTimeToUtc(civilDay, startHours, startMinutes);
+
+  if (endMins == null) {
+    return { from, to: from };
+  }
+
+  // Overnight: end <= start → end is next civil day.
+  const overnight = endMins <= startMins;
+  const endCivil = overnight
+    ? new Date(civilDay.getTime() + 24 * 60 * 60 * 1000)
+    : civilDay;
+  const endHours = Math.floor(endMins / 60);
+  const endMinutes = endMins % 60;
+  const to = colomboWallTimeToUtc(endCivil, endHours, endMinutes);
+  return { from, to };
+}
+
+/**
+ * Process Shift: read published/amended RosterAllocation duties for staff
+ * over the leave date range. Snapshot-only — does not mutate roster.
+ */
+export async function listPublishedDutiesForLeavePeriod(params: {
+  staffId: string;
+  fromDate: Date | string;
+  toDate: Date | string;
+}): Promise<{
+  success: boolean;
+  data?: LeaveProcessedDutyRow[];
+  error?: { message?: string };
+}> {
+  try {
+    const staffId = params.staffId?.trim();
+    const fromDate = new Date(params.fromDate);
+    const toDate = new Date(params.toDate);
+
+    if (!staffId) {
+      return {
+        success: false,
+        error: { message: 'Select staff before processing shifts.' }
+      };
+    }
+    if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+      return {
+        success: false,
+        error: { message: 'Set leave date(s) before processing shifts.' }
+      };
+    }
+
+    const fromUtc = colomboCivilDayUtc(fromDate);
+    const toUtc = colomboCivilDayUtc(toDate);
+    const rangeStart = fromUtc <= toUtc ? fromUtc : toUtc;
+    const rangeEnd = fromUtc <= toUtc ? toUtc : fromUtc;
+
+    const rows = await prisma.rosterAllocation.findMany({
+      where: {
+        staffId,
+        status: { in: ['published', 'amended'] },
+        date: { gte: rangeStart, lte: rangeEnd }
+      },
+      include: {
+        shiftType: {
+          select: {
+            code: true,
+            name: true,
+            startTime: true,
+            endTime: true
+          }
+        },
+        dutyLocationDepartment: {
+          select: { id: true, name: true }
+        }
+      },
+      orderBy: [{ date: 'asc' }, { staffName: 'asc' }]
+    });
+
+    // RosterAllocation.department often stores Department ObjectId (same as Shift Assignment).
+    const departmentIds = [
+      ...new Set(
+        rows
+          .map((row) => row.department?.trim())
+          .filter((value): value is string => Boolean(value))
+      )
+    ];
+    const departmentNameById = new Map(
+      departmentIds.length
+        ? (
+            await prisma.department.findMany({
+              where: { id: { in: departmentIds } },
+              select: { id: true, name: true }
+            })
+          ).map((dept) => [dept.id, dept.name] as const)
+        : []
+    );
+
+    const duties: LeaveProcessedDutyRow[] = [];
+    for (const row of rows) {
+      const startTime = row.shiftType?.startTime?.trim() ?? '';
+      const endTime = row.shiftType?.endTime?.trim() ?? '';
+
+      const { from, to } = dutyWindowFromAllocation({
+        date: row.date,
+        startTime: startTime || '00:00',
+        endTime: endTime || startTime || '00:00'
+      });
+
+      const rawDepartment = row.department?.trim() ?? '';
+      const departmentName =
+        (rawDepartment
+          ? departmentNameById.get(rawDepartment) ?? rawDepartment
+          : '') ||
+        row.dutyLocationDepartment?.name?.trim() ||
+        '';
+
+      duties.push({
+        allocationId: row.id,
+        shiftLabel: formatDutyShiftLabel({
+          code: row.shiftType?.code,
+          name: row.shiftType?.name,
+          startTime,
+          endTime
+        }),
+        department: departmentName,
+        from,
+        to,
+        shiftDate: colomboCivilDayUtc(row.date),
+        startTime,
+        endTime
+      });
+    }
+
+    return { success: true, data: duties };
+  } catch (error: any) {
+    console.error('listPublishedDutiesForLeavePeriod error:', error);
+    return {
+      success: false,
+      error: {
+        message: error.message || 'Failed to load published duties for leave'
+      }
+    };
+  }
+}
+
+async function getLinkedLieuAllocationIds(params: {
+  excludeApplicationId?: string;
+}): Promise<Set<string>> {
+  const rows = await prisma.leaveApplication.findMany({
+    where: {
+      status: { in: ['pending', 'approved'] },
+      lieuShiftId: { not: null },
+      ...(params.excludeApplicationId
+        ? { id: { not: params.excludeApplicationId } }
+        : {})
+    },
+    select: { lieuShiftId: true }
+  });
+
+  return new Set(
+    rows
+      .map((row) => row.lieuShiftId?.trim())
+      .filter((id): id is string => Boolean(id))
+  );
+}
+
+/**
+ * Process Lieu Shift Phase A: published/amended duties with grantLieuLeave
+ * in the LIEU_SOURCE_LOOKBACK_DAYS before leave fromDate, excluding
+ * already-linked allocations.
+ */
+export async function listLieuSourceDutiesForLeave(params: {
+  staffId: string;
+  fromDate: Date | string;
+  excludeApplicationId?: string;
+}): Promise<{
+  success: boolean;
+  data?: LeaveLieuSourceDutyRow[];
+  error?: { message?: string };
+}> {
+  try {
+    const staffId = params.staffId?.trim();
+    const fromDate = new Date(params.fromDate);
+
+    if (!staffId) {
+      return {
+        success: false,
+        error: { message: 'Select staff before processing lieu shifts.' }
+      };
+    }
+    if (Number.isNaN(fromDate.getTime())) {
+      return {
+        success: false,
+        error: { message: 'Set leave date(s) before processing lieu shifts.' }
+      };
+    }
+
+    const leaveFromUtc = colomboCivilDayUtc(fromDate);
+    const rangeStart = addColomboCivilDays(
+      leaveFromUtc,
+      -LIEU_SOURCE_LOOKBACK_DAYS
+    );
+    const linkedIds = await getLinkedLieuAllocationIds({
+      excludeApplicationId: params.excludeApplicationId
+    });
+
+    const rows = await prisma.rosterAllocation.findMany({
+      where: {
+        staffId,
+        status: { in: ['published', 'amended', 'approved'] },
+        grantLieuLeave: true,
+        date: { gte: rangeStart, lt: leaveFromUtc },
+        ...(linkedIds.size > 0
+          ? { id: { notIn: [...linkedIds] } }
+          : {})
+      },
+      include: {
+        shiftType: {
+          select: {
+            code: true,
+            name: true,
+            startTime: true,
+            endTime: true
+          }
+        },
+        dutyLocationDepartment: {
+          select: { id: true, name: true }
+        }
+      },
+      orderBy: [{ date: 'desc' }, { staffName: 'asc' }]
+    });
+
+    const departmentIds = [
+      ...new Set(
+        rows
+          .map((row) => row.department?.trim())
+          .filter((value): value is string => Boolean(value))
+      )
+    ];
+    const departmentNameById = new Map(
+      departmentIds.length
+        ? (
+            await prisma.department.findMany({
+              where: { id: { in: departmentIds } },
+              select: { id: true, name: true }
+            })
+          ).map((dept) => [dept.id, dept.name] as const)
+        : []
+    );
+
+    const duties: LeaveLieuSourceDutyRow[] = rows.map((row) => {
+      const startTime = row.shiftType?.startTime?.trim() ?? '';
+      const endTime = row.shiftType?.endTime?.trim() ?? '';
+      const { from, to } = dutyWindowFromAllocation({
+        date: row.date,
+        startTime: startTime || '00:00',
+        endTime: endTime || startTime || '00:00'
+      });
+      const rawDepartment = row.department?.trim() ?? '';
+      const departmentName =
+        (rawDepartment
+          ? departmentNameById.get(rawDepartment) ?? rawDepartment
+          : '') ||
+        row.dutyLocationDepartment?.name?.trim() ||
+        '';
+      const shiftLabel = formatDutyShiftLabel({
+        code: row.shiftType?.code,
+        name: row.shiftType?.name,
+        startTime,
+        endTime
+      });
+      const shiftDate = colomboCivilDayUtc(row.date);
+      const dateLabel = format(shiftDate, 'dd MMM yyyy');
+      const deptPart = departmentName ? ` · ${departmentName}` : '';
+
+      return {
+        allocationId: row.id,
+        shiftLabel,
+        department: departmentName,
+        from,
+        to,
+        shiftDate,
+        startTime,
+        endTime,
+        optionLabel: `${dateLabel} — ${shiftLabel}${deptPart}`
+      };
+    });
+
+    return { success: true, data: duties };
+  } catch (error: any) {
+    console.error('listLieuSourceDutiesForLeave error:', error);
+    return {
+      success: false,
+      error: {
+        message: error.message || 'Failed to load lieu source duties'
+      }
+    };
+  }
+}
+
+type LieuShiftAssertResult =
+  | {
+      ok: true;
+      lieuShiftId: string | null;
+      lieuShiftLabel: string | null;
+    }
+  | { ok: false; message: string };
+
+function assertLieuLeaveTypeRules(params: {
+  isLieuLeave: boolean;
+  lieuShiftId?: string | null;
+}):
+  | { ok: true }
+  | { ok: false; message: string; issues: Record<string, string[]> } {
+  const hasLieuShift = Boolean(params.lieuShiftId?.trim());
+
+  if (hasLieuShift && !params.isLieuLeave) {
+    return {
+      ok: false,
+      message:
+        'Process Lieu Shift can only be used with a Lieu leave type. Enable “Lieu leave type” on the leave type.',
+      issues: {
+        leaveTypeId: ['Select the Lieu leave type for this application'],
+        lieuShiftId: ['Lieu shift requires a Lieu leave type']
+      }
+    };
+  }
+
+  if (params.isLieuLeave && !hasLieuShift) {
+    return {
+      ok: false,
+      message:
+        'Lieu leave requires Process Lieu Shift — select the duty this leave is in return for.',
+      issues: {
+        lieuShiftId: ['Process Lieu Shift and select a staff duty']
+      }
+    };
+  }
+
+  return { ok: true };
+}
+
+/**
+ * Validate optional lieuShiftId on create/update (Phase A uniqueness + eligibility).
+ */
+async function assertLieuShiftEligible(params: {
+  staffId: string;
+  fromDate: Date;
+  lieuShiftId?: string | null;
+  lieuShiftLabel?: string | null;
+  excludeApplicationId?: string;
+}): Promise<LieuShiftAssertResult> {
+  const lieuShiftId = params.lieuShiftId?.trim() || null;
+  if (!lieuShiftId) {
+    return { ok: true, lieuShiftId: null, lieuShiftLabel: null };
+  }
+
+  const leaveFromUtc = colomboCivilDayUtc(params.fromDate);
+  const rangeStart = addColomboCivilDays(
+    leaveFromUtc,
+    -LIEU_SOURCE_LOOKBACK_DAYS
+  );
+
+  const allocation = await prisma.rosterAllocation.findFirst({
+    where: {
+      id: lieuShiftId,
+      staffId: params.staffId,
+      status: { in: ['published', 'amended', 'approved'] },
+      grantLieuLeave: true,
+      date: { gte: rangeStart, lt: leaveFromUtc }
+    },
+    include: {
+      shiftType: {
+        select: { code: true, name: true, startTime: true, endTime: true }
+      }
+    }
+  });
+
+  if (!allocation) {
+    return {
+      ok: false,
+      message: `Selected lieu shift is not an eligible published duty with Grant Lieu Leave in the ${LIEU_SOURCE_LOOKBACK_DAYS} days before leave start.`
+    };
+  }
+
+  const linked = await prisma.leaveApplication.findFirst({
+    where: {
+      lieuShiftId,
+      status: { in: ['pending', 'approved'] },
+      ...(params.excludeApplicationId
+        ? { id: { not: params.excludeApplicationId } }
+        : {})
+    },
+    select: { formNumber: true }
+  });
+
+  if (linked) {
+    return {
+      ok: false,
+      message: `This lieu shift is already linked to leave form ${linked.formNumber}.`
+    };
+  }
+
+  const label =
+    params.lieuShiftLabel?.trim() ||
+    `${toColomboDateIso(allocation.date)} — ${formatDutyShiftLabel({
+      code: allocation.shiftType?.code,
+      name: allocation.shiftType?.name,
+      startTime: allocation.shiftType?.startTime,
+      endTime: allocation.shiftType?.endTime
+    })}`;
+
+  return {
+    ok: true,
+    lieuShiftId,
+    lieuShiftLabel: label
+  };
 }
