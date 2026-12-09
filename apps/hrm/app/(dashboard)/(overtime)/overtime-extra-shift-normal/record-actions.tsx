@@ -14,6 +14,7 @@ import { usePermissions } from '@/components/hooks/use-permissions';
 import { deleteExtraShiftNormalAction } from '@/app/actions/overtime-actions/overtime-extra-shift-normal.actions';
 import type { ExtraShiftNormalRecord } from '@/types/overtime';
 import { ExtraShiftNormalViewDialog } from './view-dialog';
+import { buttonStyles } from '@/lib/utils/common-styles';
 
 type ExtraShiftNormalRecordActionsProps = {
   row: Row<ExtraShiftNormalRecord>;
@@ -144,6 +145,10 @@ export default function ExtraShiftNormalRecordActions({
         title="Delete extra shift form?"
         description={`This will delete ${record.formNumber} for ${record.staffName}.`}
         handleContinue={handleDelete}
+        className={{
+          actionButton: buttonStyles.delete.danger,
+          cancelButton: 'h-9'
+        }}
       />
     </>
   );

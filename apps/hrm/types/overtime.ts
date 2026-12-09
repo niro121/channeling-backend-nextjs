@@ -133,9 +133,27 @@ export type OvertimeHubSummary = {
 
 export type GetOvertimeHubParams = {
   status?: OvertimeStatus | 'all' | string;
+  kind?: OvertimeFormKind | 'all' | string;
+  staffId?: string;
+  fromDate?: string;
+  toDate?: string;
   page?: string;
   limit?: string;
 };
+
+/** Shared status filter options for OT registers + hub. */
+export const OVERTIME_STATUS_FILTER_OPTIONS: OvertimeFilterOption[] = [
+  { id: 'pending', name: 'Pending' },
+  { id: 'approved', name: 'Approved' },
+  { id: 'rejected', name: 'Rejected' },
+  { id: 'cancelled', name: 'Cancelled' }
+];
+
+export const OVERTIME_HUB_KIND_FILTER_OPTIONS: OvertimeFilterOption[] = [
+  { id: 'extra_time', name: 'Extra Time' },
+  { id: 'day_off_ph', name: 'Day Off / PH' },
+  { id: 'extra_shift_normal', name: 'Extra Shift' }
+];
 
 export const OVERTIME_FORM_KIND_LABELS: Record<OvertimeFormKind, string> = {
   extra_time: 'Extra Time',

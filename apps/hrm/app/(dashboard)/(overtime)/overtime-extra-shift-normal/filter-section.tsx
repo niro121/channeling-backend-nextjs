@@ -1,10 +1,11 @@
 'use client';
 
-import { Combobox, DateRangePicker } from '@archmage/ui';
+import { Combobox, DateRangePicker, Selector } from '@archmage/ui';
 import { FilterWrapper } from '@/app/(dashboard)/filter-wrapper';
-import type {
-  OvertimeFilterOption,
-  OvertimeListFilters
+import {
+  OVERTIME_STATUS_FILTER_OPTIONS,
+  type OvertimeFilterOption,
+  type OvertimeListFilters
 } from '@/types/overtime';
 
 type ExtraShiftNormalFilterSectionProps = OvertimeListFilters & {
@@ -12,19 +13,26 @@ type ExtraShiftNormalFilterSectionProps = OvertimeListFilters & {
   approverOptions: OvertimeFilterOption[];
 };
 
+const STATUS_OPTIONS = [
+  { id: 'all', name: 'All statuses' },
+  ...OVERTIME_STATUS_FILTER_OPTIONS
+];
+
 export default function ExtraShiftNormalFilterSection({
   staffOptions,
   approverOptions,
   staffId,
   approverId,
   fromDate,
-  toDate
+  toDate,
+  status
 }: ExtraShiftNormalFilterSectionProps) {
   const initialValues = {
     staffId: staffId ?? '',
     approverId: approverId ?? '',
     fromDate,
-    toDate
+    toDate,
+    status: status ?? 'all'
   };
 
   return (
@@ -33,7 +41,8 @@ export default function ExtraShiftNormalFilterSection({
         initialValues.staffId,
         initialValues.approverId,
         initialValues.fromDate,
-        initialValues.toDate
+        initialValues.toDate,
+        initialValues.status
       ].join('|')}
       initialValues={initialValues}
       buttonLabel="Search Shift Date"
@@ -64,6 +73,13 @@ export default function ExtraShiftNormalFilterSection({
             defaultValue=""
             onChange={(value) => setValue('approverId', value)}
             clearable
+          />
+          <Selector
+            label="Status"
+            options={STATUS_OPTIONS}
+            value={values.status}
+            defaultValue="all"
+            onChange={(value) => setValue('status', value)}
           />
         </>
       )}

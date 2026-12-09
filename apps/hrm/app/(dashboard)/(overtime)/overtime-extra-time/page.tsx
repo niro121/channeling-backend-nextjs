@@ -14,10 +14,13 @@ import ExtraTimeWorkspace from './extra-time-workspace';
 
 type SearchParams = {
   searchParams?: Promise<{
+    page?: string;
+    limit?: string;
     staffId?: string;
     approverId?: string;
     fromDate?: string;
     toDate?: string;
+    status?: string;
   }>;
 };
 
@@ -44,14 +47,16 @@ export default async function OvertimeExtraTimePage({
     staffId: params?.staffId,
     approverId: params?.approverId,
     fromDate: params?.fromDate,
-    toDate: params?.toDate
+    toDate: params?.toDate,
+    status: params?.status
   };
 
   const [optionsRes, recordsRes] = await Promise.all([
     getExtraTimeFormOptionsAction(),
     getExtraTimeRecordsAction({
       ...filters,
-      limit: process.env.DEFAULT_PAGE_SIZE
+      page: params?.page,
+      limit: params?.limit ?? process.env.DEFAULT_PER_PAGE
     })
   ]);
 
@@ -71,6 +76,10 @@ export default async function OvertimeExtraTimePage({
     recordsRes.isError ? [] : (recordsRes.data?.data ?? [])
   ) as ExtraTimeRecord[];
 
+  const totalRecords = recordsRes.isError
+    ? 0
+    : (recordsRes.data?.totalRecords ?? records.length);
+
   const handleExport = async () => {
     'use server';
 
@@ -78,7 +87,8 @@ export default async function OvertimeExtraTimePage({
       staffId: params?.staffId,
       approverId: params?.approverId,
       fromDate: params?.fromDate,
-      toDate: params?.toDate
+      toDate: params?.toDate,
+      status: params?.status
     });
 
     if (!exportResponse.success || !exportResponse.data?.length) {
@@ -118,6 +128,8 @@ export default async function OvertimeExtraTimePage({
 
       <ExtraTimeWorkspace
         records={records}
+        totalRecords={totalRecords}
+        page={params?.page}
         staffOptions={staffOptions}
         approverOptions={approverOptions}
         filters={filters}

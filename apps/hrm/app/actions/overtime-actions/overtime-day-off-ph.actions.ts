@@ -45,7 +45,8 @@ export async function getDayOffPhRecordsAction(params: GetDayOffPhParams) {
       staffId: params.staffId,
       approverId: params.approverId,
       fromDate: params.fromDate,
-      toDate: params.toDate
+      toDate: params.toDate,
+      status: params.status
     });
 
     if (!result.success) {

@@ -169,7 +169,7 @@ function buildExtraTimeWhere(
 
   if (params.staffId) where.staffId = params.staffId;
   if (params.approverId) where.approverId = params.approverId;
-  if (params.status) where.status = params.status;
+  if (params.status && params.status !== 'all') where.status = params.status;
 
   const fromDate = parseOptionalDate(params.fromDate);
   const toDate = parseOptionalDate(params.toDate);

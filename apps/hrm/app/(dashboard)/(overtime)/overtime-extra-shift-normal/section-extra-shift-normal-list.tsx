@@ -22,6 +22,8 @@ import type {
 
 type SectionExtraShiftNormalListProps = {
   records: ExtraShiftNormalRecord[];
+  totalRecords: number;
+  page?: string;
   columns: ColumnDef<ExtraShiftNormalRecord>[];
   staffOptions: OvertimeFilterOption[];
   approverOptions: OvertimeFilterOption[];
@@ -35,6 +37,8 @@ type SectionExtraShiftNormalListProps = {
 
 export default function SectionExtraShiftNormalList({
   records,
+  totalRecords,
+  page,
   columns,
   staffOptions,
   approverOptions,
@@ -74,6 +78,7 @@ export default function SectionExtraShiftNormalList({
               approverId={filters.approverId}
               fromDate={filters.fromDate}
               toDate={filters.toDate}
+              status={filters.status}
             />
           </Suspense>
         </CardContent>
@@ -84,7 +89,8 @@ export default function SectionExtraShiftNormalList({
         subHeading="Extra shift forms matching the current filters."
         columns={columns}
         data={records}
-        rowCount={records.length}
+        rowCount={totalRecords}
+        page={page}
         showPagination={true}
         headingRight={
           <Button type="button" variant="outline" size="sm" className="h-8">

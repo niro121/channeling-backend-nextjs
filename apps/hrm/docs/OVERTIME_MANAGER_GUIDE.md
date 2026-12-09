@@ -4,7 +4,7 @@ Guidance for building overtime (OT) features in `apps/hrm`.
 Use with `HRM_DEVELOPMENT_GUIDELINES.md` (layered architecture) and `PERMISSION_FLOW.md` (Auth User Group grants).
 Leave is the reference module — see `LEAVE_MANAGER_GUIDE.md`.
 
-**Status:** UI accepted. Extra Time + Day Off/PH + Extra Shift Normal CRUD live. **OT Requests hub approves all three form kinds (Phase 3).**
+**Status:** UI accepted. Extra Time + Day Off/PH + Extra Shift Normal CRUD live. Hub + registers hardened (Phase 4 filters/pagination/permissions).
 **Build path:** UI first (done), then **Types/Zod → Service → Actions → wire UI**.
 Pages must not call Prisma. No business rules in components.
 
@@ -312,7 +312,7 @@ Phase 0: Static UI (accepted)
   → Phase 1: Structure lock + Extra Time CRUD + Process Staff Shift (live)
     → Phase 2: OT Requests hub + Extra Time approve/reject (done)
       → Phase 3: Day Off / PH + Extra Shift Normal CRUD + hub union (done)
-        → Phase 4: Hardening (filters, pagination, smoke)
+        → Phase 4: Hardening (filters, pagination, permissions) (done)
           → Phase 5: Rates / Finger Print / attendance (later)
 ```
 
@@ -422,13 +422,14 @@ Staff 1──* OvertimeExtraShiftNormal
 
 ---
 
-### Phase 4 — Hardening
+### Phase 4 — Hardening ✅
 
 | Work |
 |------|
-| [ ] Server-side pagination / filters on hub + form registers |
-| [ ] View vs add/edit/delete matrix |
-| [ ] Smoke: Extra Time create → hub approve → cards update |
+| [x] Hub URL filters (`status` / `kind` / staff / dates) + pagination (`page` / `limit`) |
+| [x] Form registers: status filter + `page` / `limit` + `rowCount={totalRecords}` |
+| [x] View vs add/edit/delete: hub “New OT Request” gated on `add`; forms/actions already gated |
+| [ ] Manual smoke: Extra Time create → hub approve → cards update |
 
 ---
 

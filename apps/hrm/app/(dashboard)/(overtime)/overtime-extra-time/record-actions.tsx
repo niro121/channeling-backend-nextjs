@@ -14,6 +14,7 @@ import { usePermissions } from '@/components/hooks/use-permissions';
 import { deleteExtraTimeAction } from '@/app/actions/overtime-actions/overtime-extra-time.actions';
 import type { ExtraTimeRecord } from '@/types/overtime';
 import { ExtraTimeViewDialog } from './view-dialog';
+import { buttonStyles } from '@/lib/utils/common-styles';
 
 type ExtraTimeRecordActionsProps = {
   row: Row<ExtraTimeRecord>;
@@ -144,6 +145,10 @@ export default function ExtraTimeRecordActions({
         title="Delete extra time form?"
         description={`This will delete ${record.formNumber} for ${record.staffName}.`}
         handleContinue={handleDelete}
+        className={{
+          actionButton: buttonStyles.delete.danger,
+          cancelButton: 'h-9'
+        }}
       />
     </>
   );

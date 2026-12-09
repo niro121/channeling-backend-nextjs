@@ -22,6 +22,8 @@ import type {
 
 type SectionExtraTimeListProps = {
   records: ExtraTimeRecord[];
+  totalRecords: number;
+  page?: string;
   columns: ColumnDef<ExtraTimeRecord>[];
   staffOptions: OvertimeFilterOption[];
   approverOptions: OvertimeFilterOption[];
@@ -35,6 +37,8 @@ type SectionExtraTimeListProps = {
 
 export default function SectionExtraTimeList({
   records,
+  totalRecords,
+  page,
   columns,
   staffOptions,
   approverOptions,
@@ -74,6 +78,7 @@ export default function SectionExtraTimeList({
               approverId={filters.approverId}
               fromDate={filters.fromDate}
               toDate={filters.toDate}
+              status={filters.status}
             />
           </Suspense>
         </CardContent>
@@ -84,7 +89,8 @@ export default function SectionExtraTimeList({
         subHeading="Extra time forms matching the current filters."
         columns={columns}
         data={records}
-        rowCount={records.length}
+        rowCount={totalRecords}
+        page={page}
         showPagination={true}
         headingRight={
           <Button type="button" variant="outline" size="sm" className="h-8">

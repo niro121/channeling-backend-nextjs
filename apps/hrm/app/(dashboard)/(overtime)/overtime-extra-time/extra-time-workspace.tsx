@@ -14,6 +14,8 @@ import type {
 
 type ExtraTimeWorkspaceProps = {
   records: ExtraTimeRecord[];
+  totalRecords: number;
+  page?: string;
   staffOptions: OvertimeFilterOption[];
   approverOptions: OvertimeFilterOption[];
   filters: ExtraTimeListFilters;
@@ -26,6 +28,8 @@ type ExtraTimeWorkspaceProps = {
 
 export default function ExtraTimeWorkspace({
   records,
+  totalRecords,
+  page,
   staffOptions,
   approverOptions,
   filters,
@@ -58,6 +62,8 @@ export default function ExtraTimeWorkspace({
         <ExtraTimeLinksCard className="2xl:hidden" orientation="horizontal" />
         <SectionExtraTimeList
           records={records}
+          totalRecords={totalRecords}
+          page={page}
           columns={columns}
           staffOptions={staffOptions}
           approverOptions={approverOptions}

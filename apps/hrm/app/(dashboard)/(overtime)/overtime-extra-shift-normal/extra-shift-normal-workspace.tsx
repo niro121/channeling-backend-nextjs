@@ -14,6 +14,8 @@ import type {
 
 type ExtraShiftNormalWorkspaceProps = {
   records: ExtraShiftNormalRecord[];
+  totalRecords: number;
+  page?: string;
   staffOptions: OvertimeFilterOption[];
   approverOptions: OvertimeFilterOption[];
   filters: OvertimeListFilters;
@@ -26,6 +28,8 @@ type ExtraShiftNormalWorkspaceProps = {
 
 export default function ExtraShiftNormalWorkspace({
   records,
+  totalRecords,
+  page,
   staffOptions,
   approverOptions,
   filters,
@@ -60,6 +64,8 @@ export default function ExtraShiftNormalWorkspace({
         />
         <SectionExtraShiftNormalList
           records={records}
+          totalRecords={totalRecords}
+          page={page}
           columns={columns}
           staffOptions={staffOptions}
           approverOptions={approverOptions}

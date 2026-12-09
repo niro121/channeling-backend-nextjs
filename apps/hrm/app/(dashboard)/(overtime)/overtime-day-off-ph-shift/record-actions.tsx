@@ -14,6 +14,7 @@ import { usePermissions } from '@/components/hooks/use-permissions';
 import { deleteDayOffPhAction } from '@/app/actions/overtime-actions/overtime-day-off-ph.actions';
 import type { DayOffPhRecord } from '@/types/overtime';
 import { ExtraShiftViewDialog } from './view-dialog';
+import { buttonStyles } from '@/lib/utils/common-styles';
 
 type DayOffPhRecordActionsProps = {
   row: Row<DayOffPhRecord>;
@@ -144,6 +145,10 @@ export default function DayOffPhRecordActions({
         title="Delete Day Off / PH shift form?"
         description={`This will delete ${record.formNumber} for ${record.staffName}.`}
         handleContinue={handleDelete}
+        className={{
+          actionButton: buttonStyles.delete.danger,
+          cancelButton: 'h-9'
+        }}
       />
     </>
   );

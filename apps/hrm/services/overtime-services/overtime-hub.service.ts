@@ -29,6 +29,41 @@ type HubSourceRow = {
   kind: OvertimeFormKind;
 };
 
+type HubWhere = {
+  status?: string;
+  staffId?: string;
+  shiftDate?: {
+    gte?: Date;
+    lte?: Date;
+  };
+};
+
+function parseOptionalDate(value?: string): Date | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
+function buildHubWhere(params: GetOvertimeHubParams): HubWhere {
+  const where: HubWhere = {};
+  const status = (params.status ?? 'pending').trim().toLowerCase();
+  if (status && status !== 'all') {
+    where.status = status;
+  }
+  if (params.staffId?.trim()) {
+    where.staffId = params.staffId.trim();
+  }
+  const fromDate = parseOptionalDate(params.fromDate);
+  const toDate = parseOptionalDate(params.toDate);
+  if (fromDate || toDate) {
+    where.shiftDate = {
+      ...(fromDate ? { gte: fromDate } : {}),
+      ...(toDate ? { lte: toDate } : {})
+    };
+  }
+  return where;
+}
+
 function mapHubItem(record: HubSourceRow): OvertimeHubItem {
   return {
     id: record.id,
@@ -50,8 +85,49 @@ function mapHubItem(record: HubSourceRow): OvertimeHubItem {
   };
 }
 
+function toHubRows(
+  rows: Array<{
+    id: string;
+    formNumber: string;
+    staffId: string;
+    staffCode: string;
+    staffName: string;
+    roster: string;
+    shiftDate: Date;
+    hours: number;
+    comment: string | null;
+    status: string;
+    approverId: string | null;
+    approverName: string | null;
+    decisionComment: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+  }>,
+  kind: OvertimeFormKind
+): HubSourceRow[] {
+  return rows.map((row) => ({
+    id: row.id,
+    formNumber: row.formNumber,
+    staffId: row.staffId,
+    staffCode: row.staffCode,
+    staffName: row.staffName,
+    departmentOrRoster: row.roster,
+    shiftDate: row.shiftDate,
+    hours: row.hours,
+    reason: row.comment,
+    status: row.status,
+    approverId: row.approverId,
+    approverName: row.approverName,
+    decisionComment: row.decisionComment,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    kind
+  }));
+}
+
 /**
- * OT Requests hub — union of Extra Time, Day Off/PH, and Extra Shift Normal.
+ * OT Requests hub — filtered union of Extra Time, Day Off/PH, Extra Shift.
+ * Mongo has no cross-collection UNION; filter each source in DB, then merge/page.
  */
 export async function getOvertimeHubItems(
   params: GetOvertimeHubParams = {}
@@ -79,83 +155,37 @@ export async function getOvertimeHubItems(
       )
     );
     const skip = (pageNumber - 1) * pageSize;
-
-    const status = (params.status ?? 'pending').trim().toLowerCase();
-    const where =
-      status && status !== 'all'
-        ? { status }
-        : {};
+    const where = buildHubWhere(params);
+    const kind = (params.kind ?? 'all').trim().toLowerCase();
+    const includeExtraTime = kind === 'all' || kind === 'extra_time';
+    const includeDayOff = kind === 'all' || kind === 'day_off_ph';
+    const includeExtraShift = kind === 'all' || kind === 'extra_shift_normal';
 
     const [extraTime, dayOffPh, extraShift] = await Promise.all([
-      prisma.overtimeExtraTime.findMany({
-        where,
-        orderBy: [{ createdAt: 'desc' }]
-      }),
-      prisma.overtimeDayOffPh.findMany({
-        where,
-        orderBy: [{ createdAt: 'desc' }]
-      }),
-      prisma.overtimeExtraShiftNormal.findMany({
-        where,
-        orderBy: [{ createdAt: 'desc' }]
-      })
+      includeExtraTime
+        ? prisma.overtimeExtraTime.findMany({
+            where,
+            orderBy: [{ createdAt: 'desc' }]
+          })
+        : Promise.resolve([]),
+      includeDayOff
+        ? prisma.overtimeDayOffPh.findMany({
+            where,
+            orderBy: [{ createdAt: 'desc' }]
+          })
+        : Promise.resolve([]),
+      includeExtraShift
+        ? prisma.overtimeExtraShiftNormal.findMany({
+            where,
+            orderBy: [{ createdAt: 'desc' }]
+          })
+        : Promise.resolve([])
     ]);
 
     const merged: HubSourceRow[] = [
-      ...extraTime.map((row) => ({
-        id: row.id,
-        formNumber: row.formNumber,
-        staffId: row.staffId,
-        staffCode: row.staffCode,
-        staffName: row.staffName,
-        departmentOrRoster: row.roster,
-        shiftDate: row.shiftDate,
-        hours: row.hours,
-        reason: row.comment,
-        status: row.status,
-        approverId: row.approverId,
-        approverName: row.approverName,
-        decisionComment: row.decisionComment,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-        kind: 'extra_time' as const
-      })),
-      ...dayOffPh.map((row) => ({
-        id: row.id,
-        formNumber: row.formNumber,
-        staffId: row.staffId,
-        staffCode: row.staffCode,
-        staffName: row.staffName,
-        departmentOrRoster: row.roster,
-        shiftDate: row.shiftDate,
-        hours: row.hours,
-        reason: row.comment,
-        status: row.status,
-        approverId: row.approverId,
-        approverName: row.approverName,
-        decisionComment: row.decisionComment,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-        kind: 'day_off_ph' as const
-      })),
-      ...extraShift.map((row) => ({
-        id: row.id,
-        formNumber: row.formNumber,
-        staffId: row.staffId,
-        staffCode: row.staffCode,
-        staffName: row.staffName,
-        departmentOrRoster: row.roster,
-        shiftDate: row.shiftDate,
-        hours: row.hours,
-        reason: row.comment,
-        status: row.status,
-        approverId: row.approverId,
-        approverName: row.approverName,
-        decisionComment: row.decisionComment,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-        kind: 'extra_shift_normal' as const
-      }))
+      ...toHubRows(extraTime, 'extra_time'),
+      ...toHubRows(dayOffPh, 'day_off_ph'),
+      ...toHubRows(extraShift, 'extra_shift_normal')
     ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 
     const totalRecords = merged.length;

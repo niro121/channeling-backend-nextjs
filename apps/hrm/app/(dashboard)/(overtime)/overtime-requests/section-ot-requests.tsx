@@ -6,11 +6,13 @@ import { overtimeRequestColumns } from './columns';
 type SectionOtRequestsProps = {
   items: OvertimeHubItem[];
   totalRecords?: number;
+  page?: string;
 };
 
 export default function SectionOtRequests({
   items,
-  totalRecords
+  totalRecords,
+  page
 }: SectionOtRequestsProps) {
   return (
     <Suspense
@@ -22,11 +24,12 @@ export default function SectionOtRequests({
     >
       <CommonDataTable
         heading="OT Requests"
-        subHeading="Pending overtime forms awaiting approval (Extra Time)."
+        subHeading="Overtime forms across Extra Time, Day Off / PH, and Extra Shift."
         columns={overtimeRequestColumns}
         data={items}
         rowCount={totalRecords ?? items.length}
-        showPagination={false}
+        page={page}
+        showPagination
       />
     </Suspense>
   );

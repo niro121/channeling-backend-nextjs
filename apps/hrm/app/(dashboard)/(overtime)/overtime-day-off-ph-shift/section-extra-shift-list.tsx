@@ -18,6 +18,8 @@ import type { DayOffPhRecord, OvertimeFilterOption, OvertimeListFilters } from '
 
 type SectionExtraShiftListProps = {
   records: DayOffPhRecord[];
+  totalRecords: number;
+  page?: string;
   columns: ColumnDef<DayOffPhRecord>[];
   staffOptions: OvertimeFilterOption[];
   approverOptions: OvertimeFilterOption[];
@@ -31,6 +33,8 @@ type SectionExtraShiftListProps = {
 
 export default function SectionExtraShiftList({
   records,
+  totalRecords,
+  page,
   columns,
   staffOptions,
   approverOptions,
@@ -70,6 +74,7 @@ export default function SectionExtraShiftList({
               approverId={filters.approverId}
               fromDate={filters.fromDate}
               toDate={filters.toDate}
+              status={filters.status}
             />
           </Suspense>
         </CardContent>
@@ -80,7 +85,8 @@ export default function SectionExtraShiftList({
         subHeading="Day Off / PH shift forms matching the current filters."
         columns={columns}
         data={records}
-        rowCount={records.length}
+        rowCount={totalRecords}
+        page={page}
         showPagination={true}
         headingRight={
           <Button type="button" variant="outline" size="sm" className="h-8">

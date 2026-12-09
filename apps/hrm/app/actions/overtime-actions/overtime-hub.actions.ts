@@ -5,15 +5,22 @@ import {
   getOvertimeHubItems,
   getOvertimeHubSummary
 } from '@/services/overtime-services/overtime-hub.service';
+import { getOvertimeFormOptions } from '@/services/overtime-services/overtime-shared';
 import type { GetOvertimeHubParams } from '@/types/overtime';
 
-export async function getOvertimeHubItemsAction(params: GetOvertimeHubParams = {}) {
+export async function getOvertimeHubItemsAction(
+  params: GetOvertimeHubParams = {}
+) {
   try {
     await requirePermission('overtime-requests', 'view');
     const result = await getOvertimeHubItems({
       status: params.status ?? 'pending',
+      kind: params.kind ?? 'all',
+      staffId: params.staffId,
+      fromDate: params.fromDate,
+      toDate: params.toDate,
       page: params.page ?? process.env.DEFAULT_PAGE ?? '0',
-      limit: params.limit ?? process.env.DEFAULT_PAGE_SIZE ?? '100'
+      limit: params.limit ?? process.env.DEFAULT_PER_PAGE ?? '10'
     });
 
     if (!result.success) {
@@ -40,6 +47,33 @@ export async function getOvertimeHubItemsAction(params: GetOvertimeHubParams = {
           error instanceof Error
             ? error.message
             : 'Error getting data. Please try again later'
+      }
+    };
+  }
+}
+
+export async function getOvertimeHubFormOptionsAction() {
+  try {
+    await requirePermission('overtime-requests', 'view');
+    const result = await getOvertimeFormOptions();
+    return {
+      isError: false,
+      data: {
+        staff: result.data?.staff ?? [],
+        approvers: result.data?.approvers ?? []
+      },
+      errors: {}
+    };
+  } catch (error: unknown) {
+    console.error('getOvertimeHubFormOptionsAction error:', error);
+    return {
+      isError: true,
+      data: { staff: [], approvers: [] },
+      errors: {
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Failed to load form options'
       }
     };
   }

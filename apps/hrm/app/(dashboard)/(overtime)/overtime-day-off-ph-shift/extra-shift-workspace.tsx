@@ -10,6 +10,8 @@ import type { DayOffPhRecord, OvertimeFilterOption, OvertimeListFilters } from '
 
 type ExtraShiftWorkspaceProps = {
   records: DayOffPhRecord[];
+  totalRecords: number;
+  page?: string;
   staffOptions: OvertimeFilterOption[];
   approverOptions: OvertimeFilterOption[];
   filters: OvertimeListFilters;
@@ -22,6 +24,8 @@ type ExtraShiftWorkspaceProps = {
 
 export default function ExtraShiftWorkspace({
   records,
+  totalRecords,
+  page,
   staffOptions,
   approverOptions,
   filters,
@@ -54,6 +58,8 @@ export default function ExtraShiftWorkspace({
         <ExtraShiftLinksCard className="2xl:hidden" orientation="horizontal" />
         <SectionExtraShiftList
           records={records}
+          totalRecords={totalRecords}
+          page={page}
           columns={columns}
           staffOptions={staffOptions}
           approverOptions={approverOptions}

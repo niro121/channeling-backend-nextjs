@@ -46,7 +46,8 @@ export async function getExtraTimeRecordsAction(params: GetExtraTimeParams) {
       staffId: params.staffId,
       approverId: params.approverId,
       fromDate: params.fromDate,
-      toDate: params.toDate
+      toDate: params.toDate,
+      status: params.status
     });
 
     if (!result.success) {
