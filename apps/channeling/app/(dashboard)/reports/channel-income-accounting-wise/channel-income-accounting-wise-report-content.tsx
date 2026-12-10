@@ -1,12 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
-import moment from 'moment';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { DateTimeRangePicker } from '@/components/common/date-time-range-picker';
 import { Combobox } from '@/components/common/combobox';
 import { Selector } from '@/components/common/selector';
+import CustomDatePickerField from '@/components/common/custom-date-picker-field';
 import { FileSpreadsheet, FileText, Loader2, Printer, SearchIcon } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useToast } from '@/components/hooks/use-toast';
@@ -29,12 +28,15 @@ import {
 import type { ReportPrintSummaryItem } from '@/components/common/report-print';
 import { ReportEmptyStateCard } from '@/components/common/report-empty-state';
 
-function defaultDateTimeRange() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return { from: `${y}-${m}-${d}T00:00`, to: `${y}-${m}-${d}T23:59` };
+function toDateOnlyString(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function startOfLocalDay(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
 }
 
 const money = (n: number) =>
@@ -49,19 +51,17 @@ export default function ChannelIncomeAccountingWiseReportContent({
   const [loadingExcel, setLoadingExcel] = useState(false);
   const [rows, setRows] = useState<ChannelIncomeAccountingWiseRow[]>([]);
   const [totals, setTotals] = useState<ChannelIncomeAccountingWiseRow | null>(null);
+  const [whtTotal, setWhtTotal] = useState(0);
   const [reportMeta, setReportMeta] = useState<{
     dateTypeLabel: string;
-    from: string;
-    to: string;
+    date: string;
     branchLabel: string;
     feeModeLabel: string;
     generatedBy: string;
     generatedAt: string;
   } | null>(null);
 
-  const [dateType, setDateType] = useState<'transaction_date' | 'session_date'>('session_date');
-  const [fromDateTime, setFromDateTime] = useState(defaultDateTimeRange().from);
-  const [toDateTime, setToDateTime] = useState(defaultDateTimeRange().to);
+  const [sessionDate, setSessionDate] = useState<Date | null>(() => startOfLocalDay(new Date()));
   const [locationId, setLocationId] = useState('__all__');
   const [feeMode, setFeeMode] = useState<'all' | 'hospital_fee_only' | 'professional_fee_only'>('hospital_fee_only');
 
@@ -73,12 +73,18 @@ export default function ChannelIncomeAccountingWiseReportContent({
       toast({ variant: 'destructive', title: 'Please wait', description: 'Filter options are still loading.' });
       return;
     }
+    if (!sessionDate) {
+      toast({ variant: 'destructive', title: 'Session date required', description: 'Select a session date to run the report.' });
+      return;
+    }
     setLoading(true);
     try {
+      const date = toDateOnlyString(sessionDate);
       const res = await getChannelIncomeAccountingWiseData({
-        dateType,
-        fromDateTime,
-        toDateTime,
+        dateType: 'session_date',
+        date,
+        fromDateTime: `${date}T00:00`,
+        toDateTime: `${date}T23:59`,
         locationId: locationId !== '__all__' ? locationId : undefined,
         feeMode,
       });
@@ -86,15 +92,16 @@ export default function ChannelIncomeAccountingWiseReportContent({
         toast({ variant: 'destructive', title: 'Error', description: res.message || 'Failed to load report' });
         setRows([]);
         setTotals(null);
+        setWhtTotal(0);
         setReportMeta(null);
         return;
       }
       setRows(res.data ?? []);
       setTotals(res.totals ?? null);
+      setWhtTotal(Number(res.whtTotal ?? 0));
       setReportMeta({
-        dateTypeLabel: dateType === 'transaction_date' ? 'Transaction Date' : 'Session Date',
-        from: fromDateTime,
-        to: toDateTime,
+        dateTypeLabel: 'Session Date',
+        date,
         branchLabel: branchOptions.find((o) => o.id === locationId)?.name ?? 'All Branches',
         feeModeLabel:
           feeMode === 'hospital_fee_only'
@@ -110,11 +117,15 @@ export default function ChannelIncomeAccountingWiseReportContent({
       toast({ variant: 'destructive', title: 'Error', description: msg });
       setRows([]);
       setTotals(null);
+      setWhtTotal(0);
       setReportMeta(null);
     } finally {
       setLoading(false);
     }
   };
+
+  const periodLabel = (meta: NonNullable<typeof reportMeta>) =>
+    formatReportRangeLabel(`${meta.date}T00:00`, `${meta.date}T23:59`);
 
   const renderReportMetaCard = () =>
     reportMeta ? (
@@ -125,8 +136,7 @@ export default function ChannelIncomeAccountingWiseReportContent({
             value: (
               <>
                 <div>
-                  Date Type: {reportMeta.dateTypeLabel} | Range:{' '}
-                  {formatReportRangeLabel(reportMeta.from, reportMeta.to)}
+                  Date Type: {reportMeta.dateTypeLabel} | Day: {periodLabel(reportMeta)}
                 </div>
                 <div>
                   Branch: {reportMeta.branchLabel} | Fee Type: {reportMeta.feeModeLabel}
@@ -142,10 +152,11 @@ export default function ChannelIncomeAccountingWiseReportContent({
     ) : null;
 
   const buildSummaryItems = (meta: NonNullable<typeof reportMeta>): ReportPrintSummaryItem[] => [
-    { label: 'Period', value: formatReportRangeLabel(meta.from, meta.to) },
+    { label: 'Period', value: periodLabel(meta) },
     { label: 'Date Type', value: meta.dateTypeLabel },
     { label: 'Branch', value: meta.branchLabel },
     { label: 'Fee Type', value: meta.feeModeLabel },
+    { label: 'WHT Amount', value: money(whtTotal) },
     { label: 'Generated By', value: meta.generatedBy },
     { label: 'Generated At', value: meta.generatedAt },
   ];
@@ -193,6 +204,15 @@ export default function ChannelIncomeAccountingWiseReportContent({
             },
           ]
         : []),
+      {
+        no: '',
+        bookingType: 'WHT Amount',
+        totalChannel: '',
+        discount: '',
+        cancel: '',
+        refund: '',
+        nettAmount: money(whtTotal),
+      },
     ];
     await downloadBrandedReportPdf({
       reportName: 'Channel Income Report (Accounting Wise)',
@@ -217,10 +237,10 @@ export default function ChannelIncomeAccountingWiseReportContent({
       type ExcelRow = {
         no: number | null;
         bookingType: string;
-        totalChannel: number;
-        discount: number;
-        cancel: number;
-        refund: number;
+        totalChannel: number | null;
+        discount: number | null;
+        cancel: number | null;
+        refund: number | null;
         nettAmount: number;
       };
       const data: ExcelRow[] = [
@@ -246,6 +266,15 @@ export default function ChannelIncomeAccountingWiseReportContent({
               },
             ]
           : []),
+        {
+          no: null,
+          bookingType: 'WHT Amount',
+          totalChannel: null,
+          discount: null,
+          cancel: null,
+          refund: null,
+          nettAmount: whtTotal,
+        },
       ];
       await downloadBrandedReportExcel({
         reportName: 'Channel Income Report (Accounting Wise)',
@@ -412,19 +441,28 @@ export default function ChannelIncomeAccountingWiseReportContent({
               <Selector
                 label="Date Type"
                 options={CHANNEL_INCOME_DATE_TYPE_OPTIONS.map((x) => ({ id: x.id, name: x.name }))}
-                value={dateType}
+                value="session_date"
                 showDefaultOption={false}
-                onChange={(v) => setDateType((v as 'transaction_date' | 'session_date') ?? 'session_date')}
+                disabled
+                onChange={() => undefined}
               />
-              <DateTimeRangePicker
-                label="Date & Time Range"
-                from={fromDateTime}
-                to={toDateTime}
-                onChange={({ from, to }) => {
-                  setFromDateTime(from ?? '');
-                  setToDateTime(to ?? '');
-                }}
-              />
+              <div className="min-w-[160px]">
+                <CustomDatePickerField
+                  id="session-date"
+                  placeholder="Session Date"
+                  value={sessionDate}
+                  onChange={(d) => setSessionDate(d ? startOfLocalDay(d) : null)}
+                  onBlur={() => {}}
+                  required
+                  useFormikError={false}
+                  styleClasses={{
+                    parentDiv: '',
+                    labelClassName: 'text-sm text-black font-semibold mb-2 block',
+                    inputClassName:
+                      '[&>button]:hover:bg-background [&>button]:hover:text-foreground [&>button]:hover:border-gray-300',
+                  }}
+                />
+              </div>
               <Selector
                 label="Fee Type"
                 options={CHANNEL_INCOME_FEE_MODE_OPTIONS.map((x) => ({ id: x.id, name: x.name }))}
@@ -510,6 +548,15 @@ export default function ChannelIncomeAccountingWiseReportContent({
                           <TableCell className="text-right tabular-nums">{money(totals.nettAmount)}</TableCell>
                         </TableRow>
                       )}
+                      <TableRow className="rpt-print-total font-semibold bg-muted/30">
+                        <TableCell />
+                        <TableCell>WHT Amount </TableCell>
+                        <TableCell />
+                        <TableCell />
+                        <TableCell />
+                        <TableCell />
+                        <TableCell className="text-right tabular-nums">{money(whtTotal)}</TableCell>
+                      </TableRow>
                     </TableBody>
                   </Table>
                 </div>
@@ -522,4 +569,3 @@ export default function ChannelIncomeAccountingWiseReportContent({
     </div>
   );
 }
-

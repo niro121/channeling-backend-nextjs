@@ -1070,26 +1070,12 @@ export function MakeDoctorPaymentClient({
                     <dt className="text-muted-foreground">Gross (paying this time)</dt>
                     <dd className="tabular-nums font-medium">Rs. {formatLKR(payingNum)}</dd>
                   </div>
-                  {isBookingSplit ? (
-                    <div className="flex justify-between gap-4">
-                      <dt className="text-muted-foreground">
-                        WHT bookings ({splitPlan.whtCount})
-                      </dt>
-                      <dd className="tabular-nums">Rs. {formatLKR(splitWhtGross)}</dd>
-                    </div>
-                  ) : null}
                   {confirmShowsWhtBreakdown ? (
                     <div className="flex justify-between gap-4">
                       <dt className="text-muted-foreground">
                         Withholding tax ({whtPct}%{isBookingSplit ? " of WHT bookings" : ""})
                       </dt>
                       <dd className="tabular-nums text-muted-foreground">− Rs. {formatLKR(whtAmount)}</dd>
-                    </div>
-                  ) : null}
-                  {isBookingSplit ? (
-                    <div className="flex justify-between gap-4">
-                      <dt className="text-muted-foreground">Without WHT ({splitPlan.rest.length})</dt>
-                      <dd className="tabular-nums">Rs. {formatLKR(splitRestGross)}</dd>
                     </div>
                   ) : null}
                   <div className="flex justify-between gap-4 border-t border-border pt-2 mt-2">
