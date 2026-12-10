@@ -74,7 +74,7 @@ function isSessionMoveAction(action: string): boolean {
   )
 }
 
-/** Session history From/To copy: show "new session" instead of stored "hidden session". Remarks stay as-is. */
+/** Session history From/To/Remarks: show "new session" instead of stored "hidden session". */
 function displaySessionMoveText(value: unknown): string {
   return String(value).replace(/\bhidden session\b/gi, "new session")
 }
@@ -539,9 +539,12 @@ export function Bookings() {
                           </p>
                         )}
                         {entry.metadata.remarks != null && String(entry.metadata.remarks).trim() !== "" ? (
-                          <p className="text-[11px] truncate" title={String(entry.metadata.remarks)}>
+                          <p
+                            className="text-[11px] truncate"
+                            title={displaySessionMoveText(entry.metadata.remarks)}
+                          >
                             <span className="font-medium text-foreground/80">Remarks: </span>
-                            {String(entry.metadata.remarks)}
+                            {displaySessionMoveText(entry.metadata.remarks)}
                           </p>
                         ) : null}
                       </div>
