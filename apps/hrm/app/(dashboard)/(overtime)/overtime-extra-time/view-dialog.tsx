@@ -8,7 +8,11 @@ import {
   DialogTitle
 } from '@archmage/ui';
 import { formatDateTime } from '@/lib/utils/date';
-import type { ExtraTimeRecord } from '@/types/overtime';
+import {
+  EXTRA_TIME_TIME_TYPE_LABELS,
+  type ExtraTimeRecord,
+  type ExtraTimeTimeType
+} from '@/types/overtime';
 
 type ExtraTimeViewDialogProps = {
   open: boolean;
@@ -50,7 +54,11 @@ export function ExtraTimeViewDialog({
             <DetailItem label="Staff">{record.staffName}</DetailItem>
             <DetailItem label="Roster">{record.roster}</DetailItem>
             <DetailItem label="Shift">{record.shiftLabel}</DetailItem>
-            <DetailItem label="Time type">{record.timeType}</DetailItem>
+            <DetailItem label="Time type">
+              {EXTRA_TIME_TIME_TYPE_LABELS[
+                record.timeType as ExtraTimeTimeType
+              ] ?? record.timeType}
+            </DetailItem>
             <DetailItem label="Shift start">{record.shiftStart}</DetailItem>
             <DetailItem label="Shift end">{record.shiftEnd}</DetailItem>
             <DetailItem label="From">

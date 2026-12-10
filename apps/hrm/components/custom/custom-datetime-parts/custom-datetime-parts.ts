@@ -150,12 +150,13 @@ export function formatCombinedDateTime(
 ): string {
   const normalized = clampDateTimeParts(parts, config);
   if (!normalized.year && !normalized.month && !normalized.day) return '';
-  return [
+  const date = [
     normalized.year || '----',
     padPart(normalized.month || '0'),
-    padPart(normalized.day || '0'),
-    `${padPart(normalized.hour || '0')}:${padPart(normalized.minute || '0')}:${padPart(normalized.second || '0')}`
-  ].join(' ');
+    padPart(normalized.day || '0')
+  ].join('/');
+  const time = `${padPart(normalized.hour || '0')}:${padPart(normalized.minute || '0')}:${padPart(normalized.second || '0')}`;
+  return `${date}  ${time}`;
 }
 
 /** Build a Date from parts. Incomplete year/month/day returns null. */

@@ -6,6 +6,7 @@ import { Formik, Form, type FormikHelpers } from 'formik';
 import * as Yup from 'yup';
 import {
   CirclePlay,
+  Info,
   RotateCcw,
   SaveIcon,
   Trash2
@@ -26,6 +27,7 @@ import {
 } from '@archmage/ui';
 import { usePermissions } from '@/components/hooks/use-permissions';
 import { formatAuditLine } from '@/lib/helpers/format-audit-line.helper';
+import { buttonStyles } from '@/lib/utils/common-styles';
 import {
   CustomDateTimePartsField,
   emptyDateTimeParts,
@@ -43,11 +45,12 @@ import {
   dutyComboboxOptions
 } from '@/lib/helpers/overtime/process-staff-shift-form.helper';
 import { extraTimeFormValuesToPayload } from '@/lib/mappers/overtime-extra-time-form.mapper';
-import type {
-  ExtraTimeRecord,
-  ExtraTimeTimeType,
-  OvertimeFilterOption,
-  OvertimeProcessShiftDuty
+import {
+  EXTRA_TIME_TIME_TYPE_LABELS,
+  type ExtraTimeRecord,
+  type ExtraTimeTimeType,
+  type OvertimeFilterOption,
+  type OvertimeProcessShiftDuty
 } from '@/types/overtime';
 
 export type ExtraTimeFormValues = {
@@ -80,8 +83,8 @@ const fieldStyleClasses = {
 };
 
 const TIME_TYPE_OPTIONS = [
-  { id: 'outTime', name: 'outTime' },
-  { id: 'inTime', name: 'inTime' }
+  { id: 'outTime', name: EXTRA_TIME_TIME_TYPE_LABELS.outTime },
+  { id: 'inTime', name: EXTRA_TIME_TIME_TYPE_LABELS.inTime }
 ];
 
 const emptyValues: ExtraTimeFormValues = {
@@ -340,16 +343,23 @@ export default function FormExtraTime({
             {(formik) => (
               <>
                 <Form className="space-y-4">
-                  <CustomFormField
-                    type="text"
-                    id="formNumber"
-                    placeholder="Form Number"
-                    value={formik.values.formNumber}
-                    onChange={formik.handleChange}
-                    onBlur={formik.handleBlur}
-                    required={false}
-                    styleClasses={fieldStyleClasses}
-                  />
+                  <div className="space-y-1.5">
+                    <CustomFormField
+                      type="text"
+                      id="formNumber"
+                      placeholder="Form Number"
+                      value={formik.values.formNumber}
+                      onChange={formik.handleChange}
+                      onBlur={formik.handleBlur}
+                      required={false}
+                      disabled
+                      styleClasses={fieldStyleClasses}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Auto-generated on save (e.g. AET-12). Shown here after the
+                      form is created.
+                    </p>
+                  </div>
 
                   <div className={fieldStyleClasses.parentDiv}>
                     <Label className={fieldStyleClasses.labelClassName}>
@@ -411,12 +421,12 @@ export default function FormExtraTime({
                       Shift
                       <span className="text-red-600"> *</span>
                     </Label>
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <div className="flex flex-col gap-2">
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="h-9 shrink-0 gap-1.5"
+                        className="h-9 w-full gap-1.5 sm:w-auto"
                         disabled={processingShift}
                         onClick={async () => {
                           if (
@@ -589,6 +599,33 @@ export default function FormExtraTime({
                     styleClasses={fieldStyleClasses}
                   />
 
+                  <div className="flex gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-3 text-xs text-muted-foreground">
+                    <Info className="mt-0.5 h-4 w-4 shrink-0 text-foreground" />
+                    <div className="space-y-1.5">
+                      <p className="font-semibold text-foreground">
+                        Time type guide
+                      </p>
+                      <ul className="list-disc space-y-1 pl-4">
+                        <li>
+                          <span className="font-medium text-foreground">
+                            outTime
+                          </span>{' '}
+                          — extra time after the rostered shift ends.
+                        </li>
+                        <li>
+                          <span className="font-medium text-foreground">
+                            inTime
+                          </span>{' '}
+                          — extra time before the rostered shift starts.
+                        </li>
+                      </ul>
+                      <p>
+                        Process Staff Shift suggests a 1-hour From/To window.
+                        Edit From and To if the claim is longer or shorter.
+                      </p>
+                    </div>
+                  </div>
+
                   <CustomDateTimePartsField
                     id="fromParts"
                     label="From Time"
@@ -724,6 +761,10 @@ export default function FormExtraTime({
                   handleContinue={() =>
                     handleDelete(formik.values.deleteComment)
                   }
+                  className={{
+                    actionButton: buttonStyles.delete.danger,
+                    cancelButton: 'h-9!'
+                  }}
                 />
               </>
             )}

@@ -21,6 +21,7 @@ import {
 } from '@archmage/ui';
 import { usePermissions } from '@/components/hooks/use-permissions';
 import { formatAuditLine } from '@/lib/helpers/format-audit-line.helper';
+import { buttonStyles } from '@/lib/utils/common-styles';
 import {
   CustomDateTimePartsField,
   emptyDateTimeParts,
@@ -638,6 +639,10 @@ export default function FormExtraShift({
                   description={`This will delete ${selectedRecord?.formNumber ?? 'this form'}. This action cannot be undone.`}
                   handleContinue={() => {
                     void handleDelete(formik.values.deleteComment);
+                  }}
+                  className={{
+                    actionButton: buttonStyles.delete.danger,
+                    cancelButton: 'h-9!'
                   }}
                 />
               </Form>

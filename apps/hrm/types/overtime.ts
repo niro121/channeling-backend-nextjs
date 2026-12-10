@@ -39,6 +39,12 @@ export type OvertimeFormKind = (typeof OVERTIME_FORM_KINDS)[number];
 export const EXTRA_TIME_TIME_TYPES = ['outTime', 'inTime'] as const;
 export type ExtraTimeTimeType = (typeof EXTRA_TIME_TIME_TYPES)[number];
 
+/** UI labels for Extra Time `timeType` (stored value stays outTime / inTime). */
+export const EXTRA_TIME_TIME_TYPE_LABELS: Record<ExtraTimeTimeType, string> = {
+  outTime: 'outTime — After shift end',
+  inTime: 'inTime — Before shift start'
+};
+
 export const DAY_OFF_PH_TYPES = ['DO', 'PH'] as const;
 export type DayOffPhType = (typeof DAY_OFF_PH_TYPES)[number];
 

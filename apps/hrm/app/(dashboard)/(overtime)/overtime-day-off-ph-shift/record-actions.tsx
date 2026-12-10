@@ -147,7 +147,7 @@ export default function DayOffPhRecordActions({
         handleContinue={handleDelete}
         className={{
           actionButton: buttonStyles.delete.danger,
-          cancelButton: 'h-9'
+          cancelButton: 'h-9!'
         }}
       />
     </>
