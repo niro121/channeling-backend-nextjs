@@ -74,6 +74,11 @@ function isSessionMoveAction(action: string): boolean {
   )
 }
 
+/** Session history From/To copy: show "new session" instead of stored "hidden session". Remarks stay as-is. */
+function displaySessionMoveText(value: unknown): string {
+  return String(value).replace(/\bhidden session\b/gi, "new session")
+}
+
 function actionLabel(entry: SessionActivityEntry): string {
   if (entry.action === "booking.transferred") {
     const dir = entry.metadata?.direction as string | undefined
@@ -83,9 +88,9 @@ function actionLabel(entry: SessionActivityEntry): string {
   }
   if (entry.action === "booking.moved-to-hidden-session") {
     const dir = entry.metadata?.direction as string | undefined
-    if (dir === "outgoing") return "Hidden session out"
-    if (dir === "incoming") return "Hidden session in"
-    return "Moved to hidden session"
+    if (dir === "outgoing") return "New session out"
+    if (dir === "incoming") return "New session in"
+    return "Moved to new session"
   }
   if (entry.action === "booking.restored-from-hidden-session") {
     const dir = entry.metadata?.direction as string | undefined
@@ -524,13 +529,13 @@ export function Bookings() {
                         {entry.metadata.before != null && (
                           <p className="text-[11px]">
                             <span className="font-medium text-foreground/80">From: </span>
-                            {String(entry.metadata.before)}
+                            {displaySessionMoveText(entry.metadata.before)}
                           </p>
                         )}
                         {entry.metadata.after != null && (
                           <p className="text-[11px]">
                             <span className="font-medium text-foreground/80">To: </span>
-                            {String(entry.metadata.after)}
+                            {displaySessionMoveText(entry.metadata.after)}
                           </p>
                         )}
                         {entry.metadata.remarks != null && String(entry.metadata.remarks).trim() !== "" ? (
