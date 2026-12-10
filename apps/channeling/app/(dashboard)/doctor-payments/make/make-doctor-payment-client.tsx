@@ -510,7 +510,7 @@ export function MakeDoctorPaymentClient({
         }
         // Let the print iframe call print() before this page unmounts.
         await new Promise((resolve) => window.setTimeout(resolve, 400));
-        router.push("/doctor-payments");
+        router.push("/doctor-payments/make");
         router.refresh();
       } else {
         toast({
