@@ -4,7 +4,6 @@ import prisma from '@/lib/prisma';
 import {
   bookingHasNoPaymentReceipt,
   bookingHasNoPaymentReceiptWhere,
-  bookingHasPaymentReceiptWhere,
 } from '@/lib/reports/booking-payment-receipt';
 import { getInclusiveDaySpan, getReportMaxRangeDays, getReportMaxRecords } from '@/lib/report-limits';
 import { parseReportDateTime } from '@/lib/parse-report-datetime';
@@ -21,6 +20,22 @@ const MAX_BOOKINGS_SCAN = getReportMaxRecords('channel_income_accounting_wise', 
 function parseDateTime(input?: string, asEnd = false): Date | null {
   if (!input?.trim()) return null;
   return parseReportDateTime(input, asEnd);
+}
+
+function resolveDayBounds(query: ChannelIncomeAccountingWiseQuery): { from: Date; to: Date } | { error: string } {
+  const dateOnly = query.date?.trim();
+  if (dateOnly) {
+    const from = parseDateTime(dateOnly, false);
+    const to = parseDateTime(dateOnly, true);
+    if (!from || !to) return { error: 'Valid session date is required.' };
+    return { from, to };
+  }
+
+  const from = parseDateTime(query.fromDateTime, false);
+  const to = parseDateTime(query.toDateTime, true);
+  if (!from || !to) return { error: 'Session date is required.' };
+  if (from.getTime() > to.getTime()) return { error: 'From date/time must be before or equal to To date/time.' };
+  return { from, to };
 }
 
 type BucketDef = { key: string; label: string; method: number; isScan: boolean };
@@ -91,17 +106,15 @@ export async function getChannelIncomeAccountingWiseService(
   query: ChannelIncomeAccountingWiseQuery
 ): Promise<ChannelIncomeAccountingWiseResult> {
   try {
-    const from = parseDateTime(query.fromDateTime, false);
-    const to = parseDateTime(query.toDateTime, true);
-    if (!from || !to) return { success: false, message: 'From and To date/time are required.' };
-    if (from.getTime() > to.getTime()) return { success: false, message: 'From date/time must be before or equal to To date/time.' };
+    const bounds = resolveDayBounds(query);
+    if ('error' in bounds) return { success: false, message: bounds.error };
+    const { from, to } = bounds;
 
     const daySpan = getInclusiveDaySpan(from, to);
     if (daySpan > MAX_RANGE_DAYS) {
       return { success: false, message: `Date range is too large. Please select ${MAX_RANGE_DAYS} days or less.` };
     }
 
-    const dateType = query.dateType === 'session_date' ? 'session_date' : 'transaction_date';
     /**
      * Unpaid cancellations: event time is canceledAt, with updatedAt fallback for legacy rows.
      */
@@ -134,39 +147,25 @@ export async function getChannelIncomeAccountingWiseService(
     const locationBookingFilter =
       query.locationId && query.locationId !== '__all__' ? { locationId: query.locationId } : {};
 
-    const bookingWhere =
-      dateType === 'transaction_date'
-        ? {
-            OR: [
-              { status: 0, createdAt: { gte: from, lte: to } },
-              {
-                AND: [
-                  bookingHasPaymentReceiptWhere(),
-                  { receiptNoCreatedAt: { gte: from, lte: to } },
-                ],
-              },
-              cancelOrRefundInTransactionWindow,
-            ],
-            ...locationBookingFilter,
-          }
-        : {
-            OR: [
-              {
-                session: {
-                  is: {
-                    date: { gte: from, lte: to },
-                    ...(query.locationId && query.locationId !== '__all__' ? { locationId: query.locationId } : {}),
-                  },
-                },
-              },
-              {
-                AND: [
-                  ...(Object.keys(locationBookingFilter).length > 0 ? [locationBookingFilter] : []),
-                  cancelOrRefundInTransactionWindow,
-                ],
-              },
-            ],
-          };
+    // This report is session-date only.
+    const bookingWhere = {
+      OR: [
+        {
+          session: {
+            is: {
+              date: { gte: from, lte: to },
+              ...(query.locationId && query.locationId !== '__all__' ? { locationId: query.locationId } : {}),
+            },
+          },
+        },
+        {
+          AND: [
+            ...(Object.keys(locationBookingFilter).length > 0 ? [locationBookingFilter] : []),
+            cancelOrRefundInTransactionWindow,
+          ],
+        },
+      ],
+    };
 
     const matchedBookingCount = await prisma.booking.count({ where: bookingWhere });
     if (matchedBookingCount > MAX_BOOKINGS_SCAN) {
@@ -196,6 +195,8 @@ export async function getChannelIncomeAccountingWiseService(
         professionsalFeeDiscount: true,
         refundAmountHospitalFee: true,
         refundAmountProfessionalFee: true,
+        doctorPayment: true,
+        doctorPaymentReceiptId: true,
         session: { select: { date: true } },
       },
     });
@@ -204,6 +205,9 @@ export async function getChannelIncomeAccountingWiseService(
     const includePro = query.feeMode !== 'hospital_fee_only';
 
     const rowsByBucket = new Map(BUCKETS.map((b) => [b.key, makeEmptyRow(b.key, b.label)]));
+
+    /** Active doctor-payment receipt ids eligible for WHT (excludes full cancels). */
+    const whtReceiptIds = new Set<string>();
 
     for (const b of bookings) {
       const bucket = resolveBucket({
@@ -220,7 +224,6 @@ export async function getChannelIncomeAccountingWiseService(
       const isFullCancel = b.status === 2 && refundType === 3 && paidReceiptExists;
       const isPartialRefund = paidReceiptExists && (refundType === 1 || refundType === 2);
 
-      const paidInTransactionWindow = paidReceiptExists && isWithinRange(b.receiptNoCreatedAt, from, to);
       const refundInTransactionWindow = isPartialRefund && isWithinRange(b.refundReceiptCreatedAt, from, to);
       const fullCancelInTransactionWindow = isFullCancel && isWithinRange(b.refundReceiptCreatedAt, from, to);
 
@@ -232,8 +235,7 @@ export async function getChannelIncomeAccountingWiseService(
       const proDis = includePro ? Number(b.professionsalFeeDiscount ?? 0) : 0;
 
       // Session date: total channel/discount follow session; cancel/refund follow event time in range.
-      const countPaid =
-        dateType === 'transaction_date' ? paidInTransactionWindow : paidReceiptExists && sessionInRange;
+      const countPaid = paidReceiptExists && sessionInRange;
 
       if (countPaid) {
         row.totalChannel += hosFee + proFee;
@@ -252,17 +254,45 @@ export async function getChannelIncomeAccountingWiseService(
       }
 
       row.nettAmount = row.totalChannel - row.discount + row.cancel + row.refund;
+
+      // WHT only from current doctor payments on non-fully-cancelled session-day bookings.
+      if (
+        sessionInRange &&
+        b.doctorPayment &&
+        !isFullCancel &&
+        typeof b.doctorPaymentReceiptId === 'string' &&
+        b.doctorPaymentReceiptId.length > 0
+      ) {
+        whtReceiptIds.add(b.doctorPaymentReceiptId);
+      }
+    }
+
+    let whtTotal = 0;
+    if (whtReceiptIds.size > 0) {
+      const receipts = await prisma.receipt.findMany({
+        where: { id: { in: Array.from(whtReceiptIds) } },
+        select: {
+          id: true,
+          whd: true,
+          canceledAt: true,
+          reverseReceiptId: true,
+        },
+      });
+      for (const r of receipts) {
+        const canceled = r.canceledAt != null || r.reverseReceiptId != null;
+        if (canceled) continue;
+        whtTotal += Math.max(0, Number(r.whd ?? 0));
+      }
     }
 
     const data = BUCKETS.map((b) => rowsByBucket.get(b.key) || makeEmptyRow(b.key, b.label));
     const totals = makeEmptyRow('total', 'Total');
     for (const r of data) addRowInto(totals, r);
 
-    return { success: true, data, totals, totalRecords: data.length };
+    return { success: true, data, totals, whtTotal, totalRecords: data.length };
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : 'Failed to fetch channel income report';
     console.error('getChannelIncomeAccountingWiseService error:', error);
     return { success: false, message: msg };
   }
 }
-

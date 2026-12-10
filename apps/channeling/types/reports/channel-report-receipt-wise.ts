@@ -4,6 +4,7 @@ export type ChannelReportReceiptWiseQuery = {
   receiptNo?: string;
   receiptScope?: string; // '__all__' | 'channel' | 'other'
   receiptCategory?: string; // '__all__' | 'channel_txn' | 'agent_deposit' | 'bank_deposit' | ...
+  doctorId?: string; // '__all__' | doctor id
 };
 
 export type ChannelReportReceiptWiseRow = {
@@ -85,4 +86,5 @@ export const RECEIPT_CATEGORY_OPTIONS = [
 
 export type ChannelReportReceiptWiseContentProps = {
   currentUserName: string;
+  doctorOptions: Array<{ id: string; name: string }>;
 };
