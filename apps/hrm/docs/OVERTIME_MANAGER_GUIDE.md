@@ -192,7 +192,9 @@ Phase 0: Save / Delete / Process Staff Shift toast only.
 Same workspace as Extra Time (form | search + register | Links). Field deltas vs Day Off / PH:
 
 - No Process Staff Shift, Type, or shift combobox
-- From and To use `CustomDateTimePartsField` without `showCombined`
+- Form Number is auto-generated on save (`ES-…`), disabled in the form with a hint
+- From and To both use `CustomDateTimePartsField` with `showCombined`
+- Info guide card explaining extra shift on a normal working day
 - Approved Date + Comment
 - Delete + Delete Comment only when a record is selected
 - Search button label: **Search Shift Date**
