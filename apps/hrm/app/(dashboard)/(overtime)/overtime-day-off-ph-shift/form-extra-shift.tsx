@@ -4,7 +4,14 @@ import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Formik, Form, type FormikHelpers } from 'formik';
 import * as Yup from 'yup';
-import { CirclePlay, Loader2, RotateCcw, SaveIcon, Trash2 } from 'lucide-react';
+import {
+  CirclePlay,
+  Info,
+  Loader2,
+  RotateCcw,
+  SaveIcon,
+  Trash2
+} from 'lucide-react';
 import {
   Button,
   Card,
@@ -13,7 +20,6 @@ import {
   CardTitle,
   Combobox,
   CustomAlertDialog,
-  CustomDatePickerField,
   CustomFormField,
   CustomSelectField,
   Label,
@@ -22,6 +28,7 @@ import {
 import { usePermissions } from '@/components/hooks/use-permissions';
 import { formatAuditLine } from '@/lib/helpers/format-audit-line.helper';
 import { buttonStyles } from '@/lib/utils/common-styles';
+import HolidayAwareDatePickerField from '@/components/custom/holiday-aware-date-picker-field';
 import {
   CustomDateTimePartsField,
   emptyDateTimeParts,
@@ -40,10 +47,11 @@ import {
   isOvernightShiftTimes,
   partsFromCivilAndHhMm
 } from '@/lib/helpers/overtime/process-staff-shift-form.helper';
-import type {
-  DayOffPhRecord,
-  DayOffPhType,
-  OvertimeFilterOption
+import {
+  DAY_OFF_PH_TYPE_LABELS,
+  type DayOffPhRecord,
+  type DayOffPhType,
+  type OvertimeFilterOption
 } from '@/types/overtime';
 
 export type ExtraShiftFormValues = {
@@ -76,8 +84,8 @@ const fieldStyleClasses = {
 };
 
 const SHIFT_TYPE_OPTIONS = [
-  { id: 'DO', name: 'DO' },
-  { id: 'PH', name: 'PH' }
+  { id: 'DO', name: DAY_OFF_PH_TYPE_LABELS.DO },
+  { id: 'PH', name: DAY_OFF_PH_TYPE_LABELS.PH }
 ];
 
 const emptyValues: ExtraShiftFormValues = {
@@ -293,16 +301,23 @@ export default function FormExtraShift({
           >
             {(formik) => (
               <Form className="space-y-4">
-                <CustomFormField
-                  type="text"
-                  id="formNumber"
-                  placeholder="Form Number"
-                  value={formik.values.formNumber}
-                  onChange={formik.handleChange}
-                  onBlur={formik.handleBlur}
-                  required={false}
-                  styleClasses={fieldStyleClasses}
-                />
+                <div className="space-y-1.5">
+                  <CustomFormField
+                    type="text"
+                    id="formNumber"
+                    placeholder="Form Number"
+                    value={formik.values.formNumber}
+                    onChange={formik.handleChange}
+                    onBlur={formik.handleBlur}
+                    required={false}
+                    disabled
+                    styleClasses={fieldStyleClasses}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Auto-generated on save from type (e.g. DO-12 or PH-12). Shown
+                    here after the form is created.
+                  </p>
+                </div>
 
                 <div className={fieldStyleClasses.parentDiv}>
                   <Label className={fieldStyleClasses.labelClassName}>
@@ -334,7 +349,7 @@ export default function FormExtraShift({
                   ) : null}
                 </div>
 
-                <CustomDatePickerField
+                <HolidayAwareDatePickerField
                   id="shiftDate"
                   placeholder="Shift Date"
                   value={formik.values.shiftDate}
@@ -356,13 +371,16 @@ export default function FormExtraShift({
                 />
 
                 <div className="space-y-2">
-                  <Label className={fieldStyleClasses.labelClassName}>Type</Label>
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <Label className={fieldStyleClasses.labelClassName}>
+                    Type
+                    <span className="text-red-600"> *</span>
+                  </Label>
+                  <div className="flex flex-col gap-2">
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="h-9 shrink-0 gap-1.5"
+                      className="h-9 w-full gap-1.5 sm:w-auto"
                       disabled={processingShift || loading}
                       onClick={async () => {
                         if (
@@ -477,21 +495,42 @@ export default function FormExtraShift({
                       )}
                       Process Staff Shift
                     </Button>
-                    <div className="min-w-0 flex-1">
-                      <CustomSelectField
-                        id="shiftType"
-                        placeholder="Type"
-                        options={SHIFT_TYPE_OPTIONS}
-                        value={formik.values.shiftType}
-                        onChange={(value) =>
-                          formik.setFieldValue('shiftType', value)
-                        }
-                        required
-                        styleClasses={{
-                          ...fieldStyleClasses,
-                          labelClassName: 'sr-only'
-                        }}
-                      />
+                    <CustomSelectField
+                      id="shiftType"
+                      placeholder="Type"
+                      options={SHIFT_TYPE_OPTIONS}
+                      value={formik.values.shiftType}
+                      onChange={(value) =>
+                        formik.setFieldValue('shiftType', value)
+                      }
+                      required
+                      styleClasses={{
+                        ...fieldStyleClasses,
+                        labelClassName: 'sr-only'
+                      }}
+                    />
+                  </div>
+                  <div className="flex gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-3 text-xs text-muted-foreground">
+                    <Info className="mt-0.5 h-4 w-4 shrink-0 text-foreground" />
+                    <div className="space-y-1.5">
+                      <p className="font-semibold text-foreground">
+                        Type guide
+                      </p>
+                      <ul className="list-disc space-y-1 pl-4">
+                        <li>
+                          <span className="font-medium text-foreground">DO</span>{' '}
+                          — worked on a rostered day off.
+                        </li>
+                        <li>
+                          <span className="font-medium text-foreground">PH</span>{' '}
+                          — worked on a gazetted public holiday.
+                        </li>
+                      </ul>
+                      <p>
+                        Process Staff Shift fills From/To from a published roster
+                        duty when available. Edit From and To if the claim
+                        differs.
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -532,7 +571,7 @@ export default function FormExtraShift({
                   </div>
                 </div>
 
-                <CustomDatePickerField
+                <HolidayAwareDatePickerField
                   id="approvedDate"
                   placeholder="Approved Date"
                   value={formik.values.approvedDate}

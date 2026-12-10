@@ -48,6 +48,12 @@ export const EXTRA_TIME_TIME_TYPE_LABELS: Record<ExtraTimeTimeType, string> = {
 export const DAY_OFF_PH_TYPES = ['DO', 'PH'] as const;
 export type DayOffPhType = (typeof DAY_OFF_PH_TYPES)[number];
 
+/** UI labels for Day Off / PH `shiftType` (stored value stays DO / PH). */
+export const DAY_OFF_PH_TYPE_LABELS: Record<DayOffPhType, string> = {
+  DO: 'DO — Day off cover',
+  PH: 'PH — Public holiday cover'
+};
+
 export const OVERTIME_REQUEST_CODE_PREFIX = 'OT';
 export const EXTRA_TIME_CODE_PREFIX = 'AET';
 export const DAY_OFF_CODE_PREFIX = 'DO';

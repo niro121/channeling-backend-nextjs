@@ -19,7 +19,6 @@ import {
   CardTitle,
   Combobox,
   CustomAlertDialog,
-  CustomDatePickerField,
   CustomFormField,
   CustomSelectField,
   Label,
@@ -28,6 +27,7 @@ import {
 import { usePermissions } from '@/components/hooks/use-permissions';
 import { formatAuditLine } from '@/lib/helpers/format-audit-line.helper';
 import { buttonStyles } from '@/lib/utils/common-styles';
+import HolidayAwareDatePickerField from '@/components/custom/holiday-aware-date-picker-field';
 import {
   CustomDateTimePartsField,
   emptyDateTimeParts,
@@ -393,7 +393,7 @@ export default function FormExtraTime({
                     ) : null}
                   </div>
 
-                  <CustomDatePickerField
+                  <HolidayAwareDatePickerField
                     id="shiftDate"
                     placeholder="Shift Date"
                     value={formik.values.shiftDate}

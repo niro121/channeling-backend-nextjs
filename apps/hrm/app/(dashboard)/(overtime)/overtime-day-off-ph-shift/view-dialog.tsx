@@ -8,7 +8,11 @@ import {
   DialogTitle
 } from '@archmage/ui';
 import { formatDateTime } from '@/lib/utils/date';
-import type { DayOffPhRecord } from '@/types/overtime';
+import {
+  DAY_OFF_PH_TYPE_LABELS,
+  type DayOffPhRecord,
+  type DayOffPhType
+} from '@/types/overtime';
 
 type ExtraShiftViewDialogProps = {
   open: boolean;
@@ -46,7 +50,10 @@ export function ExtraShiftViewDialog({
         {record ? (
           <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <DetailItem label="ID">{record.formNumber}</DetailItem>
-            <DetailItem label="Type">{record.shiftType}</DetailItem>
+            <DetailItem label="Type">
+              {DAY_OFF_PH_TYPE_LABELS[record.shiftType as DayOffPhType] ??
+                record.shiftType}
+            </DetailItem>
             <DetailItem label="Staff code">{record.staffCode}</DetailItem>
             <DetailItem label="Staff">{record.staffName}</DetailItem>
             <DetailItem label="Roster">{record.roster}</DetailItem>

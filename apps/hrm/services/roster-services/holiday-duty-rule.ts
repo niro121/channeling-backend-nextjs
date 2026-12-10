@@ -37,6 +37,35 @@ export async function getCalendarHolidayOnDate(
   return holiday ?? null;
 }
 
+function pad2(n: number): string {
+  return `${n}`.padStart(2, '0');
+}
+
+/** YYYY-MM-DD from HolidayCalendar UTC-midnight storage. */
+export function holidayDateKey(date: Date): string {
+  return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`;
+}
+
+/** Lightweight holiday list for date-picker highlighting (no admin joins). */
+export async function listCalendarHolidaysInYear(
+  year: number
+): Promise<{ dateKey: string; name: string }[]> {
+  if (!Number.isFinite(year) || year < 1900 || year > 2100) return [];
+
+  const start = new Date(Date.UTC(year, 0, 1));
+  const end = new Date(Date.UTC(year + 1, 0, 1));
+  const rows = await prisma.holidayCalendar.findMany({
+    where: { date: { gte: start, lt: end } },
+    select: { name: true, date: true },
+    orderBy: { date: 'asc' }
+  });
+
+  return rows.map((row) => ({
+    dateKey: holidayDateKey(row.date),
+    name: row.name
+  }));
+}
+
 export function assertShiftAllowedOnHoliday(input: {
   shiftType: { holidayMode?: string | null; holidayEligible: boolean };
   holiday: { name: string } | null;

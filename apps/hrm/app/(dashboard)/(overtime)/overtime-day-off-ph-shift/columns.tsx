@@ -4,7 +4,11 @@ import { ColumnDef } from '@tanstack/react-table';
 import { formatDateTime } from '@/lib/utils/date';
 import DayOffPhRecordActions from './record-actions';
 import { ExtraShiftStaffCell } from './staff-cell';
-import type { DayOffPhRecord } from '@/types/overtime';
+import {
+  DAY_OFF_PH_TYPE_LABELS,
+  type DayOffPhRecord,
+  type DayOffPhType
+} from '@/types/overtime';
 
 type ExtraShiftColumnsOptions = {
   onEdit?: (record: DayOffPhRecord) => void;
@@ -32,7 +36,10 @@ export function createExtraShiftColumns(
       accessorKey: 'shiftType',
       header: 'Type',
       cell: ({ row }) => (
-        <span className="font-medium tabular-nums">{row.original.shiftType}</span>
+        <span className="font-medium">
+          {DAY_OFF_PH_TYPE_LABELS[row.original.shiftType as DayOffPhType] ??
+            row.original.shiftType}
+        </span>
       )
     },
     {
