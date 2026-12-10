@@ -1,6 +1,6 @@
 'use client';
 
-import { Combobox, DateRangePicker, Selector } from '@archmage/ui';
+import { Combobox, DateRangePicker, Label, Selector } from '@archmage/ui';
 import { FilterWrapper } from '@/app/(dashboard)/filter-wrapper';
 import {
   OVERTIME_STATUS_FILTER_OPTIONS,
@@ -17,6 +17,8 @@ const STATUS_OPTIONS = [
   { id: 'all', name: 'All statuses' },
   ...OVERTIME_STATUS_FILTER_OPTIONS
 ];
+
+const fieldLabelClassName = 'text-xs uppercase text-muted-foreground';
 
 export default function ExtraShiftFilterSection({
   staffOptions,
@@ -47,40 +49,56 @@ export default function ExtraShiftFilterSection({
       initialValues={initialValues}
       buttonLabel="Search Shift Date"
       showClearButton
+      searchButton={{
+        variant: 'default',
+        className: 'h-10 shrink-0 gap-2'
+      }}
     >
       {({ values, setValue }) => (
         <>
-          <DateRangePicker
-            from={values.fromDate}
-            to={values.toDate}
-            onChange={({ from, to }) => {
-              setValue('fromDate', from);
-              setValue('toDate', to);
-            }}
-          />
-          <Combobox
-            label="Staff"
-            options={staffOptions}
-            value={values.staffId ?? ''}
-            defaultValue=""
-            onChange={(value) => setValue('staffId', value)}
-            clearable
-          />
-          <Combobox
-            label="Approved Person"
-            options={approverOptions}
-            value={values.approverId ?? ''}
-            defaultValue=""
-            onChange={(value) => setValue('approverId', value)}
-            clearable
-          />
-          <Selector
-            label="Status"
-            options={STATUS_OPTIONS}
-            value={values.status}
-            defaultValue="all"
-            onChange={(value) => setValue('status', value)}
-          />
+          <div className="flex flex-col gap-1">
+            <Label className={fieldLabelClassName}>Shift date range</Label>
+            <DateRangePicker
+              from={values.fromDate}
+              to={values.toDate}
+              onChange={({ from, to }) => {
+                setValue('fromDate', from);
+                setValue('toDate', to);
+              }}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label className={fieldLabelClassName}>Staff</Label>
+            <Combobox
+              label="Staff"
+              options={staffOptions}
+              value={values.staffId ?? ''}
+              defaultValue=""
+              onChange={(value) => setValue('staffId', value)}
+              clearable
+            />
+          </div>
+          <div className="space-y-2">
+            <Label className={fieldLabelClassName}>Approved person</Label>
+            <Combobox
+              label="Approved Person"
+              options={approverOptions}
+              value={values.approverId ?? ''}
+              defaultValue=""
+              onChange={(value) => setValue('approverId', value)}
+              clearable
+            />
+          </div>
+          <div className="space-y-2">
+            <Label className={fieldLabelClassName}>Status</Label>
+            <Selector
+              label="Status"
+              options={STATUS_OPTIONS}
+              value={values.status}
+              defaultValue="all"
+              onChange={(value) => setValue('status', value)}
+            />
+          </div>
         </>
       )}
     </FilterWrapper>
