@@ -295,10 +295,14 @@ function ShiftRosterWorkspaceInner({
             data.holidayByDay?.[formTarget.dateIso] ??
             null
           }
-          workingDepartmentId={
-            formOptions.staff.find((s) => s.id === formTarget.row?.staffId)
-              ?.workingDepartmentId ?? ''
-          }
+          workingDepartmentId={(() => {
+            const staff = formOptions.staff.find(
+              (s) => s.id === formTarget.row?.staffId
+            );
+            return (
+              staff?.rosterDepartmentId || staff?.workingDepartmentId || ''
+            );
+          })()}
           periodFromDate={filters.fromDate}
           periodToDate={filters.toDate}
           onOpenChange={(next) => {

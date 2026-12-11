@@ -873,8 +873,15 @@ export type DutyRosterStaffOption = RosterFilterOption & {
   wardUnit: string;
   institutionId: string;
   institutionName: string;
+  /** Employment working department (staff HR home). */
   workingDepartmentId: string;
   workingDepartmentName: string;
+  /**
+   * Manage Roster department — preferred default for duty place
+   * (assignment roster, else employment roster master).
+   */
+  rosterDepartmentId: string;
+  rosterDepartmentName: string;
   roster: string;
 };
 

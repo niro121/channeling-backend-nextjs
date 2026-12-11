@@ -841,7 +841,8 @@ export async function getDutyRosterFormOptions(): Promise<{
       staffRecords,
       shiftTypes,
       departments,
-      units
+      units,
+      manageRosters
     ] = await Promise.all([
         prisma.staff.findMany({
           where: { status: 1 },
@@ -858,7 +859,9 @@ export async function getDutyRosterFormOptions(): Promise<{
               select: {
                 unit: true,
                 department: true,
-                manageRoster: { select: { departmentId: true } }
+                manageRoster: {
+                  select: { departmentId: true, code: true, name: true }
+                }
               },
               take: 1,
               orderBy: { effectiveFrom: 'desc' }
@@ -886,6 +889,9 @@ export async function getDutyRosterFormOptions(): Promise<{
           where: { status: 1 },
           orderBy: { name: 'asc' },
           select: { id: true, name: true, code: true, departmentId: true }
+        }),
+        prisma.manageRoster.findMany({
+          select: { id: true, code: true, name: true, departmentId: true }
         })
       ]);
 
@@ -894,6 +900,12 @@ export async function getDutyRosterFormOptions(): Promise<{
     );
     const departmentsByNameInstitution = new Map(
       departments.map((d) => [`${d.institution}::${d.name.trim().toLowerCase()}`, d] as const)
+    );
+    const manageRosterByCode = new Map(
+      manageRosters.map((r) => [r.code.trim().toUpperCase(), r] as const)
+    );
+    const manageRosterByName = new Map(
+      manageRosters.map((r) => [r.name.trim().toLowerCase(), r] as const)
     );
 
     const staff: DutyRosterStaffOption[] = staffRecords.map((record) => {
@@ -918,25 +930,39 @@ export async function getDutyRosterFormOptions(): Promise<{
             )
           : undefined;
       const workingDept = byId || byName;
+
       const assignment = record.shiftAssignments[0];
-      const assignmentDept =
-        assignment?.department?.trim() ||
+      const employmentRosterKey = employment?.roster?.trim() || '';
+      const employmentManageRoster = employmentRosterKey
+        ? manageRosterByCode.get(employmentRosterKey.toUpperCase()) ||
+          manageRosterByName.get(employmentRosterKey.toLowerCase())
+        : undefined;
+
+      const rosterDeptIdRaw =
         assignment?.manageRoster?.departmentId?.trim() ||
+        assignment?.department?.trim() ||
+        employmentManageRoster?.departmentId?.trim() ||
         '';
-      const assignmentDeptRow = assignmentDept
-        ? departmentById.get(assignmentDept) ||
+      const rosterDeptRow = rosterDeptIdRaw
+        ? departmentById.get(rosterDeptIdRaw) ||
           (employmentInstitutionNum != null
             ? departmentsByNameInstitution.get(
-                `${employmentInstitutionNum}::${assignmentDept.toLowerCase()}`
+                `${employmentInstitutionNum}::${rosterDeptIdRaw.toLowerCase()}`
               )
             : undefined)
         : undefined;
-      const resolvedDept = workingDept || assignmentDeptRow;
+
+      const placeDept = rosterDeptRow || workingDept;
       const institutionNum =
         employmentInstitutionNum ??
-        (resolvedDept != null ? resolvedDept.institution : null);
+        (placeDept != null ? placeDept.institution : null);
       const institutionId =
         institutionNum != null ? String(institutionNum) : '';
+      const rosterLabel =
+        assignment?.manageRoster?.code ||
+        employmentManageRoster?.code ||
+        employmentRosterKey ||
+        '';
 
       return {
         id: record.id,
@@ -945,15 +971,19 @@ export async function getDutyRosterFormOptions(): Promise<{
           : (record.name ?? ''),
         staffCode: record.code ?? '',
         dutyLocation:
-          resolvedDept?.name || assignmentDept || '',
+          placeDept?.name ||
+          rosterDeptRow?.name ||
+          workingDept?.name ||
+          '',
         wardUnit: assignment?.unit?.trim() || '',
         institutionId,
         institutionName:
           institutionNum != null ? getInstitutionName(institutionNum) : '',
-        workingDepartmentId: resolvedDept?.id || '',
-        workingDepartmentName:
-          resolvedDept?.name || assignmentDept || '',
-        roster: employment?.roster?.trim() || ''
+        workingDepartmentId: workingDept?.id || '',
+        workingDepartmentName: workingDept?.name || '',
+        rosterDepartmentId: rosterDeptRow?.id || '',
+        rosterDepartmentName: rosterDeptRow?.name || '',
+        roster: rosterLabel
       };
     });
 

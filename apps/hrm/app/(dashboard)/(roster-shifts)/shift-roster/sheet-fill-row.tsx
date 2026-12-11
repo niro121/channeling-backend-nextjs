@@ -328,7 +328,11 @@ export default function SheetFillRow({
                   onCheckedChange={(checked) => {
                     setUseOtherPlace(checked);
                     if (checked && !deptId) {
-                      setDeptId(staffOption?.workingDepartmentId ?? '');
+                      setDeptId(
+                        staffOption?.rosterDepartmentId ||
+                          staffOption?.workingDepartmentId ||
+                          ''
+                      );
                     }
                   }}
                 />

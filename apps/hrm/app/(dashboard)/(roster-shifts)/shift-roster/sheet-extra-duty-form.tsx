@@ -45,7 +45,10 @@ type SheetExtraDutyFormProps = {
   formOptions: DutyRosterFormOptions;
   /** Gazetted holiday name on this day (null when not a holiday). */
   holidayName: string | null;
-  /** Staff working department; used as the duty department (may be empty). */
+  /**
+   * Preferred duty department (Manage Roster dept, else employment).
+   * May be empty when neither is set.
+   */
   workingDepartmentId: string;
   periodFromDate: string;
   periodToDate: string;

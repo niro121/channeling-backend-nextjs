@@ -43,6 +43,7 @@ import {
   type DutyRosterFormOptions,
   type DutyRosterFormValues,
   type DutyRosterRow,
+  type DutyRosterStaffOption,
   type DutyRosterStandingAssignmentOption
 } from '@/types/roster';
 import type { DutyRosterFormSheetMode } from './duty-roster-ui-context';
@@ -57,6 +58,16 @@ type SheetDutyFormProps = {
   formOptions: DutyRosterFormOptions;
   onOpenChange: (open: boolean) => void;
 };
+
+/** Prefer Manage Roster department; fall back to employment working department. */
+function defaultDutyDepartmentId(
+  staff?: Pick<
+    DutyRosterStaffOption,
+    'rosterDepartmentId' | 'workingDepartmentId'
+  > | null
+): string {
+  return staff?.rosterDepartmentId || staff?.workingDepartmentId || '';
+}
 
 const fieldStyleClasses = {
   parentDiv: 'grid grid-cols-1 gap-1.5 items-start',
@@ -262,7 +273,7 @@ function WorkingDepartmentSync({
     previousKey.current = key;
     if (!staffId || !useWorkingDepartment) return;
     const found = staff.find((row) => row.id === staffId);
-    const nextDepartmentId = found?.workingDepartmentId ?? '';
+    const nextDepartmentId = defaultDutyDepartmentId(found);
     void setFieldValue('dutyLocationDepartmentId', nextDepartmentId);
     if (nextDepartmentId !== dutyLocationDepartmentId) {
       void setFieldValue('dutyUnitId', '');
@@ -345,6 +356,16 @@ function ContextCard({
           Working dept:{' '}
           <span className="text-foreground">
             {staff.workingDepartmentName || '—'}
+          </span>
+        </p>
+        <p>
+          Roster dept:{' '}
+          <span className="text-foreground">
+            {useStanding
+              ? standing?.rosterDepartmentName ||
+                staff.rosterDepartmentName ||
+                '—'
+              : staff.rosterDepartmentName || '—'}
           </span>
         </p>
         <p>
@@ -1203,11 +1224,12 @@ export default function SheetDutyForm({
                         <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5">
                           <div>
                             <p className="text-sm font-semibold text-foreground">
-                              Use staff working department
+                              Use home roster department
                             </p>
                             <p className="text-xs text-muted-foreground">
-                              Turn off to pick another department at the same
-                              institution.
+                              Defaults to the Manage Roster department, then
+                              employment department. Turn off to pick another
+                              department at the same institution.
                             </p>
                           </div>
                           <Switch
@@ -1220,7 +1242,7 @@ export default function SheetDutyForm({
                               if (!checked) return;
                               void formik.setFieldValue(
                                 'dutyLocationDepartmentId',
-                                selectedStaff?.workingDepartmentId ?? ''
+                                defaultDutyDepartmentId(selectedStaff)
                               );
                               void formik.setFieldValue('dutyUnitId', '');
                             }}

@@ -154,15 +154,20 @@ function buildInitialValues(
     Boolean(shift.staffShiftAssignmentId);
   const times = timesForShift(shiftTypeId, formOptions.shiftTypes);
   const workingDeptId = staff?.workingDepartmentId ?? '';
-  const rosterDeptId =
+  const homeRosterDeptId = staff?.rosterDepartmentId ?? '';
+  const lockedRosterDeptId =
     target.lock?.standing === 'standing'
       ? (planned?.rosterDepartmentId ?? '')
       : '';
+  const preferredHomeDeptId = homeRosterDeptId || workingDeptId;
   const dutyDeptId =
-    shift?.dutyLocationDepartmentId ?? (rosterDeptId || workingDeptId);
-  const useWorkingDepartment = rosterDeptId
+    shift?.dutyLocationDepartmentId ??
+    (lockedRosterDeptId || preferredHomeDeptId);
+  const useWorkingDepartment = lockedRosterDeptId
     ? false
-    : !dutyDeptId || !workingDeptId || dutyDeptId === workingDeptId;
+    : !dutyDeptId ||
+      !preferredHomeDeptId ||
+      dutyDeptId === preferredHomeDeptId;
 
   return {
     useStandingAssignment:
@@ -309,6 +314,12 @@ function StandingAssignmentLoader({
   return null;
 }
 
+function defaultDutyDepartmentId(
+  staff?: DutyRosterFormOptions['staff'][number] | null
+): string {
+  return staff?.rosterDepartmentId || staff?.workingDepartmentId || '';
+}
+
 function WorkingDepartmentSync({
   staffId,
   useWorkingDepartment,
@@ -329,7 +340,7 @@ function WorkingDepartmentSync({
     const found = staff.find((row) => row.id === staffId);
     void setFieldValue(
       'dutyLocationDepartmentId',
-      found?.workingDepartmentId ?? ''
+      defaultDutyDepartmentId(found)
     );
   }, [setFieldValue, staff, staffId, useWorkingDepartment]);
   return null;
@@ -1101,12 +1112,12 @@ export default function SheetRosterAllocationForm({
                           <p className="text-sm font-semibold text-foreground">
                             {lockStanding === 'standing'
                               ? 'Roster department'
-                              : 'Use staff working department'}
+                              : 'Use home roster department'}
                           </p>
                           <p className="text-xs text-muted-foreground">
                             {lockStanding === 'standing'
                               ? 'The roster this assignment belongs to decides the department.'
-                              : 'Turn off to pick another department at the same institution.'}
+                              : 'Defaults to the Manage Roster department, then employment department. Turn off to pick another at the same institution.'}
                           </p>
                         </div>
                         <Switch
@@ -1124,7 +1135,7 @@ export default function SheetRosterAllocationForm({
                             if (!checked) return;
                             void formik.setFieldValue(
                               'dutyLocationDepartmentId',
-                              selectedStaff?.workingDepartmentId ?? ''
+                              defaultDutyDepartmentId(selectedStaff)
                             );
                             void formik.setFieldValue('dutyUnitId', '');
                           }}

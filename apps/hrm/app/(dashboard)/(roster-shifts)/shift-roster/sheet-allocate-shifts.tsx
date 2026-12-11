@@ -311,13 +311,15 @@ export default function SheetAllocateShifts({
       ? minIso(periodToDate, selectedAssignment.effectiveTo)
       : periodToDate;
 
-  // Standing: the duty department is the roster's own (falls back to the staff member's).
+  // Standing: assignment roster dept; else home Manage Roster / employment.
   const standingDeptId =
     selectedAssignment?.rosterDepartmentId ||
+    staffOption?.rosterDepartmentId ||
     staffOption?.workingDepartmentId ||
     '';
   const standingDeptName =
     selectedAssignment?.rosterDepartmentName ||
+    staffOption?.rosterDepartmentName ||
     staffOption?.workingDepartmentName ||
     selectedAssignment?.department ||
     '';
@@ -481,7 +483,9 @@ export default function SheetAllocateShifts({
     setUnitId('');
     setSupervisorId('');
     const option = formOptions.staff.find((s) => s.id === nextStaffId);
-    setDeptId(option?.workingDepartmentId ?? '');
+    setDeptId(
+      option?.rosterDepartmentId || option?.workingDepartmentId || ''
+    );
   };
 
   const togglePicked = (day: AllocateRangeDayPreview, checked: boolean) => {

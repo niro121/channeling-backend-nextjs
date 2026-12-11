@@ -618,7 +618,7 @@ Field behaviour (locked):
 - **Mode:** **From standing assignment** (default) vs **Ad-hoc duty**. Standing loads covering `StaffShiftAssignment` rows for staff × duty date (fetched whenever staff/date change, even in ad-hoc). **No covering row** → auto-switch to ad-hoc (toast). **Coverage appears** (e.g. date moved into an effective window) → auto-switch back to standing (toast), unless the user manually forced ad-hoc for that staff×date.
 - **Order:** Staff → Duty date (defaults to register filter / today) → Assigned shift (standing) or Shift Type (ad-hoc) → read-only context card → place → supervisor.
 - **Start / End** auto from Shift Type / assignment (disabled).
-- **Duty department***: switch **Use staff working department** (default on). Off → department combobox scoped to staff institution. Persists `dutyLocationDepartmentId` (+ name snapshot).
+- **Duty department***: switch **Use home roster department** (default on). Defaults to Manage Roster department, then employment working department. Off → department combobox scoped to staff institution. Persists `dutyLocationDepartmentId` (+ name snapshot).
 - **Deep-link:** `/duty-roster?dutyDate=&staffId=&allocationId=` (from Night / Overnight edit notes) filters the list and auto-opens Edit when the allocation is present.
 - **Unit** (optional) Combobox of published Organization Units for the selected duty department. Persists `dutyUnitId`; cleared when the duty department changes.
 - **Supervisor** staff combobox (excludes duty staff).
@@ -940,7 +940,7 @@ Field behaviour (locked):
 - Layout: Holiday (full) → Holiday Type | Duty Date → Staff | Shift → remaining fields.
 - Holiday selection auto-fills **Holiday Type** and **Duty Date** (both read-only cards from Holiday Calendar). Server derives allocation date from the holiday; client `dutyDate` is ignored.
 - Shift auto-fills **Worked Hours** (editable). Staff is a **Combobox**. Working Location (institution) is read-only.
-- **Duty place (Duty-parity):** switch **Use staff working department** (default on). Off → **Duty Department** Combobox scoped to staff institution. Optional **Unit** Combobox (published units of the duty department). Persist `dutyLocationDepartmentId` (+ name in `dutyLocation`), `dutyUnitId`.
+- **Duty place (Duty-parity):** switch **Use home roster department** (default on — Manage Roster dept, else employment). Off → **Duty Department** Combobox scoped to staff institution. Optional **Unit** Combobox (published units of the duty department). Persist `dutyLocationDepartmentId` (+ name in `dutyLocation`), `dutyUnitId`.
 - **Conflict strip:** live preview on staff + holiday date + shift — hard-block same shift type / INT-R4 day limit; info when other duties exist that day. Leave soft warn + Continue via `acknowledgedWarnings`.
 - **Bulk Assign:** requires ≥1 selected register rows; unique `staffIds` from selection; one create per staff via `bulkCreatePublicHolidayShifts`. Soft leave/weekly-off preflight + Continue; hard skip same shift type / day limit; working-dept switch applies per staff (or one shared place when off). Toast created + skipped counts.
 - Filter **Approval Status** uses **Selector** (constant list).
