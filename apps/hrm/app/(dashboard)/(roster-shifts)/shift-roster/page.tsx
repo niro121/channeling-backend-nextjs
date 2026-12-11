@@ -118,13 +118,13 @@ export default async function ShiftRosterPage({ searchParams }: SearchParams) {
       <CommonManagerHeader
         title="Shift Roster"
         description="Calendar-based roster planning with drag-and-drop allocation, weekly/monthly views, copy, publish and export."
-        actions={
-          <ShiftRosterHeaderActions
-            initialFilters={loadParams}
-            periodPublished={Boolean(data.periodAudit?.publishedLabel)}
-            hasRoster={data.totalRecords > 0}
-          />
-        }
+      />
+
+      <ShiftRosterHeaderActions
+        initialFilters={loadParams}
+        filterOptions={data.filterOptions}
+        periodPublished={Boolean(data.periodAudit?.publishedLabel)}
+        hasRoster={data.totalRecords > 0}
       />
 
       <ShiftRosterWorkspace
