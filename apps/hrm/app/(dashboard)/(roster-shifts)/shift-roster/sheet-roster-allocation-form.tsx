@@ -379,6 +379,15 @@ function ContextCard({
 }) {
   if (!staff) return null;
 
+  const departmentName = useStanding
+    ? standing?.rosterDepartmentName ||
+      staff.workingDepartmentName ||
+      ''
+    : staff.workingDepartmentName || '';
+  const institutionName = useStanding
+    ? standing?.institutionName || staff.institutionName || ''
+    : staff.institutionName || '';
+
   return (
     <div className="space-y-2 rounded-lg border border-border bg-muted/40 px-3 py-3 text-sm">
       <p className="font-semibold text-foreground">Allocation context</p>
@@ -389,13 +398,13 @@ function ContextCard({
         <p>
           Institution:{' '}
           <span className="text-foreground">
-            {staff.institutionName || '—'}
+            {institutionName || '—'}
           </span>
         </p>
         <p>
           Working dept:{' '}
           <span className="text-foreground">
-            {staff.workingDepartmentName || '—'}
+            {departmentName || '—'}
           </span>
         </p>
         <p>
@@ -782,11 +791,17 @@ export default function SheetRosterAllocationForm({
                 (shift) => shift.id === formik.values.shiftTypeId
               );
               const departmentOptions = (() => {
-                const rosterDeptId = target.planned?.rosterDepartmentId ?? '';
-                const base = selectedStaff?.institutionId
+                const rosterDeptId =
+                  selectedStanding?.department ||
+                  target.planned?.rosterDepartmentId ||
+                  '';
+                const institutionId =
+                  selectedStanding?.institutionId ||
+                  selectedStaff?.institutionId ||
+                  '';
+                const base = institutionId
                   ? formOptions.departments.filter(
-                      (dept) =>
-                        dept.institutionId === selectedStaff.institutionId
+                      (dept) => dept.institutionId === institutionId
                     )
                   : formOptions.departments;
                 if (
@@ -801,9 +816,10 @@ export default function SheetRosterAllocationForm({
                   {
                     id: rosterDeptId,
                     name:
+                      selectedStanding?.rosterDepartmentName ||
                       target.planned?.rosterDepartmentName ||
                       'Roster department',
-                    institutionId: selectedStaff?.institutionId ?? ''
+                    institutionId
                   }
                 ];
               })();
@@ -1129,7 +1145,10 @@ export default function SheetRosterAllocationForm({
                             Working Location
                           </Label>
                           <div className="rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-sm text-foreground">
-                            {selectedStaff?.institutionName || (
+                            {(formik.values.useStandingAssignment
+                              ? selectedStanding?.institutionName ||
+                                selectedStaff?.institutionName
+                              : selectedStaff?.institutionName) || (
                               <span className="text-muted-foreground">
                                 Select a staff member to see institution
                               </span>

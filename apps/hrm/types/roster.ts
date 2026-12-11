@@ -899,7 +899,12 @@ export type DutyRosterStandingAssignmentOption = RosterFilterOption & {
   endTime: string;
   rosterCode: string;
   rosterName: string;
+  /** Stored / resolved Manage Roster department id. */
   department: string;
+  /** Display name of the Manage Roster department. */
+  rosterDepartmentName: string;
+  institutionId: string;
+  institutionName: string;
   unit: string;
   designation: string;
   rotationPattern: string;
