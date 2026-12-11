@@ -47,7 +47,7 @@ export default function ExtraShiftFilterSection({
         initialValues.status
       ].join('|')}
       initialValues={initialValues}
-      buttonLabel="Search Shift Date"
+      buttonLabel="Search"
       showClearButton
       searchButton={{
         variant: 'default',
@@ -92,10 +92,11 @@ export default function ExtraShiftFilterSection({
           <div className="space-y-2">
             <Label className={fieldLabelClassName}>Status</Label>
             <Selector
-              label="Status"
+              label="All statuses"
               options={STATUS_OPTIONS}
               value={values.status}
               defaultValue="all"
+              showDefaultOption={false}
               onChange={(value) => setValue('status', value)}
             />
           </div>

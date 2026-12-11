@@ -92,10 +92,11 @@ export default function ExtraTimeFilterSection({
           <div className="space-y-2">
             <Label className={fieldLabelClassName}>Status</Label>
             <Selector
-              label="Status"
+              label="All statuses"
               options={STATUS_OPTIONS}
               value={values.status}
               defaultValue="all"
+              showDefaultOption={false}
               onChange={(value) => setValue('status', value)}
             />
           </div>

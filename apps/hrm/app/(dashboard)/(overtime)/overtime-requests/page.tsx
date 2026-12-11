@@ -50,7 +50,7 @@ export default async function OvertimeRequestsPage({
 
   const params = await searchParams;
   const filters = {
-    status: params?.status ?? 'pending',
+    status: params?.status ?? 'all',
     kind: params?.kind ?? 'all',
     staffId: params?.staffId,
     fromDate: params?.fromDate,

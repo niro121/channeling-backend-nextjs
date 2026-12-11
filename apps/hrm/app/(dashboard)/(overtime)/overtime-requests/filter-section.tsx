@@ -38,7 +38,7 @@ export default function OvertimeHubFilterSection({
   toDate
 }: OvertimeHubFilterSectionProps) {
   const initialValues = {
-    status: status ?? 'pending',
+    status: status ?? 'all',
     kind: kind ?? 'all',
     staffId: staffId ?? '',
     fromDate,
@@ -89,20 +89,22 @@ export default function OvertimeHubFilterSection({
           <div className="space-y-2">
             <Label className={fieldLabelClassName}>Status</Label>
             <Selector
-              label="Status"
+              label="All statuses"
               options={STATUS_OPTIONS}
               value={values.status}
-              defaultValue="pending"
+              defaultValue="all"
+              showDefaultOption={false}
               onChange={(value) => setValue('status', value)}
             />
           </div>
           <div className="space-y-2">
             <Label className={fieldLabelClassName}>Form type</Label>
             <Selector
-              label="Form type"
+              label="All form types"
               options={KIND_OPTIONS}
               value={values.kind}
               defaultValue="all"
+              showDefaultOption={false}
               onChange={(value) => setValue('kind', value)}
             />
           </div>
