@@ -508,10 +508,24 @@ export function MakeDoctorPaymentClient({
             variant: "destructive",
           });
         }
-        // Let the print iframe call print() before this page unmounts.
+        // Let the print iframe call print() before resetting the wizard.
         await new Promise((resolve) => window.setTimeout(resolve, 400));
-        router.push("/doctor-payments/make");
-        router.refresh();
+        clearLoadedResults();
+        setDoctorId("");
+        setSpecialityId(ALL_SPECIALITIES_VALUE);
+        setBranchId(
+          locationId && locations.some((l) => l.id === locationId) ? locationId : ALL_BRANCHES_VALUE
+        );
+        setDateFrom(getTodayISO());
+        setDateTo(getTodayISO());
+        setPayingThisTime("");
+        setWht(false);
+        setPaymentMethod(String(RECEIPT_PAYMENT_METHOD.CASH));
+        setSlipRef("");
+        setSlipDate("");
+        setCardRef("");
+        setEwalletRef("");
+        setHandedStaffId("");
       } else {
         toast({
           title: res.errorCode === "SHIFT_EXPIRED" ? "Shift expired" : (res.message ?? "Payment failed."),
