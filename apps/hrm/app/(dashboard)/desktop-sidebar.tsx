@@ -33,6 +33,7 @@ import {
   Stethoscope,
   Network,
   Building,
+  Boxes,
   MapPin,
   Layers,
   DoorOpen,
@@ -869,6 +870,7 @@ export function DesktopSidebar({ session, className }: { session: Session | null
           </SidebarGroup>
         )}
         {(hasAccess('/departments') ||
+          hasAccess('/units') ||
           hasAccess('/locations') ||
           hasAccess('/zones') ||
           hasAccess('/rooms')) && (
@@ -876,7 +878,13 @@ export function DesktopSidebar({ session, className }: { session: Session | null
             <SidebarCollapsible
               label="Organization"
               icon={<Network className="h-5 w-5" />}
-              paths={['/departments', '/locations', '/zones', '/rooms']}
+              paths={[
+                '/departments',
+                '/units',
+                '/locations',
+                '/zones',
+                '/rooms'
+              ]}
               allExpanded={allExpanded}
             >
               {hasAccess('/departments') && (
@@ -884,6 +892,13 @@ export function DesktopSidebar({ session, className }: { session: Session | null
                   href="/departments"
                   label="Departments"
                   icon={<Building className="h-5 w-5" />}
+                />
+              )}
+              {hasAccess('/units') && (
+                <NavLink
+                  href="/units"
+                  label="Units"
+                  icon={<Boxes className="h-5 w-5" />}
                 />
               )}
               {hasAccess('/locations') && (
