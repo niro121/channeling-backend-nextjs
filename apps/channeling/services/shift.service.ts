@@ -41,11 +41,22 @@ const shiftModel = (prisma as any).shift
 
 /** True when shift.endsAt has passed (shift must be handed over). */
 function isShiftPastMaxDuration(
-  shift: { endsAt: Date | string },
+  shift: {
+    endsAt: Date | string
+    status?: number
+    pausedAt?: Date | string | null
+  },
   asOf: Date = new Date()
 ): boolean {
   const endsAt = typeof shift.endsAt === "string" ? new Date(shift.endsAt) : shift.endsAt
-  return endsAt.getTime() <= asOf.getTime()
+  // Time limit freezes while paused: compare against the pause moment, not wall clock.
+  let effectiveAsOf = asOf
+  if (shift.status === SHIFT_STATUS.PAUSED && shift.pausedAt) {
+    const pausedAt =
+      typeof shift.pausedAt === "string" ? new Date(shift.pausedAt) : shift.pausedAt
+    if (!Number.isNaN(pausedAt.getTime())) effectiveAsOf = pausedAt
+  }
+  return endsAt.getTime() <= effectiveAsOf.getTime()
 }
 
 async function isBulkCashierUser(userId: string): Promise<boolean> {
@@ -489,16 +500,46 @@ export async function resumeShift(shiftId: string, userId: string) {
       message: "Shift time limit has ended. Complete handover from the top bar — you cannot resume this shift.",
     }
   }
+  // Exclude pause wall-clock from Running / time limit without a new schema field:
+  // push startedAt and endsAt forward by how long the shift was paused.
+  const pausedAt =
+    shift.pausedAt instanceof Date
+      ? shift.pausedAt
+      : shift.pausedAt
+        ? new Date(shift.pausedAt)
+        : null
+  const pauseMs =
+    pausedAt && !Number.isNaN(pausedAt.getTime())
+      ? Math.max(0, now.getTime() - pausedAt.getTime())
+      : 0
+  const startedAt =
+    shift.startedAt instanceof Date ? shift.startedAt : new Date(shift.startedAt)
+  const endsAt = shift.endsAt instanceof Date ? shift.endsAt : new Date(shift.endsAt)
+  const nextStartedAt = new Date(startedAt.getTime() + pauseMs)
+  const nextEndsAt = new Date(endsAt.getTime() + pauseMs)
+
   await shiftModel.update({
     where: { id: validShiftId },
-    data: { status: SHIFT_STATUS.ACTIVE, updatedAt: now },
+    data: {
+      status: SHIFT_STATUS.ACTIVE,
+      startedAt: nextStartedAt,
+      endsAt: nextEndsAt,
+      pausedAt: null,
+      pausedBy: null,
+      updatedAt: now,
+    },
   })
   logActivityNonBlocking({
     userId: validUserId,
     action: "shift.resumed",
     entityType: "Shift",
     entityId: validShiftId,
-    metadata: { resumedAt: now.toISOString() },
+    metadata: {
+      resumedAt: now.toISOString(),
+      pauseMs,
+      startedAt: nextStartedAt.toISOString(),
+      endsAt: nextEndsAt.toISOString(),
+    },
   })
   const io = getIO()
   if (io) io.to(shiftUpdateRoom(validUserId)).emit("shift-update", {})

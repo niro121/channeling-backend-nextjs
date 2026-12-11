@@ -479,7 +479,16 @@ export function ChannelBookingShiftBar() {
     }
     if (shift.status === SHIFT_STATUS.HANDOVER_PENDING) return
     const endsAt = typeof shift.endsAt === "string" ? new Date(shift.endsAt) : shift.endsAt
-    if (endsAt.getTime() > now.getTime()) return
+    // While paused, the time limit is frozen at pausedAt (resume extends endsAt by pause duration).
+    const pausedAt =
+      shift.status === SHIFT_STATUS.PAUSED && shift.pausedAt
+        ? typeof shift.pausedAt === "string"
+          ? new Date(shift.pausedAt)
+          : shift.pausedAt
+        : null
+    const expiryAsOf =
+      pausedAt && !Number.isNaN(pausedAt.getTime()) ? pausedAt : now
+    if (endsAt.getTime() > expiryAsOf.getTime()) return
     if (forcedHandoverPromptedForShiftIdRef.current === shift.id) return
     forcedHandoverPromptedForShiftIdRef.current = shift.id
 
@@ -557,18 +566,26 @@ export function ChannelBookingShiftBar() {
   const isPaused = shift.status === SHIFT_STATUS.PAUSED
   const isHandoverPending = shift.status === SHIFT_STATUS.HANDOVER_PENDING
   const endsAtDate = typeof shift.endsAt === "string" ? new Date(shift.endsAt) : shift.endsAt
-  const isExpired = endsAtDate.getTime() <= now.getTime()
   const pendingHandover = shift.handovers?.[0]
   const shiftStart = shiftStartedAt(shift)
   const handoverSubmittedAt = toShiftDate(pendingHandover?.createdAt)
   const pausedAtDate = toShiftDate(shift.pausedAt)
+  // Running uses adjusted startedAt (pushed forward on each resume). "Shift started" keeps createdAt via shiftStartedAt.
+  const runningFrom = toShiftDate(shift.startedAt) ?? shiftStart
   const asOf =
     isPaused && pausedAtDate
       ? pausedAtDate
       : isHandoverPending && handoverSubmittedAt
         ? handoverSubmittedAt
         : now
-  const elapsed = formatElapsed(shiftStart, asOf)
+  const elapsed = formatElapsed(runningFrom, asOf)
+  // Time limit freezes while paused; show the projected endsAt so remaining time does not shrink on the clock.
+  const displayEndsAt =
+    isPaused && pausedAtDate
+      ? new Date(endsAtDate.getTime() + Math.max(0, now.getTime() - pausedAtDate.getTime()))
+      : endsAtDate
+  const isExpired =
+    endsAtDate.getTime() <= (isPaused && pausedAtDate ? pausedAtDate.getTime() : now.getTime())
 
   async function openEndShiftHandover() {
     if (!shift) return
@@ -703,7 +720,7 @@ export function ChannelBookingShiftBar() {
                       <p className="text-muted-foreground text-xs">
                         Shift started: {formatShiftDateTime(shiftStart)}
                         {" · "}
-                        Ends: {formatShiftDateTime(shift.endsAt)}
+                        Ends: {formatShiftDateTime(displayEndsAt)}
                       </p>
                       {handoverSubmittedAt ? (
                         <p className="text-muted-foreground text-xs">
@@ -979,7 +996,7 @@ export function ChannelBookingShiftBar() {
             <dt className="text-muted-foreground">Shift started</dt>
             <dd>{formatShiftDateTime(shiftStart)}</dd>
             <dt className="text-muted-foreground">Time limit ends</dt>
-            <dd>{formatShiftDateTime(shift.endsAt)}</dd>
+            <dd>{formatShiftDateTime(displayEndsAt)}</dd>
             {shift.pausedAt ? (
               <>
                 <dt className="text-muted-foreground">Paused at</dt>
