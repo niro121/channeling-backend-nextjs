@@ -1719,15 +1719,20 @@ export default function SheetAmendmentForm({
                         options={formOptions.requesters}
                         styleClasses={fieldStyleClasses}
                       />
-                      <CustomSelectField
+                      {/* Read-only: Approve/Reject actions are the only way to decide. */}
+                      <CustomFormField
                         id="status"
+                        type="text"
                         placeholder="Approval Status"
-                        value={formik.values.status}
-                        onChange={(value) =>
-                          formik.setFieldValue('status', value)
+                        value={
+                          formOptions.statuses.find(
+                            (option) => option.id === formik.values.status
+                          )?.name ?? formik.values.status
                         }
-                        required
-                        options={formOptions.statuses}
+                        onChange={() => undefined}
+                        onBlur={() => undefined}
+                        required={false}
+                        disabled
                         styleClasses={fieldStyleClasses}
                       />
                     </div>

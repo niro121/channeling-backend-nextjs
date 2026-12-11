@@ -34,7 +34,6 @@ import { getInstitutionName } from '@/types/institution';
 import {
   isRosterAmendmentLocked,
   ROSTER_AMENDMENT_CODE_PREFIX,
-  ROSTER_AMENDMENT_STATUSES,
   ROSTER_AMENDMENT_STATUS_OPTIONS,
   ROSTER_AMENDMENT_TYPE_OPTIONS,
   ROSTER_AMENDMENT_TYPES,
@@ -67,9 +66,43 @@ const amendmentPayloadSchema = z.object({
   reason: z.string().min(1, 'Reason for amendment is required').max(500),
   remarks: z.string().max(500).optional().nullable(),
   requestedById: z.string().optional().nullable(),
-  status: z.enum(ROSTER_AMENDMENT_STATUSES).optional().default('pending_approval'),
   acknowledgedWarnings: z.boolean().optional()
 });
+
+/** Statuses a client may set through create/update. Approved/rejected come only from Approve/Reject. */
+const EDITABLE_AMENDMENT_STATUSES = ['draft', 'pending_approval'] as const;
+type EditableAmendmentStatus = (typeof EDITABLE_AMENDMENT_STATUSES)[number];
+
+const DECISION_STATUS_MESSAGE =
+  'Approved and rejected statuses cannot be set by editing. Use the Approve or Reject actions.';
+
+function resolveAmendmentUpdateStatus(
+  requested: unknown,
+  existingStatus: string
+):
+  | { ok: true; status: EditableAmendmentStatus }
+  | { ok: false; message: string } {
+  if (requested === undefined || requested === null || requested === '') {
+    return {
+      ok: true,
+      status: (EDITABLE_AMENDMENT_STATUSES as readonly string[]).includes(
+        existingStatus
+      )
+        ? (existingStatus as EditableAmendmentStatus)
+        : 'pending_approval'
+    };
+  }
+  if (requested === 'approved' || requested === 'rejected') {
+    return { ok: false, message: DECISION_STATUS_MESSAGE };
+  }
+  if (
+    typeof requested === 'string' &&
+    (EDITABLE_AMENDMENT_STATUSES as readonly string[]).includes(requested)
+  ) {
+    return { ok: true, status: requested as EditableAmendmentStatus };
+  }
+  return { ok: false, message: 'Invalid amendment status' };
+}
 
 const approveRejectSchema = z.object({
   ids: z.array(z.string().min(1)).min(1, 'Select at least one amendment'),
@@ -1693,7 +1726,8 @@ async function createAmendmentRecord(
       remarks: data.remarks?.trim() ?? '',
       requestedById: data.requestedById ?? null,
       requestedByName,
-      status: data.status ?? 'pending_approval',
+      // Client status is ignored: only Approve/Reject may set decision statuses.
+      status: 'pending_approval',
       createdBy: auditUser?.id,
       updatedBy: auditUser?.id
     }
@@ -1775,9 +1809,22 @@ export async function updateRosterAmendment(
         payload.requestedById !== undefined
           ? payload.requestedById
           : existing.requestedById,
-      status: payload.status ?? existing.status,
       acknowledgedWarnings: payload.acknowledgedWarnings
     };
+
+    const nextStatus = resolveAmendmentUpdateStatus(
+      payload.status,
+      existing.status
+    );
+    if (!nextStatus.ok) {
+      return {
+        success: false,
+        error: {
+          message: nextStatus.message,
+          issues: { status: [nextStatus.message] }
+        }
+      };
+    }
 
     const parsed = amendmentPayloadSchema.safeParse(merged);
     if (!parsed.success) {
@@ -1996,7 +2043,7 @@ export async function updateRosterAmendment(
         remarks: data.remarks?.trim() ?? '',
         requestedById: data.requestedById ?? null,
         requestedByName,
-        status: data.status ?? existing.status,
+        status: nextStatus.status,
         updatedBy: auditUser?.id
       }
     });

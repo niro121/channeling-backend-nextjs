@@ -186,9 +186,9 @@ export async function generateAutoAssignDraftCells(
     if (input.department?.trim()) {
       assignmentWhere.department = input.department.trim();
     }
-    if (input.unit?.trim()) {
-      assignmentWhere.unit = input.unit.trim();
-    }
+    // `input.unit` is an Org Unit master id (dutyUnitId), not the legacy
+    // StaffShiftAssignment.unit string — do not filter assignments by it.
+    // The grid already filters rows by dutyUnitId on load.
 
     const assignments = await prisma.staffShiftAssignment.findMany({
       where: assignmentWhere,

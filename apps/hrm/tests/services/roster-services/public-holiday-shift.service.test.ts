@@ -88,9 +88,13 @@ import {
   approvedLeaveHitsCoverDuty,
   loadApprovedLeaveHitsByStaffInRange
 } from '@/lib/helpers/roster/leave-roster-soft-warn.helper';
+import { syncLieuLeaveGrantForAllocation } from '@/services/leave-services/lieu-leave-grant.service';
+import { saveRosterAllocationDraft } from '@/services/roster-services/shift-roster.service';
 import {
+  createPublicHolidayShift,
   getPublicHolidayShiftFilterOptions,
-  getPublicHolidayShifts
+  getPublicHolidayShifts,
+  updatePublicHolidayShift
 } from '@/services/roster-services/public-holiday-shift.service';
 
 const dutyDate = new Date('2026-12-25T00:00:00.000Z');
@@ -227,5 +231,140 @@ describe('public-holiday-shift filter options', () => {
     expect(
       result.data?.staffGrades.some((row) => row.id === 'Legacy Grade')
     ).toBe(true);
+  });
+});
+
+describe('public-holiday-shift status handling', () => {
+  const basePayload = {
+    holidayId: 'hol1',
+    staffId: 's1',
+    shiftTypeId: 'st-ph',
+    payRate: '1.50',
+    holidayAllowance: 1000,
+    dutyLocationDepartmentId: 'dept1',
+    grantLieuLeave: false,
+    sendToPayroll: false,
+    status: 'pending_approval' as string,
+    acknowledgedWarnings: true
+  };
+
+  const arrangeWritePath = () => {
+    fn('holidayCalendar.findUnique').mockResolvedValue({
+      id: 'hol1',
+      date: dutyDate
+    });
+    fn('rosterAllocation.findFirst').mockResolvedValue(null);
+    fn('shiftType.findUnique').mockResolvedValue({
+      id: 'st-ph',
+      durationHours: 8,
+      holidayEligible: true,
+      startTime: '07:00',
+      endTime: '15:00'
+    });
+    fn('staff.findUnique').mockResolvedValue({
+      code: 'ST-1',
+      name: 'Nimal',
+      employmentDetails: {
+        employment: { department: 'dept1', roster: 'ENT', institution: '0' }
+      },
+      shiftAssignments: []
+    });
+    fn('department.findUnique').mockResolvedValue({
+      id: 'dept1',
+      name: 'ENT Department',
+      status: 1,
+      institution: 0
+    });
+    fn('rosterAllocation.update').mockResolvedValue({});
+    fn('rosterAllocation.findUnique').mockResolvedValue(holidayAllocation);
+    vi.mocked(saveRosterAllocationDraft).mockResolvedValue({
+      success: true,
+      data: { id: 'alloc-ph1' }
+    } as never);
+    vi.mocked(syncLieuLeaveGrantForAllocation).mockResolvedValue({
+      success: true
+    } as never);
+  };
+
+  const lastUpdateStatus = () => {
+    const calls = fn('rosterAllocation.update').mock.calls;
+    return (calls[calls.length - 1]?.[0] as { data: { status: string } }).data
+      .status;
+  };
+
+  beforeEach(() => {
+    resetAll();
+    arrangeWritePath();
+  });
+
+  it.each(['pending_approval', 'approved', 'rejected'] as const)(
+    'create allows editable status %s (lieu leave sync workflow)',
+    async (status) => {
+      const result = await createPublicHolidayShift({ ...basePayload, status });
+
+      expect(result.success).toBe(true);
+      expect(lastUpdateStatus()).toBe(status);
+    }
+  );
+
+  it.each(['published', 'amended'] as const)(
+    'create coerces system status %s to pending_approval',
+    async (status) => {
+      const result = await createPublicHolidayShift({ ...basePayload, status });
+
+      expect(result.success).toBe(true);
+      expect(lastUpdateStatus()).toBe('pending_approval');
+    }
+  );
+
+  it('create defaults to pending_approval when status is omitted', async () => {
+    const result = await createPublicHolidayShift({
+      ...basePayload,
+      status: undefined as unknown as string
+    });
+
+    expect(result.success).toBe(true);
+    expect(lastUpdateStatus()).toBe('pending_approval');
+  });
+
+  it.each(['approved', 'rejected'] as const)(
+    'update allows editable status %s',
+    async (status) => {
+      const result = await updatePublicHolidayShift('alloc-ph1', {
+        ...basePayload,
+        status
+      });
+
+      expect(result.success).toBe(true);
+      expect(lastUpdateStatus()).toBe(status);
+    }
+  );
+
+  it.each(['published', 'amended'] as const)(
+    'update never persists client system status %s',
+    async (status) => {
+      const result = await updatePublicHolidayShift('alloc-ph1', {
+        ...basePayload,
+        status
+      });
+
+      expect(result.success).toBe(true);
+      expect(lastUpdateStatus()).toBe('pending_approval');
+    }
+  );
+
+  it('update keeps system status on already published rows', async () => {
+    fn('rosterAllocation.findUnique').mockResolvedValue({
+      ...holidayAllocation,
+      status: 'published'
+    });
+
+    const result = await updatePublicHolidayShift('alloc-ph1', {
+      ...basePayload,
+      status: 'approved'
+    });
+
+    expect(result.success).toBe(true);
+    expect(lastUpdateStatus()).toBe('published');
   });
 });

@@ -69,7 +69,8 @@ export function amendmentFormValuesToPayload(
     reason: values.reason,
     remarks: values.remarks || null,
     requestedById: values.requestedById || null,
-    status: values.status,
+    // Status is server-controlled: omitted on create/update.
+    // Approved/rejected are set only via Approve/Reject actions.
     ...(options?.acknowledgedWarnings
       ? { acknowledgedWarnings: true }
       : {})

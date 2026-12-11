@@ -170,21 +170,34 @@ function currentWeekRange(): { fromDate: string; toDate: string } {
   };
 }
 
+/**
+ * Period header scope: Department + Roster + dates only.
+ * The Shift Roster `unit` filter is an Organization Unit master id
+ * (RosterAllocation.dutyUnitId) and is a grid/view filter — `ShiftRoster.unit`
+ * is a legacy assignment-snapshot string and must never be matched against it.
+ */
+function periodScopeWhere(input: {
+  department?: string;
+  roster?: string;
+  fromDate: Date;
+  toDate: Date;
+}) {
+  return {
+    fromDate: input.fromDate,
+    toDate: input.toDate,
+    ...(input.department ? { department: input.department } : {}),
+    ...(input.roster ? { roster: input.roster } : {})
+  };
+}
+
 async function loadPeriodAudit(input: {
   department: string;
-  unit: string;
   roster: string;
   fromDate: Date;
   toDate: Date;
 }): Promise<ShiftRosterPeriodAudit | null> {
   const period = await prisma.shiftRoster.findFirst({
-    where: {
-      department: input.department,
-      unit: input.unit,
-      roster: input.roster,
-      fromDate: input.fromDate,
-      toDate: input.toDate
-    },
+    where: periodScopeWhere(input),
     orderBy: { updatedAt: 'desc' },
     select: {
       createdAt: true,
@@ -214,7 +227,7 @@ async function loadPeriodAudit(input: {
 
 /**
  * Published-period lock for one staff + civil day.
- * 1) Exact dept/unit/roster period covering the date (legacy rule), or
+ * 1) Exact dept/roster period covering the date (periods are not keyed by Org Unit), or
  * 2) the staff already belongs to a published period covering the date
  *    (any allocation linked to that period).
  * Roster Amendments are the only way to change a locked day.
@@ -223,13 +236,11 @@ async function findPublishedLockPeriodId(input: {
   staffId: string;
   date: Date;
   department: string;
-  unit: string;
   roster: string;
 }): Promise<string | null> {
   const exact = await prisma.shiftRoster.findFirst({
     where: {
       department: input.department,
-      unit: input.unit,
       roster: input.roster,
       status: 'published',
       fromDate: { lte: input.date },
@@ -424,7 +435,8 @@ async function getScopedStaffForRange(input: {
       assignment.manageRoster?.departmentId?.trim() ||
       '';
     if (input.department && assignmentDept !== input.department) return false;
-    if (input.unit && assignment.unit !== input.unit) return false;
+    // `input.unit` is an Org Unit master id (dutyUnitId), not the legacy
+    // assignment.unit string — never compare them; the grid filters by dutyUnitId.
     const employment = (record.employmentDetails as { employment?: { roster?: string | null } } | null)?.employment;
     if (input.roster && (employment?.roster ?? '') !== input.roster) return false;
     return true;
@@ -1295,7 +1307,6 @@ export async function loadRoster(
 
     const periodAudit = await loadPeriodAudit({
       department: params.department?.trim() ?? '',
-      unit: params.unit?.trim() ?? '',
       roster: params.roster?.trim() ?? '',
       fromDate: fromUtc,
       toDate: toUtc
@@ -1650,7 +1661,14 @@ export async function saveRosterAllocationDraft(
     if (dutyUnitId) {
       const unitRow = await prisma.unit.findUnique({
         where: { id: dutyUnitId },
-        select: { id: true, name: true, code: true, departmentId: true, status: true }
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          departmentId: true,
+          status: true,
+          department: { select: { id: true, name: true, status: true } }
+        }
       });
       if (!unitRow || unitRow.status !== 1) {
         return {
@@ -1672,6 +1690,20 @@ export async function saveRosterAllocationDraft(
             issues: { dutyUnitId: ['Select a unit in the chosen department'] }
           }
         };
+      }
+      // Unit implies its department — fill place department when the client omitted it.
+      if (!dutyLocationDepartmentId && unitRow.departmentId) {
+        if (!unitRow.department || unitRow.department.status !== 1) {
+          return {
+            success: false,
+            error: {
+              message: 'Duty unit department is not published',
+              issues: { dutyUnitId: ['Select a unit in a published department'] }
+            }
+          };
+        }
+        dutyLocationDepartmentId = unitRow.departmentId;
+        dutyLocationName = unitRow.department.name;
       }
     }
 
@@ -1750,7 +1782,6 @@ export async function saveRosterAllocationDraft(
       staffId: data.staffId,
       date: rosterDate,
       department,
-      unit,
       roster: rosterValue
     });
 
@@ -2141,13 +2172,7 @@ export async function countPendingHolidayDutiesForPublish(
     }
     const range = normalizeRangeInput(parsed.data);
     const rosters = await prisma.shiftRoster.findMany({
-      where: {
-        fromDate: range.fromDate,
-        toDate: range.toDate,
-        ...(range.department ? { department: range.department } : {}),
-        ...(range.unit ? { unit: range.unit } : {}),
-        ...(range.roster ? { roster: range.roster } : {})
-      },
+      where: periodScopeWhere(range),
       select: { id: true, status: true }
     });
     const draftIds = rosters
@@ -2207,13 +2232,7 @@ export async function publishRoster(
     const auditUser = toAuditUser(user);
 
     const rosters = await prisma.shiftRoster.findMany({
-      where: {
-        fromDate: range.fromDate,
-        toDate: range.toDate,
-        ...(range.department ? { department: range.department } : {}),
-        ...(range.unit ? { unit: range.unit } : {}),
-        ...(range.roster ? { roster: range.roster } : {})
-      },
+      where: periodScopeWhere(range),
       select: { id: true, status: true }
     });
 
@@ -2498,7 +2517,7 @@ async function copyFromPeriod(
       allocationSource: { not: 'extra' },
       date: { gte: window.sourceFrom, lte: window.sourceTo },
       ...(range.department ? { department: range.department } : {}),
-      ...(range.unit ? { unit: range.unit } : {}),
+      ...(range.unit ? { dutyUnitId: range.unit } : {}),
       ...(range.roster ? { roster: range.roster } : {})
     },
     select: {
@@ -2701,7 +2720,7 @@ async function clearDrafts(
     where: {
       date: { gte: range.fromDate, lte: range.toDate },
       ...(range.department ? { department: range.department } : {}),
-      ...(range.unit ? { unit: range.unit } : {}),
+      ...(range.unit ? { dutyUnitId: range.unit } : {}),
       ...(range.roster ? { roster: range.roster } : {})
     },
     select: {

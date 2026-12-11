@@ -95,9 +95,25 @@ function PeriodStatus({
   );
 }
 
-function ScopeChip({ label, value }: { label: string; value: string }) {
+function ScopeChip({
+  label,
+  value,
+  viewOnly = false
+}: {
+  label: string;
+  value: string;
+  /** Grid/view filter only — not part of the Publish scope. */
+  viewOnly?: boolean;
+}) {
   return (
-    <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-1 text-xs text-foreground">
+    <span
+      title={viewOnly ? 'Grid filter only — not part of the Publish scope' : undefined}
+      className={`inline-flex max-w-full items-center gap-1 rounded-md border px-2 py-1 text-xs text-foreground ${
+        viewOnly
+          ? 'border-dashed border-border bg-background'
+          : 'border-border bg-muted/40'
+      }`}
+    >
       <span className="shrink-0 font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </span>
@@ -108,7 +124,8 @@ function ScopeChip({ label, value }: { label: string; value: string }) {
 
 /**
  * Sticky publish-scope context + Draft / Publish actions.
- * Chips match what Publish uses (range + dept / unit / roster), not view-only filters.
+ * Publish scope = Period + Dept + Roster. Unit (Organization Unit master) is a
+ * grid/view filter only and does not narrow Publish.
  */
 export function ShiftRosterHeaderActions({
   initialFilters,
@@ -155,7 +172,7 @@ export function ShiftRosterHeaderActions({
   );
 
   const scopeChips = useMemo(() => {
-    const chips: { label: string; value: string }[] = [
+    const chips: { label: string; value: string; viewOnly?: boolean }[] = [
       { label: 'Period', value: rangeLabel }
     ];
 
@@ -166,15 +183,16 @@ export function ShiftRosterHeaderActions({
         'All departments'
     });
     chips.push({
-      label: 'Unit',
-      value:
-        optionLabel(filterOptions.units, currentFilters.unit) ?? 'All units'
-    });
-    chips.push({
       label: 'Roster',
       value:
         optionLabel(filterOptions.rosters, currentFilters.roster) ??
         'All rosters'
+    });
+    chips.push({
+      label: 'Unit (view)',
+      value:
+        optionLabel(filterOptions.units, currentFilters.unit) ?? 'All units',
+      viewOnly: true
     });
 
     return chips;
@@ -317,18 +335,16 @@ export function ShiftRosterHeaderActions({
                   key={chip.label}
                   label={chip.label}
                   value={chip.value}
+                  viewOnly={chip.viewOnly}
                 />
               ))}
             </div>
-            {gridFiltered ? (
-              <p className="text-xs text-muted-foreground">
-                Grid filtered — Publish still covers this full period scope.
-              </p>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                Publish scope (not only visible grid rows).
-              </p>
-            )}
+            <p className="text-xs text-muted-foreground">
+              Publish scope: Period + Dept + Roster. Unit is a grid filter only
+              {gridFiltered || currentFilters.unit
+                ? ' — Publish still covers the full period, not just visible rows.'
+                : ' — Publish covers the full period, not just visible rows.'}
+            </p>
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-3">

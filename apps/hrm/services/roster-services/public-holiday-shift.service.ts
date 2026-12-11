@@ -64,6 +64,11 @@ const phStatusSchema = z.enum([
   'draft'
 ] as unknown as [string, ...string[]]);
 
+/**
+ * Client may set pending/approved/rejected (lieu leave sync). System statuses
+ * `published` / `amended` (and legacy `draft`/unknown) are never persisted from
+ * the client and coerce to `pending_approval`.
+ */
 function normalizePhEditableStatus(
   value: string | null | undefined
 ): PublicHolidayShiftEditableStatus {
