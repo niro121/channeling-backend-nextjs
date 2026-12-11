@@ -17,6 +17,7 @@ import {
   approvedLeaveHitsCoverDuty,
   loadApprovedLeaveHitsByStaffInRange
 } from '@/lib/helpers/roster/leave-roster-soft-warn.helper';
+import { resolveStaffDutyPlaceSnapshot } from '@/lib/helpers/roster/staff-duty-place.helper';
 import { formatNightMoney } from '@/lib/utils/night-shift';
 import { saveRosterAllocationDraft } from '@/services/roster-services/shift-roster.service';
 import { getDepartmentOptions } from '@/services/organization-services/department.service';
@@ -53,6 +54,9 @@ const allocationSelect = {
   department: true,
   unit: true,
   roster: true,
+  dutyLocation: true,
+  dutyLocationDepartmentId: true,
+  dutyUnitId: true,
   status: true,
   shiftRosterId: true,
   nightHours: true,
@@ -65,6 +69,7 @@ const allocationSelect = {
   updatedAt: true,
   createdBy: true,
   updatedBy: true,
+  dutyUnit: { select: { name: true, code: true } },
   shiftType: {
     select: {
       name: true,
@@ -342,41 +347,8 @@ async function assertWritableAllocation(allocation: {
   return { ok: true };
 }
 
-async function getStaffSnapshot(staffId: string): Promise<{
-  staffCode: string;
-  staffName: string;
-  department: string;
-  unit: string;
-  roster: string;
-} | null> {
-  const staff = await prisma.staff.findUnique({
-    where: { id: staffId },
-    select: {
-      code: true,
-      name: true,
-      employmentDetails: true,
-      shiftAssignments: {
-        where: { status: 'active' },
-        select: { department: true, unit: true },
-        take: 1,
-        orderBy: { effectiveFrom: 'desc' }
-      }
-    }
-  });
-  if (!staff) return null;
-  const employment = (staff.employmentDetails as {
-    employment?: { department?: string; roster?: string };
-  } | null)?.employment;
-  return {
-    staffCode: staff.code ?? '',
-    staffName: staff.name ?? '',
-    department:
-      staff.shiftAssignments[0]?.department?.trim() ||
-      employment?.department?.trim() ||
-      '',
-    unit: staff.shiftAssignments[0]?.unit?.trim() || '',
-    roster: employment?.roster?.trim() || ''
-  };
+async function getStaffSnapshot(staffId: string) {
+  return resolveStaffDutyPlaceSnapshot(staffId);
 }
 
 function buildNightWhere(
@@ -524,6 +496,11 @@ function mapNightRecord(
     updatedUser: AuthUserSummary | null;
   }
 ): NightShiftRecord {
+  const dutyUnitName = record.dutyUnit
+    ? record.dutyUnit.code
+      ? `${record.dutyUnit.code} — ${record.dutyUnit.name}`
+      : record.dutyUnit.name
+    : '';
   return {
     id: record.id,
     staffId: record.staffId,
@@ -531,6 +508,10 @@ function mapNightRecord(
     staffName: record.staffName,
     department: record.department,
     unit: record.unit,
+    dutyLocationDepartmentId: record.dutyLocationDepartmentId ?? null,
+    dutyDepartmentName: record.dutyLocation?.trim() || record.department || '',
+    dutyUnitId: record.dutyUnitId ?? null,
+    dutyUnitName,
     shiftDate: toIsoString(record.date),
     shiftTypeId: record.shiftTypeId,
     nightShift: formatShiftLabel(record.shiftType),
@@ -673,6 +654,10 @@ export async function getNightShiftSummary(
         staffName: '',
         department: '',
         roster: '',
+        dutyLocation: '',
+        dutyLocationDepartmentId: null,
+        dutyUnitId: null,
+        dutyUnit: null,
         status: 'draft',
         shiftRosterId: '',
         nightHours: null,
@@ -828,45 +813,61 @@ export async function getNightShiftFormOptions(): Promise<{
   error?: { message?: string };
 }> {
   try {
-    const [staffRecords, shiftTypes, departments] = await Promise.all([
-      prisma.staff.findMany({
-        where: { status: 1 },
-        orderBy: { name: 'asc' },
-        select: {
-          id: true,
-          name: true,
-          code: true,
-          employmentDetails: true,
-          shiftAssignments: {
-            where: { status: 'active' },
-            select: { department: true, unit: true },
-            take: 1,
-            orderBy: { effectiveFrom: 'desc' }
+    const [staffRecords, shiftTypes, departments, manageRosters] =
+      await Promise.all([
+        prisma.staff.findMany({
+          where: { status: 1 },
+          orderBy: { name: 'asc' },
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            employmentDetails: true,
+            shiftAssignments: {
+              where: { status: 'active' },
+              select: {
+                department: true,
+                unit: true,
+                manageRoster: {
+                  select: { departmentId: true, code: true, name: true }
+                }
+              },
+              take: 1,
+              orderBy: { effectiveFrom: 'desc' }
+            }
           }
-        }
-      }),
-      prisma.shiftType.findMany({
-        where: { status: 'active', isNightShift: true },
-        orderBy: { name: 'asc' },
-        select: {
-          id: true,
-          name: true,
-          chipLabel: true,
-          startTime: true,
-          endTime: true,
-          durationHours: true
-        }
-      }),
-      prisma.department.findMany({
-        where: { status: 1 },
-        orderBy: { name: 'asc' },
-        select: { id: true, name: true, institution: true }
-      })
-    ]);
+        }),
+        prisma.shiftType.findMany({
+          where: { status: 'active', isNightShift: true },
+          orderBy: { name: 'asc' },
+          select: {
+            id: true,
+            name: true,
+            chipLabel: true,
+            startTime: true,
+            endTime: true,
+            durationHours: true
+          }
+        }),
+        prisma.department.findMany({
+          where: { status: 1 },
+          orderBy: { name: 'asc' },
+          select: { id: true, name: true, institution: true }
+        }),
+        prisma.manageRoster.findMany({
+          select: { code: true, name: true, departmentId: true }
+        })
+      ]);
 
     const departmentById = new Map(departments.map((d) => [d.id, d]));
     const departmentsByNameInstitution = new Map(
       departments.map((d) => [`${d.institution}::${d.name.toLowerCase()}`, d])
+    );
+    const manageRosterByCode = new Map(
+      manageRosters.map((r) => [r.code.trim().toUpperCase(), r] as const)
+    );
+    const manageRosterByName = new Map(
+      manageRosters.map((r) => [r.name.trim().toLowerCase(), r] as const)
     );
 
     const staff: NightShiftStaffOption[] = staffRecords.map((record) => {
@@ -891,16 +892,34 @@ export async function getNightShiftFormOptions(): Promise<{
             )
           : undefined;
       const workingDept = byId || byName;
-      const assignmentDept =
-        record.shiftAssignments[0]?.department?.trim() || '';
-      const assignmentDeptRow = assignmentDept
-        ? departmentById.get(assignmentDept) ||
+      const assignment = record.shiftAssignments[0];
+      const employmentRosterKey = employment?.roster?.trim() || '';
+      const employmentManageRoster = employmentRosterKey
+        ? manageRosterByCode.get(employmentRosterKey.toUpperCase()) ||
+          manageRosterByName.get(employmentRosterKey.toLowerCase())
+        : undefined;
+      const rosterDeptIdRaw =
+        assignment?.manageRoster?.departmentId?.trim() ||
+        assignment?.department?.trim() ||
+        employmentManageRoster?.departmentId?.trim() ||
+        '';
+      const rosterDeptRow = rosterDeptIdRaw
+        ? departmentById.get(rosterDeptIdRaw) ||
           (institutionNum != null
             ? departmentsByNameInstitution.get(
-                `${institutionNum}::${assignmentDept.toLowerCase()}`
+                `${institutionNum}::${rosterDeptIdRaw.toLowerCase()}`
               )
             : undefined)
         : undefined;
+      const rosterLabel =
+        assignment?.manageRoster?.code ||
+        employmentManageRoster?.code ||
+        employmentRosterKey ||
+        '';
+      const rosterDepartmentName = rosterDeptRow?.name || '';
+      const workingDepartmentName = workingDept?.name || '';
+      const preferredDutyDepartmentName =
+        rosterDepartmentName || workingDepartmentName;
 
       return {
         id: record.id,
@@ -911,10 +930,11 @@ export async function getNightShiftFormOptions(): Promise<{
         institutionId,
         institutionName:
           institutionNum != null ? getInstitutionName(institutionNum) : '',
-        workingDepartmentName:
-          workingDept?.name || assignmentDeptRow?.name || assignmentDept || '',
-        unit: record.shiftAssignments[0]?.unit?.trim() || '',
-        roster: employment?.roster?.trim() || ''
+        workingDepartmentName,
+        rosterDepartmentName,
+        preferredDutyDepartmentName,
+        unit: assignment?.unit?.trim() || '',
+        roster: rosterLabel
       };
     });
 
@@ -1196,6 +1216,7 @@ export async function createNightShift(
         department: snapshot.department,
         unit: snapshot.unit,
         roster: snapshot.roster,
+        dutyLocationDepartmentId: snapshot.dutyLocationDepartmentId,
         comments: data.remarks?.trim() ?? '',
         acknowledgedWarnings: data.acknowledgedWarnings
       },

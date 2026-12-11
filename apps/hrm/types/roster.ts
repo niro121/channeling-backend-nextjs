@@ -1238,6 +1238,11 @@ export type NightShiftRecord = RosterAuditFields & {
   staffName: string;
   department: string;
   unit: string;
+  /** Duty place FK — edit on Duty Roster. */
+  dutyLocationDepartmentId: string | null;
+  dutyDepartmentName: string;
+  dutyUnitId: string | null;
+  dutyUnitName: string;
   shiftDate: string;
   shiftTypeId: string;
   nightShift: string;
@@ -1317,6 +1322,10 @@ export type NightShiftStaffOption = RosterFilterOption & {
   institutionId: string;
   institutionName: string;
   workingDepartmentName: string;
+  /** Manage Roster department — preferred duty place default. */
+  rosterDepartmentName: string;
+  /** Roster dept, else working dept — shown as default duty place on Add. */
+  preferredDutyDepartmentName: string;
   unit: string;
   roster: string;
 };
@@ -1380,6 +1389,11 @@ export type OvernightShiftRecord = RosterAuditFields & {
   staffName: string;
   department: string;
   unit: string;
+  /** Duty place FK — edit on Duty Roster. */
+  dutyLocationDepartmentId: string | null;
+  dutyDepartmentName: string;
+  dutyUnitId: string | null;
+  dutyUnitName: string;
   shiftTypeId: string;
   overnightShift: string;
   startDate: string;
@@ -1491,6 +1505,10 @@ export type OvernightShiftStaffOption = RosterFilterOption & {
   institutionId: string;
   institutionName: string;
   workingDepartmentName: string;
+  /** Manage Roster department — preferred duty place default. */
+  rosterDepartmentName: string;
+  /** Roster dept, else working dept — shown as default duty place on Add. */
+  preferredDutyDepartmentName: string;
   unit: string;
   roster: string;
 };

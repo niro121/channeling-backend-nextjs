@@ -130,39 +130,60 @@ function AutoShiftTypeDefaults({
 }
 
 function OvernightContextCard({
-  staff
+  staff,
+  record
 }: {
   staff: OvernightShiftStaffOption | undefined;
+  record?: OvernightShiftRecord | null;
 }) {
-  if (!staff) return null;
+  if (!staff && !record) return null;
+
+  const dutyDepartment =
+    record?.dutyDepartmentName ||
+    staff?.preferredDutyDepartmentName ||
+    '—';
+  const dutyUnit = record?.dutyUnitName || '—';
 
   return (
     <div className="space-y-2 rounded-lg border border-border bg-muted/40 px-3 py-3 text-sm">
       <p className="font-semibold text-foreground">Overnight duty context</p>
       <div className="grid grid-cols-1 gap-1.5 text-muted-foreground sm:grid-cols-2">
         <p>
-          Staff: <span className="text-foreground">{staff.name}</span>
+          Staff:{' '}
+          <span className="text-foreground">
+            {staff?.name || record?.staffName || '—'}
+          </span>
         </p>
         <p>
           Institution:{' '}
           <span className="text-foreground">
-            {staff.institutionName || '—'}
+            {staff?.institutionName || '—'}
           </span>
         </p>
         <p>
           Working dept:{' '}
           <span className="text-foreground">
-            {staff.workingDepartmentName || '—'}
+            {staff?.workingDepartmentName || '—'}
           </span>
         </p>
         <p>
-          Unit: <span className="text-foreground">{staff.unit || '—'}</span>
-        </p>
-        <p className="sm:col-span-2">
           Roster:{' '}
-          <span className="text-foreground">{staff.roster || '—'}</span>
+          <span className="text-foreground">{staff?.roster || '—'}</span>
+        </p>
+        <p>
+          Duty department:{' '}
+          <span className="text-foreground">{dutyDepartment}</span>
+        </p>
+        <p>
+          Duty unit: <span className="text-foreground">{dutyUnit}</span>
         </p>
       </div>
+      {!record ? (
+        <p className="text-xs text-muted-foreground">
+          New duties default duty department to the home roster department
+          (then employment). Change place later on Duty Roster.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -469,7 +490,7 @@ export default function SheetOvernightForm({
                     ) : null}
                   </div>
 
-                  <OvernightContextCard staff={selectedStaff} />
+                  <OvernightContextCard staff={selectedStaff} record={record} />
                   <ConflictStrip preview={conflictPreview} />
                   <RosterLeaveHint
                     open={open}
