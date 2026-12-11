@@ -51,12 +51,14 @@ export const assignmentColumns: ColumnDef<ShiftAssignmentRecord>[] = [
   },
   {
     accessorKey: 'staffName',
-    header: 'Staff Name',
+    header: () => <span className="whitespace-nowrap">Staff Name</span>,
     cell: ({ row }) => <span>{row.original.staffName?.trim() || '—'}</span>
   },
   {
     accessorKey: 'department',
-    header: 'Department',
+    header: () => (
+      <span className="whitespace-nowrap">Roster Department</span>
+    ),
     cell: ({ row }) => (
       <span className="text-muted-foreground">
         {row.original.department?.trim() || '—'}

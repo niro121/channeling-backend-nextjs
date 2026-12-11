@@ -164,7 +164,10 @@ export async function listAllocatableAssignments(input: {
           shiftTypeId: row.shiftType.id,
           shiftName,
           timeRange: `${row.shiftType.startTime}-${row.shiftType.endTime}`,
-          department: row.department ?? '',
+          department:
+            row.department?.trim() ||
+            (dept && dept.status === 1 ? dept.id : '') ||
+            '',
           unit: row.unit ?? '',
           rosterCode: row.manageRoster?.code ?? '',
           rosterDepartmentId: dept && dept.status === 1 ? dept.id : '',
@@ -270,7 +273,7 @@ async function buildPreview(input: RangeInput): Promise<PreviewBuild> {
         weeklyOffDay: true,
         department: true,
         unit: true,
-        manageRoster: { select: { code: true } },
+        manageRoster: { select: { code: true, departmentId: true } },
         shiftType: { select: SHIFT_TYPE_SELECT }
       }
     });
@@ -290,7 +293,10 @@ async function buildPreview(input: RangeInput): Promise<PreviewBuild> {
       effectiveFrom: row.effectiveFrom,
       effectiveTo: row.effectiveTo,
       weeklyOffDay: row.weeklyOffDay,
-      department: row.department,
+      department:
+        row.department?.trim() ||
+        row.manageRoster?.departmentId?.trim() ||
+        '',
       unit: row.unit,
       rosterCode: row.manageRoster?.code ?? ''
     };

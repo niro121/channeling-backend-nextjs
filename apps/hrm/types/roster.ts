@@ -209,6 +209,7 @@ export type ShiftAssignmentRecord = RosterAuditFields & {
   manageRosterId: string;
   staffCode: string;
   staffName: string;
+  /** Display name of the Manage Roster department (roster department). */
   department: string;
   unit: string;
   designation: string;

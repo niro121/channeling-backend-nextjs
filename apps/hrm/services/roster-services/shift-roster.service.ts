@@ -410,7 +410,8 @@ async function getScopedStaffForRange(input: {
         select: {
           department: true,
           unit: true,
-          designation: true
+          designation: true,
+          manageRoster: { select: { departmentId: true } }
         }
       }
     }
@@ -419,7 +420,11 @@ async function getScopedStaffForRange(input: {
   return staff.filter((record) => {
     const assignment = record.shiftAssignments[0];
     if (!assignment) return false;
-    if (input.department && assignment.department !== input.department) return false;
+    const assignmentDept =
+      assignment.department?.trim() ||
+      assignment.manageRoster?.departmentId?.trim() ||
+      '';
+    if (input.department && assignmentDept !== input.department) return false;
     if (input.unit && assignment.unit !== input.unit) return false;
     const employment = (record.employmentDetails as { employment?: { roster?: string | null } } | null)?.employment;
     if (input.roster && (employment?.roster ?? '') !== input.roster) return false;
@@ -559,7 +564,9 @@ export async function loadRoster(
               unit: true,
               designation: true,
               weeklyOffDay: true,
-              manageRoster: { select: { code: true } }
+              manageRoster: {
+                select: { code: true, departmentId: true }
+              }
             },
             take: 1
           }
@@ -647,9 +654,22 @@ export async function loadRoster(
         unit: string;
         designation: string;
         weeklyOffDay: string;
-        manageRoster: { code: string } | null;
+        manageRoster: { code: string; departmentId: string } | null;
       }>;
     };
+
+    const assignmentDepartmentId = (
+      assignment:
+        | {
+            department?: string | null;
+            manageRoster?: { departmentId?: string | null } | null;
+          }
+        | null
+        | undefined
+    ) =>
+      (assignment?.department?.trim() ||
+        assignment?.manageRoster?.departmentId?.trim() ||
+        '') as string;
 
     let allocationOnlyStaff: GridStaff[] = allStaff
       .filter((s) => allocOnlyIdSet.has(s.id))
@@ -692,7 +712,7 @@ export async function loadRoster(
       const deptFilter = params.department.trim();
       gridStaff = gridStaff.filter((s) =>
         matchesOrgFilter(
-          s.shiftAssignments[0]?.department,
+          assignmentDepartmentId(s.shiftAssignments[0]),
           deptFilter,
           departmentNameById
         )
@@ -966,7 +986,7 @@ export async function loadRoster(
         };
       } | null)?.employment;
       const dept = resolveOrgLabel(
-        assignment?.department || employment?.department || '',
+        assignmentDepartmentId(assignment) || employment?.department || '',
         departmentNameById
       );
       const unit = resolveOrgLabel(
@@ -1493,7 +1513,9 @@ export async function saveRosterAllocationDraft(
               effectiveTo: true,
               department: true,
               unit: true,
-              manageRoster: { select: { code: true } }
+              manageRoster: {
+                select: { code: true, departmentId: true }
+              }
             }
           })
         : Promise.resolve(null)
@@ -1674,11 +1696,14 @@ export async function saveRosterAllocationDraft(
         : room.number;
     }
 
+    const standingDepartment =
+      standingAssignment?.department?.trim() ||
+      standingAssignment?.manageRoster?.departmentId?.trim() ||
+      '';
     const department = (
       data.department ??
       dutyLocationName ??
-      standingAssignment?.department ??
-      ''
+      standingDepartment
     ).trim();
     const unit = (
       data.unit ??
@@ -2069,7 +2094,10 @@ export async function fillNewRosterDraft(
       const employment = (record.employmentDetails as { employment?: { roster?: string | null } } | null)?.employment;
       const rosterValue = range.roster || employment?.roster?.trim() || '';
       const id = await ensureDraftShiftRoster({
-        department: assignment?.department ?? '',
+        department:
+          assignment?.department?.trim() ||
+          assignment?.manageRoster?.departmentId?.trim() ||
+          '',
         unit: assignment?.unit ?? '',
         roster: rosterValue,
         fromDate: range.fromDate,

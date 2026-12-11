@@ -346,7 +346,7 @@ Right-side Sheets (same sticky-header pattern as Shift Types).
 | View Roster | Row eye | Staff header + duties for loaded week/month range; **Close only** |
 | Change History | Row clock | **Cancel only** |
 
-**Live form:** Duty-parity Allocate / Edit — standing/ad-hoc, duty place FKs, Leave + OT, published lock; leave soft-warn preview + Continue on save. Dept / Unit / Designation read-only from staff / assignment. Delete stays list-only (row trash removes **draft** cells in loaded range; published/amended → Amendments).
+**Live form:** Duty-parity Allocate / Edit — standing/ad-hoc, duty place FKs, Leave + OT, published lock; leave soft-warn preview + Continue on save. Department on Shift Assignment is snapshotted from the selected Manage Roster (`departmentId`); Designation stays from staff employment; Unit remains assignment/staff snapshot. Grid falls back to `manageRoster.departmentId` when the assignment department field is empty. Delete stays list-only (row trash removes **draft** cells in loaded range; published/amended → Amendments).
 
 ### 2.6 Sample rows (Phase 0)
 
@@ -526,6 +526,7 @@ Fields: Roster Group* (Manage Rosters FK — context card: name, code, departmen
 |------|-------------------|
 | Roster-first | Select Manage Roster group before staff; staff options = members with `employment.roster` = group **code** |
 | FK | Create always sets `manageRosterId`; update must keep a resolved roster (legacy null rows backfilled via employment code when edited) |
+| Department snapshot | Create / update / bulk store `StaffShiftAssignment.department` = Manage Roster `departmentId` (not staff employment). Shift Roster grid falls back to `manageRoster.departmentId` when the stored field is empty |
 | Overlap | Reject only **same staff + same shift type** with overlapping effective date ranges among `active`/`pending` rows (cross-type allowed; `inactive` ignored — INT-H7) |
 | Day limit | Context card shows `shiftsPerPersonPerDay`; **do not** hard-block standing-rule create — allocate / fill-copy / publish enforced (**INT-R4**) |
 | Leave Application | **Do not** hard-block standing Shift Assignment for leave. Shift Roster allocate and extra duty **hard-block** approved leave; Fill / Copy write a leave-flagged chip. Pending leave is information only. Other duty screens still soft warn + Continue. **Continue ≠ cancel leave** — if staff worked and leave should not count, HR **Cancels** the Leave Application (restores entitlement). Approving or cancelling leave syncs `isLeave` on existing roster cells |
