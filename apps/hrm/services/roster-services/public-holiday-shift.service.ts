@@ -27,7 +27,7 @@ import { formatHolidayMoney } from '@/lib/utils/public-holiday-shift';
 import { syncLieuLeaveGrantForAllocation } from '@/services/leave-services/lieu-leave-grant.service';
 import { saveRosterAllocationDraft } from '@/services/roster-services/shift-roster.service';
 import { getDepartmentOptions } from '@/services/organization-services/department.service';
-import { getRoomOptions } from '@/services/organization-services/room.service';
+import { getUnitOptions } from '@/services/organization-services/unit.service';
 import { getDesignationOptions } from '@/services/hr-admin-services/designation.service';
 import { getStaffGradeOptions } from '@/services/hr-admin-services/staff-grade.service';
 import { HOLIDAY_TYPES } from '@/types/holiday-calendar';
@@ -148,8 +148,7 @@ const allocationSelect = {
   hours: true,
   dutyLocation: true,
   dutyLocationDepartmentId: true,
-  dutyZoneId: true,
-  dutyRoomId: true,
+  dutyUnitId: true,
   holidayId: true,
   payRate: true,
   holidayAllowance: true,
@@ -200,8 +199,7 @@ const holidayShiftPayloadSchema = z.object({
   payRate: holidayPayRateSchema,
   holidayAllowance: z.number().min(0).optional().nullable(),
   dutyLocationDepartmentId: z.string().optional().nullable(),
-  dutyZoneId: z.string().optional().nullable(),
-  dutyRoomId: z.string().optional().nullable(),
+  dutyUnitId: z.string().optional().nullable(),
   grantLieuLeave: z.boolean().optional().default(false),
   sendToPayroll: z.boolean().optional().default(false),
   status: phStatusSchema.optional().default('pending_approval'),
@@ -265,6 +263,37 @@ async function resolveDutyLocationDepartment(
     };
   }
   return { ok: true, id: department.id, name: department.name };
+}
+
+async function resolveDutyUnit(
+  unitId: string | null | undefined,
+  departmentId: string | null
+): Promise<
+  | { ok: true; id: string | null }
+  | { ok: false; message: string; issues?: Record<string, string[]> }
+> {
+  const id = unitId?.trim() || '';
+  if (!id) return { ok: true, id: null };
+
+  const unit = await prisma.unit.findUnique({
+    where: { id },
+    select: { id: true, departmentId: true, status: true }
+  });
+  if (!unit || unit.status !== 1) {
+    return {
+      ok: false,
+      message: 'Duty unit not found or unpublished',
+      issues: { dutyUnitId: ['Select a published unit'] }
+    };
+  }
+  if (departmentId && unit.departmentId !== departmentId) {
+    return {
+      ok: false,
+      message: 'Unit does not belong to the selected duty department',
+      issues: { dutyUnitId: ['Select a unit in the chosen department'] }
+    };
+  }
+  return { ok: true, id: unit.id };
 }
 
 function uniqueStrings(values: Array<string | null | undefined>): string[] {
@@ -370,37 +399,17 @@ async function resolveStaffIdsForHolidayOrgFilters(params: {
     .map((row) => row.id);
 }
 
-/** Accept master id or legacy name on allocation department/unit snapshots. */
-async function resolveDeptUnitMatchValues(input: {
-  department?: string;
-  unit?: string;
-}): Promise<{ departments: string[] | null; units: string[] | null }> {
-  const department = input.department?.trim() || '';
-  const unit = input.unit?.trim() || '';
-  let departments: string[] | null = null;
-  let units: string[] | null = null;
-
-  if (department) {
-    const dept = await prisma.department.findUnique({
-      where: { id: department },
-      select: { name: true }
-    });
-    departments = uniqueStrings([department, dept?.name]);
-  }
-  if (unit) {
-    const room = await prisma.room.findUnique({
-      where: { id: unit },
-      select: { number: true, code: true }
-    });
-    const roomLabel = room
-      ? room.code
-        ? `${room.number} (${room.code})`
-        : room.number
-      : null;
-    units = uniqueStrings([unit, room?.number, roomLabel]);
-  }
-
-  return { departments, units };
+/** Accept master id or legacy name on allocation department snapshots. */
+async function resolveDepartmentMatchValues(
+  department?: string
+): Promise<string[] | null> {
+  const value = department?.trim() || '';
+  if (!value) return null;
+  const dept = await prisma.department.findUnique({
+    where: { id: value },
+    select: { name: true }
+  });
+  return uniqueStrings([value, dept?.name]);
 }
 
 /** Browse hint: approved leave covering the holiday duty day. */
@@ -530,8 +539,7 @@ function mapRecord(
       record.dutyLocation?.trim() ||
       '',
     dutyLocationDepartmentId: record.dutyLocationDepartmentId ?? '',
-    dutyZoneId: record.dutyZoneId ?? '',
-    dutyRoomId: record.dutyRoomId ?? '',
+    dutyUnitId: record.dutyUnitId ?? '',
     lieuLeave: record.grantLieuLeave,
     sendToPayroll: record.sendToPayroll,
     status: record.status as PublicHolidayShiftRecord['status'],
@@ -557,7 +565,6 @@ function buildWhere(
   options?: {
     orgStaffIds?: string[] | null;
     departmentValues?: string[] | null;
-    unitValues?: string[] | null;
   }
 ): Prisma.RosterAllocationWhereInput {
   const where: Prisma.RosterAllocationWhereInput = {
@@ -580,12 +587,7 @@ function buildWhere(
     where.department = params.department;
   }
 
-  const unitValues = options?.unitValues;
-  if (unitValues?.length) {
-    where.unit = { in: unitValues };
-  } else if (params.unit) {
-    where.unit = params.unit;
-  }
+  if (params.unit) where.dutyUnitId = params.unit;
 
   if (params.payRate) where.payRate = params.payRate;
   if (params.status) where.status = params.status;
@@ -611,15 +613,12 @@ async function resolveHolidayListFilters(
   where: Prisma.RosterAllocationWhereInput;
   empty: boolean;
 }> {
-  const [orgStaffIds, deptUnit] = await Promise.all([
+  const [orgStaffIds, departmentValues] = await Promise.all([
     resolveStaffIdsForHolidayOrgFilters({
       designation: params.designation,
       staffGrade: params.staffGrade
     }),
-    resolveDeptUnitMatchValues({
-      department: params.department,
-      unit: params.unit
-    })
+    resolveDepartmentMatchValues(params.department)
   ]);
 
   if (orgStaffIds && orgStaffIds.length === 0) {
@@ -630,8 +629,7 @@ async function resolveHolidayListFilters(
     empty: false,
     where: buildWhere(params, {
       orgStaffIds,
-      departmentValues: deptUnit.departments,
-      unitValues: deptUnit.units
+      departmentValues
     })
   };
 }
@@ -863,7 +861,7 @@ export async function getPublicHolidayShiftFilterOptions(): Promise<{
       allocations,
       holidays,
       departmentMaster,
-      roomMaster,
+      unitMaster,
       designationMaster,
       staffGradeMaster,
       assignmentRows,
@@ -871,15 +869,15 @@ export async function getPublicHolidayShiftFilterOptions(): Promise<{
     ] = await Promise.all([
       prisma.rosterAllocation.findMany({
         where: { holidayId: { not: null } },
-        select: { department: true, unit: true, payRate: true },
-        distinct: ['department', 'unit', 'payRate']
+        select: { department: true, payRate: true },
+        distinct: ['department', 'payRate']
       }),
       prisma.holidayCalendar.findMany({
         orderBy: { date: 'desc' },
         select: { id: true, name: true, typeId: true }
       }),
       getDepartmentOptions(),
-      getRoomOptions(),
+      getUnitOptions(),
       getDesignationOptions(),
       getStaffGradeOptions(),
       prisma.staffShiftAssignment.findMany({
@@ -914,10 +912,7 @@ export async function getPublicHolidayShiftFilterOptions(): Promise<{
           departmentMaster.data ?? [],
           allocations.map((r) => r.department)
         ),
-        units: mergeMasterWithLegacy(
-          roomMaster.data ?? [],
-          allocations.map((r) => r.unit)
-        ),
+        units: unitMaster.data ?? [],
         designations: mergeMasterWithLegacy(
           designationMaster.data ?? [],
           legacyDesignations
@@ -950,9 +945,7 @@ export async function getPublicHolidayShiftFormOptions(): Promise<{
       staffRecords,
       shiftTypes,
       departments,
-      locations,
-      zones,
-      rooms
+      units
     ] = await Promise.all([
         prisma.holidayCalendar.findMany({
           orderBy: { date: 'desc' },
@@ -993,26 +986,10 @@ export async function getPublicHolidayShiftFormOptions(): Promise<{
           orderBy: { name: 'asc' },
           select: { id: true, name: true, institution: true }
         }),
-        prisma.location.findMany({
-          where: { status: 1 },
-          orderBy: [{ order: 'asc' }, { name: 'asc' }],
-          select: { id: true, name: true, code: true }
-        }),
-        prisma.zone.findMany({
+        prisma.unit.findMany({
           where: { status: 1 },
           orderBy: { name: 'asc' },
-          select: { id: true, name: true, code: true, locationId: true }
-        }),
-        prisma.room.findMany({
-          where: { status: 1 },
-          orderBy: { number: 'asc' },
-          select: {
-            id: true,
-            number: true,
-            code: true,
-            zoneId: true,
-            locationId: true
-          }
+          select: { id: true, name: true, code: true, departmentId: true }
         })
       ]);
 
@@ -1070,20 +1047,10 @@ export async function getPublicHolidayShiftFormOptions(): Promise<{
           name: d.name,
           institutionId: String(d.institution)
         })),
-        locations: locations.map((loc) => ({
-          id: loc.id,
-          name: loc.code ? `${loc.code} — ${loc.name}` : loc.name
-        })),
-        zones: zones.map((z) => ({
-          id: z.id,
-          name: z.code ? `${z.code} — ${z.name}` : z.name,
-          locationId: z.locationId
-        })),
-        rooms: rooms.map((r) => ({
-          id: r.id,
-          name: r.code ? `${r.number} (${r.code})` : r.number,
-          zoneId: r.zoneId,
-          locationId: r.locationId
+        units: units.map((u) => ({
+          id: u.id,
+          name: u.code ? `${u.code} — ${u.name}` : u.name,
+          departmentId: u.departmentId
         })),
         payRates: HOLIDAY_PAY_RATES.map((id) => ({ id, name: `${id}x` })),
         statuses: PUBLIC_HOLIDAY_SHIFT_EDITABLE_STATUS_OPTIONS
@@ -1316,6 +1283,13 @@ export async function createPublicHolidayShift(
         error: { message: location.message, issues: location.issues }
       };
     }
+    const dutyUnit = await resolveDutyUnit(data.dutyUnitId, location.id);
+    if (!dutyUnit.ok) {
+      return {
+        success: false,
+        error: { message: dutyUnit.message, issues: dutyUnit.issues }
+      };
+    }
 
     const otherDutiesWarn = await assertOtherDutiesSoftWarn({
       staffId: data.staffId,
@@ -1376,8 +1350,7 @@ export async function createPublicHolidayShift(
         holidayAllowance: data.holidayAllowance ?? 0,
         dutyLocation: location.name || snapshot.department,
         dutyLocationDepartmentId: location.id,
-        dutyZoneId: data.dutyZoneId?.trim() || null,
-        dutyRoomId: data.dutyRoomId?.trim() || null,
+        dutyUnitId: dutyUnit.id,
         grantLieuLeave: data.grantLieuLeave ?? false,
         sendToPayroll: data.sendToPayroll ?? false,
         status: nextStatus,
@@ -1531,8 +1504,7 @@ export async function bulkCreatePublicHolidayShifts(
           dutyLocationDepartmentId: useWorkingDepartment
             ? null
             : data.dutyLocationDepartmentId,
-          dutyZoneId: data.dutyZoneId,
-          dutyRoomId: data.dutyRoomId,
+          dutyUnitId: useWorkingDepartment ? null : data.dutyUnitId,
           grantLieuLeave: data.grantLieuLeave ?? false,
           sendToPayroll: data.sendToPayroll ?? false,
           status: data.status || 'pending_approval',
@@ -1759,6 +1731,13 @@ export async function updatePublicHolidayShift(
         error: { message: location.message, issues: location.issues }
       };
     }
+    const dutyUnit = await resolveDutyUnit(data.dutyUnitId, location.id);
+    if (!dutyUnit.ok) {
+      return {
+        success: false,
+        error: { message: dutyUnit.message, issues: dutyUnit.issues }
+      };
+    }
 
     const systemLockedStatus =
       existing.status === 'published' || existing.status === 'amended';
@@ -1776,8 +1755,7 @@ export async function updatePublicHolidayShift(
         holidayAllowance: data.holidayAllowance ?? 0,
         dutyLocation: location.name,
         dutyLocationDepartmentId: location.id,
-        dutyZoneId: data.dutyZoneId?.trim() || null,
-        dutyRoomId: data.dutyRoomId?.trim() || null,
+        dutyUnitId: dutyUnit.id,
         grantLieuLeave: data.grantLieuLeave ?? false,
         sendToPayroll: data.sendToPayroll ?? false,
         status: nextStatus,

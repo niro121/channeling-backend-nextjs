@@ -106,7 +106,6 @@ type SortableKey =
   | 'staffCode'
   | 'staffName'
   | 'department'
-  | 'unit'
   | 'designation'
   | 'totalHours'
   | 'otHours'
@@ -117,7 +116,6 @@ type ColumnFilters = {
   staffCode: string;
   staffName: string;
   department: string;
-  unit: string;
   designation: string;
   status: string;
   day: Record<string, string>;
@@ -183,7 +181,6 @@ function emptyFilters(dayIsos: string[]): ColumnFilters {
     staffCode: '',
     staffName: '',
     department: '',
-    unit: '',
     designation: '',
     status: '',
     day: Object.fromEntries(dayIsos.map((d) => [d, '']))
@@ -212,8 +209,6 @@ function getSortValue(row: RosterStaffRow, key: SortableKey): string | number {
       return row.staffName;
     case 'department':
       return row.department;
-    case 'unit':
-      return row.unit;
     case 'designation':
       return row.designation;
     case 'totalHours':
@@ -314,7 +309,6 @@ export default function SectionRosterGrid({
       staffCode: prev.staffCode,
       staffName: prev.staffName,
       department: prev.department,
-      unit: prev.unit,
       designation: prev.designation,
       status: prev.status
     }));
@@ -325,7 +319,6 @@ export default function SectionRosterGrid({
       if (!matchesFilter(row.staffCode, columnFilters.staffCode)) return false;
       if (!matchesFilter(row.staffName, columnFilters.staffName)) return false;
       if (!matchesFilter(row.department, columnFilters.department)) return false;
-      if (!matchesFilter(row.unit, columnFilters.unit)) return false;
       if (!matchesFilter(row.designation, columnFilters.designation))
         return false;
       if (!matchesFilter(STATUS_LABELS[row.status], columnFilters.status))
@@ -497,7 +490,6 @@ export default function SectionRosterGrid({
     Boolean(columnFilters.staffCode.trim()) ||
     Boolean(columnFilters.staffName.trim()) ||
     Boolean(columnFilters.department.trim()) ||
-    Boolean(columnFilters.unit.trim()) ||
     Boolean(columnFilters.designation.trim()) ||
     Boolean(columnFilters.status.trim()) ||
     Object.values(columnFilters.day).some((v) => v.trim());
@@ -703,18 +695,6 @@ export default function SectionRosterGrid({
                             filterPlaceholder="Dept…"
                           />
                         </TableHead>
-                        <TableHead className={cn('min-w-28', CELL_SEP)}>
-                          <RosterColumnHeader
-                            label="Unit"
-                            sortKey="unit"
-                            activeSortKey={sortKey}
-                            sortDirection={sortDirection}
-                            onSort={handleSort}
-                            filterValue={columnFilters.unit}
-                            onFilterChange={(v) => setTextFilter('unit', v)}
-                            filterPlaceholder="Unit…"
-                          />
-                        </TableHead>
                         <TableHead className={cn('min-w-36', CELL_SEP)}>
                           <RosterColumnHeader
                             label="Designation"
@@ -829,7 +809,6 @@ export default function SectionRosterGrid({
                             <TableCell className={CELL_SEP}>
                               {row.department}
                             </TableCell>
-                            <TableCell className={CELL_SEP}>{row.unit}</TableCell>
                             <TableCell className={CELL_SEP}>
                               {row.designation}
                             </TableCell>
@@ -1058,7 +1037,7 @@ export default function SectionRosterGrid({
                     <TableRow>
                       <TableCell
                         colSpan={
-                          (staffMetaVisible ? 5 : 2) + dayIsos.length + 4
+                          (staffMetaVisible ? 4 : 2) + dayIsos.length + 4
                         }
                         className="h-24 text-center text-muted-foreground"
                       >

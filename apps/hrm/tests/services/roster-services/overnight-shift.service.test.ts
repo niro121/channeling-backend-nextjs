@@ -65,9 +65,9 @@ vi.mock('@/services/organization-services/department.service', () => ({
     data: [{ id: 'dept1', name: 'ENT Department' }]
   })
 }));
-vi.mock('@/services/organization-services/room.service', () => ({
-  getRoomOptions: vi.fn().mockResolvedValue({
-    data: [{ id: 'room1', name: 'Ward A' }]
+vi.mock('@/services/organization-services/unit.service', () => ({
+  getUnitOptions: vi.fn().mockResolvedValue({
+    data: [{ id: 'unit1', name: 'Ward A (WA)' }]
   })
 }));
 vi.mock('@/services/hr-admin-services/designation.service', () => ({
@@ -211,7 +211,7 @@ describe('overnight-shift filter options', () => {
     expect(
       result.data?.departments.some((row) => row.id === 'Legacy Dept')
     ).toBe(true);
-    expect(result.data?.units.some((row) => row.id === 'room1')).toBe(true);
+    expect(result.data?.units.some((row) => row.id === 'unit1')).toBe(true);
     expect(result.data?.designations.some((row) => row.id === 'des1')).toBe(
       true
     );

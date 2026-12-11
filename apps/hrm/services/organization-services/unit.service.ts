@@ -501,6 +501,24 @@ export async function createUnit(
   }
 }
 
+/**
+ * Product-facing delete / unpublish guard. Paired with schema `onDelete: Restrict`
+ * on RosterAllocation / RosterAmendment → Unit.
+ */
+async function assertUnitDeletable(id: string): Promise<string | null> {
+  const [allocationCount, amendmentCount] = await Promise.all([
+    prisma.rosterAllocation.count({ where: { dutyUnitId: id } }),
+    prisma.rosterAmendment.count({ where: { dutyUnitId: id } })
+  ]);
+  if (allocationCount > 0) {
+    return 'Cannot delete or unpublish a unit that is used by roster duties.';
+  }
+  if (amendmentCount > 0) {
+    return 'Cannot delete or unpublish a unit that is used by roster amendments.';
+  }
+  return null;
+}
+
 export async function updateUnit(
   id: string,
   payload: UnitPayload,
@@ -517,7 +535,7 @@ export async function updateUnit(
 
     const existing = await prisma.unit.findUnique({
       where: { id },
-      select: { id: true }
+      select: { id: true, status: true }
     });
     if (!existing) {
       return { success: false, error: { message: 'Unit not found' } };
@@ -532,6 +550,16 @@ export async function updateUnit(
           issues: parsed.error.flatten().fieldErrors as Record<string, string[]>
         }
       };
+    }
+
+    if (
+      existing.status === UNIT_STATUS.PUBLISH &&
+      parsed.data.status === UNIT_STATUS.UNPUBLISH
+    ) {
+      const blocked = await assertUnitDeletable(id);
+      if (blocked) {
+        return { success: false, error: { message: blocked } };
+      }
     }
 
     const departmentResult = await resolveDepartmentForWrite(
@@ -614,6 +642,11 @@ export async function deleteUnit(id: string): Promise<{
     });
     if (!existing) {
       return { success: false, error: { message: 'Unit not found' } };
+    }
+
+    const blocked = await assertUnitDeletable(id);
+    if (blocked) {
+      return { success: false, error: { message: blocked } };
     }
 
     await prisma.unit.delete({ where: { id } });

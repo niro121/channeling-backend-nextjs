@@ -139,7 +139,6 @@ export default async function ShiftAssignmentPage({ searchParams }: SearchParams
         staffCode: row.staffCode,
         staffName: row.staffName,
         department: row.department,
-        unit: row.unit,
         designation: row.designation,
         assignedShift: row.shiftTypeName ?? '',
         effectiveFrom: row.effectiveFrom,

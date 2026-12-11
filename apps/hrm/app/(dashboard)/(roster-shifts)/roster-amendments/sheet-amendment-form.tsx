@@ -24,7 +24,6 @@ import {
 } from '@archmage/ui';
 import { formatAuditDateTime } from '@/lib/utils/date';
 import { buttonStyles } from '@/lib/utils/common-styles';
-import { DutyPlaceCascadeFields } from '@/components/roster/duty-place-cascade-fields';
 import { RosterLeaveHint } from '@/components/roster/leave-application-hint';
 import {
   amendmentFormValuesToPayload,
@@ -63,8 +62,7 @@ export type AmendmentFormValues = {
   amendedShiftId: string;
   replacementStaffId: string;
   dutyLocationDepartmentId: string;
-  dutyZoneId: string;
-  dutyRoomId: string;
+  dutyUnitId: string;
   requestedById: string;
   status: string;
   reason: string;
@@ -96,8 +94,7 @@ function emptyValues(): AmendmentFormValues {
     amendedShiftId: '',
     replacementStaffId: '',
     dutyLocationDepartmentId: '',
-    dutyZoneId: '',
-    dutyRoomId: '',
+    dutyUnitId: '',
     requestedById: '',
     status: 'pending_approval',
     reason: '',
@@ -170,8 +167,7 @@ function placeLine(lookup: RosterAmendmentAllocationLookup): string {
   if (!lookup) return '—';
   const parts = [
     lookup.dutyLocationDepartmentName || lookup.dutyLocation || lookup.department,
-    lookup.dutyZoneName,
-    lookup.dutyRoomName
+    lookup.dutyUnitName
   ].filter(Boolean);
   return parts.length ? parts.join(' · ') : '—';
 }
@@ -527,8 +523,7 @@ function AutoPublishedAllocationLookup({
           'dutyLocationDepartmentId',
           allocation.dutyLocationDepartmentId || ''
         );
-        void setFieldValue('dutyZoneId', allocation.dutyZoneId || '');
-        void setFieldValue('dutyRoomId', allocation.dutyRoomId || '');
+        void setFieldValue('dutyUnitId', allocation.dutyUnitId || '');
       }
     })();
 
@@ -565,8 +560,7 @@ function applyPublishedDutySelection(
       'dutyLocationDepartmentId',
       duty.dutyLocationDepartmentId || ''
     );
-    void setFieldValue('dutyZoneId', duty.dutyZoneId || '');
-    void setFieldValue('dutyRoomId', duty.dutyRoomId || '');
+    void setFieldValue('dutyUnitId', duty.dutyUnitId || '');
   }
   if (amendmentTypeId === 'staff_replacement') {
     void setFieldValue('amendedShiftId', duty.originalShiftTypeId);
@@ -734,8 +728,7 @@ function AutoAmendmentTypeFields({
     }
     if (!meta.needsDutyLocation) {
       void setFieldValue('dutyLocationDepartmentId', '');
-      void setFieldValue('dutyZoneId', '');
-      void setFieldValue('dutyRoomId', '');
+      void setFieldValue('dutyUnitId', '');
     }
     if (meta.isStaffReplacement && originalShiftTypeId) {
       void setFieldValue('amendedShiftId', originalShiftTypeId);
@@ -1668,6 +1661,7 @@ export default function SheetAmendmentForm({
                                     'dutyLocationDepartmentId',
                                     value
                                   );
+                                  void formik.setFieldValue('dutyUnitId', '');
                                 }}
                               />
                             </div>
@@ -1678,20 +1672,39 @@ export default function SheetAmendmentForm({
                               </p>
                             ) : null}
                           </div>
-                          <DutyPlaceCascadeFields
-                            locations={formOptions.locations}
-                            zones={formOptions.zones}
-                            rooms={formOptions.rooms}
-                            dutyZoneId={formik.values.dutyZoneId}
-                            dutyRoomId={formik.values.dutyRoomId}
-                            fieldStyleClasses={fieldStyleClasses}
-                            onZoneChange={(value) => {
-                              void formik.setFieldValue('dutyZoneId', value);
-                            }}
-                            onRoomChange={(value) => {
-                              void formik.setFieldValue('dutyRoomId', value);
-                            }}
-                          />
+                          <div className={fieldStyleClasses.parentDiv}>
+                            <Label
+                              className={fieldStyleClasses.labelClassName}
+                            >
+                              Unit
+                            </Label>
+                            <div className={fieldStyleClasses.inputClassName}>
+                              <Combobox
+                                label="Select unit"
+                                options={(formOptions.units ?? []).filter(
+                                  (unit) =>
+                                    !formik.values.dutyLocationDepartmentId ||
+                                    unit.departmentId ===
+                                      formik.values.dutyLocationDepartmentId
+                                )}
+                                value={formik.values.dutyUnitId}
+                                defaultValue=""
+                                clearable
+                                disabled={
+                                  !formik.values.dutyLocationDepartmentId
+                                }
+                                triggerClassName="w-full max-w-none font-normal!"
+                                popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
+                                onChange={(value) =>
+                                  void formik.setFieldValue('dutyUnitId', value)
+                                }
+                              />
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                              Published units for the selected duty department
+                              (optional).
+                            </p>
+                          </div>
                         </>
                       ) : null}
 

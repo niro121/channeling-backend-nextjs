@@ -24,7 +24,6 @@ import {
 } from '@archmage/ui';
 import { getStaffStandingAssignmentsForDutyAction } from '@/app/actions/roster-actions/duty-roster.actions';
 import { saveRosterAllocationDraftAction } from '@/app/actions/roster-actions/shift-roster.actions';
-import { DutyPlaceCascadeFields } from '@/components/roster/duty-place-cascade-fields';
 import {
   LeaveApplicationHint,
   useRosterLeavePreview
@@ -47,8 +46,7 @@ export type RosterAllocationFormValues = {
   endTime: string;
   useWorkingDepartment: boolean;
   dutyLocationDepartmentId: string;
-  dutyZoneId: string;
-  dutyRoomId: string;
+  dutyUnitId: string;
   supervisorId: string;
   totalHours: string;
   comments: string;
@@ -179,8 +177,7 @@ function buildInitialValues(
     endTime: times.endTime,
     useWorkingDepartment,
     dutyLocationDepartmentId: dutyDeptId,
-    dutyZoneId: shift?.dutyZoneId ?? '',
-    dutyRoomId: shift?.dutyRoomId ?? '',
+    dutyUnitId: shift?.dutyUnitId ?? '',
     supervisorId: shift?.supervisorId ?? '',
     totalHours: totalHoursFor(
       shiftTypeId,
@@ -672,8 +669,7 @@ export default function SheetRosterAllocationForm({
           ? values.staffShiftAssignmentId
           : null,
         dutyLocationDepartmentId: values.dutyLocationDepartmentId || null,
-        dutyZoneId: values.dutyZoneId || null,
-        dutyRoomId: values.dutyRoomId || null,
+        dutyUnitId: values.dutyUnitId || null,
         supervisorId: values.supervisorId || null,
         acknowledgedWarnings: pendingAckRef.current
       });
@@ -1130,6 +1126,7 @@ export default function SheetRosterAllocationForm({
                               'dutyLocationDepartmentId',
                               selectedStaff?.workingDepartmentId ?? ''
                             );
+                            void formik.setFieldValue('dutyUnitId', '');
                           }}
                           disabled={
                             isLocked ||
@@ -1179,6 +1176,7 @@ export default function SheetRosterAllocationForm({
                                   'dutyLocationDepartmentId',
                                   value
                                 );
+                                void formik.setFieldValue('dutyUnitId', '');
                               }}
                             />
                           </div>
@@ -1190,21 +1188,38 @@ export default function SheetRosterAllocationForm({
                           ) : null}
                         </div>
 
-                        <DutyPlaceCascadeFields
-                          locations={formOptions.locations}
-                          zones={formOptions.zones}
-                          rooms={formOptions.rooms}
-                          dutyZoneId={formik.values.dutyZoneId}
-                          dutyRoomId={formik.values.dutyRoomId}
-                          disabled={isLocked}
-                          fieldStyleClasses={fieldStyleClasses}
-                          onZoneChange={(value) => {
-                            void formik.setFieldValue('dutyZoneId', value);
-                          }}
-                          onRoomChange={(value) => {
-                            void formik.setFieldValue('dutyRoomId', value);
-                          }}
-                        />
+                        <div className={fieldStyleClasses.parentDiv}>
+                          <Label className={fieldStyleClasses.labelClassName}>
+                            Unit
+                          </Label>
+                          <div className={fieldStyleClasses.inputClassName}>
+                            <Combobox
+                              label="Select unit"
+                              options={(formOptions.units ?? []).filter(
+                                (unit) =>
+                                  !formik.values.dutyLocationDepartmentId ||
+                                  unit.departmentId ===
+                                    formik.values.dutyLocationDepartmentId
+                              )}
+                              value={formik.values.dutyUnitId}
+                              defaultValue=""
+                              clearable
+                              disabled={
+                                isLocked ||
+                                !formik.values.dutyLocationDepartmentId
+                              }
+                              triggerClassName="w-full max-w-none font-normal!"
+                              popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
+                              onChange={(value) =>
+                                void formik.setFieldValue('dutyUnitId', value)
+                              }
+                            />
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            Published units for the selected duty department
+                            (optional).
+                          </p>
+                        </div>
 
                         <div className={fieldStyleClasses.parentDiv}>
                           <Label className={fieldStyleClasses.labelClassName}>

@@ -20,7 +20,7 @@ import {
 import { formatNightMoney } from '@/lib/utils/night-shift';
 import { saveRosterAllocationDraft } from '@/services/roster-services/shift-roster.service';
 import { getDepartmentOptions } from '@/services/organization-services/department.service';
-import { getRoomOptions } from '@/services/organization-services/room.service';
+import { getUnitOptions } from '@/services/organization-services/unit.service';
 import { getDesignationOptions } from '@/services/hr-admin-services/designation.service';
 import { getStaffGradeOptions } from '@/services/hr-admin-services/staff-grade.service';
 import { getInstitutionName } from '@/types/institution';
@@ -236,37 +236,17 @@ async function resolveStaffIdsForNightOrgFilters(params: {
     .map((row) => row.id);
 }
 
-/** Accept master id or legacy name on allocation department/unit snapshots. */
-async function resolveDeptUnitMatchValues(input: {
-  department?: string;
-  unit?: string;
-}): Promise<{ departments: string[] | null; units: string[] | null }> {
-  const department = input.department?.trim() || '';
-  const unit = input.unit?.trim() || '';
-  let departments: string[] | null = null;
-  let units: string[] | null = null;
-
-  if (department) {
-    const dept = await prisma.department.findUnique({
-      where: { id: department },
-      select: { name: true }
-    });
-    departments = uniqueStrings([department, dept?.name]);
-  }
-  if (unit) {
-    const room = await prisma.room.findUnique({
-      where: { id: unit },
-      select: { number: true, code: true }
-    });
-    const roomLabel = room
-      ? room.code
-        ? `${room.number} (${room.code})`
-        : room.number
-      : null;
-    units = uniqueStrings([unit, room?.number, roomLabel]);
-  }
-
-  return { departments, units };
+/** Accept master id or legacy name on allocation department snapshots. */
+async function resolveDepartmentMatchValues(
+  department?: string
+): Promise<string[] | null> {
+  const value = department?.trim() || '';
+  if (!value) return null;
+  const dept = await prisma.department.findUnique({
+    where: { id: value },
+    select: { name: true }
+  });
+  return uniqueStrings([value, dept?.name]);
 }
 
 async function enrichNightLeaveAndHoliday(
@@ -404,7 +384,6 @@ function buildNightWhere(
   options?: {
     orgStaffIds?: string[] | null;
     departmentValues?: string[] | null;
-    unitValues?: string[] | null;
   }
 ): Prisma.RosterAllocationWhereInput {
   const where: Prisma.RosterAllocationWhereInput = {
@@ -428,12 +407,7 @@ function buildNightWhere(
     where.department = params.department;
   }
 
-  const unitValues = options?.unitValues;
-  if (unitValues?.length) {
-    where.unit = { in: unitValues };
-  } else if (params.unit) {
-    where.unit = params.unit;
-  }
+  if (params.unit) where.dutyUnitId = params.unit;
 
   if (params.shiftTypeId) where.shiftTypeId = params.shiftTypeId;
   if (params.status) where.status = params.status;
@@ -457,15 +431,12 @@ async function resolveNightListFilters(params: GetNightShiftsParams): Promise<{
   where: Prisma.RosterAllocationWhereInput;
   empty: boolean;
 }> {
-  const [orgStaffIds, deptUnit] = await Promise.all([
+  const [orgStaffIds, departmentValues] = await Promise.all([
     resolveStaffIdsForNightOrgFilters({
       designation: params.designation,
       staffGrade: params.staffGrade
     }),
-    resolveDeptUnitMatchValues({
-      department: params.department,
-      unit: params.unit
-    })
+    resolveDepartmentMatchValues(params.department)
   ]);
 
   if (orgStaffIds && orgStaffIds.length === 0) {
@@ -476,8 +447,7 @@ async function resolveNightListFilters(params: GetNightShiftsParams): Promise<{
     empty: false,
     where: buildNightWhere(params, {
       orgStaffIds,
-      departmentValues: deptUnit.departments,
-      unitValues: deptUnit.units
+      departmentValues
     })
   };
 }
@@ -768,7 +738,7 @@ export async function getNightShiftFilterOptions(): Promise<{
     const [
       allocations,
       departmentMaster,
-      roomMaster,
+      unitMaster,
       designationMaster,
       staffGradeMaster,
       assignmentRows,
@@ -776,11 +746,11 @@ export async function getNightShiftFilterOptions(): Promise<{
     ] = await Promise.all([
       prisma.rosterAllocation.findMany({
         where: { shiftType: { isNightShift: true } },
-        select: { department: true, unit: true, shiftTypeId: true },
-        distinct: ['department', 'unit', 'shiftTypeId']
+        select: { department: true, shiftTypeId: true },
+        distinct: ['department', 'shiftTypeId']
       }),
       getDepartmentOptions(),
-      getRoomOptions(),
+      getUnitOptions(),
       getDesignationOptions(),
       getStaffGradeOptions(),
       prisma.staffShiftAssignment.findMany({
@@ -827,10 +797,7 @@ export async function getNightShiftFilterOptions(): Promise<{
           departmentMaster.data ?? [],
           allocations.map((row) => row.department)
         ),
-        units: mergeMasterWithLegacy(
-          roomMaster.data ?? [],
-          allocations.map((row) => row.unit)
-        ),
+        units: unitMaster.data ?? [],
         designations: mergeMasterWithLegacy(
           designationMaster.data ?? [],
           legacyDesignations

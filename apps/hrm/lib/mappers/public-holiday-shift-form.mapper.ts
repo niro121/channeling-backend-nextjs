@@ -16,8 +16,7 @@ export type HolidayFormValues = {
   holidayAllowance: string;
   useWorkingDepartment: boolean;
   dutyLocationDepartmentId: string;
-  dutyZoneId: string;
-  dutyRoomId: string;
+  dutyUnitId: string;
   status: string;
   grantLieuLeave: boolean;
   sendToPayroll: boolean;
@@ -49,8 +48,7 @@ export function holidayRecordToFormValues(
     holidayAllowance: record.holidayAllowance.toFixed(2).replace(/,/g, ''),
     useWorkingDepartment,
     dutyLocationDepartmentId: record.dutyLocationDepartmentId,
-    dutyZoneId: record.dutyZoneId || '',
-    dutyRoomId: record.dutyRoomId || '',
+    dutyUnitId: record.dutyUnitId || '',
     status:
       record.status === 'draft' ? 'pending_approval' : record.status,
     grantLieuLeave: record.lieuLeave,
@@ -71,8 +69,7 @@ export function holidayFormValuesToPayload(
     payRate: values.payRate,
     holidayAllowance: parseNumber(values.holidayAllowance),
     dutyLocationDepartmentId: values.dutyLocationDepartmentId || null,
-    dutyZoneId: values.dutyZoneId || null,
-    dutyRoomId: values.dutyRoomId || null,
+    dutyUnitId: values.dutyUnitId || null,
     grantLieuLeave: values.grantLieuLeave,
     sendToPayroll: values.sendToPayroll,
     status: values.status,
@@ -97,7 +94,7 @@ export function holidayFormValuesToBulkPayload(
     staffIds,
     useWorkingDepartment: values.useWorkingDepartment,
     ...(values.useWorkingDepartment
-      ? { dutyLocationDepartmentId: null }
+      ? { dutyLocationDepartmentId: null, dutyUnitId: null }
       : {})
   };
 }

@@ -41,8 +41,7 @@ const rangeSchema = z.object({
   periodFromDate: isoDay,
   periodToDate: isoDay,
   dutyLocationDepartmentId: z.string().optional().nullable(),
-  dutyZoneId: z.string().optional().nullable(),
-  dutyRoomId: z.string().optional().nullable(),
+  dutyUnitId: z.string().optional().nullable(),
   supervisorId: z.string().optional().nullable(),
   dates: z.array(isoDay).optional()
 });
@@ -572,8 +571,7 @@ export async function allocateRange(
           includeManual: true,
           onlyDates: writable,
           dutyLocationDepartmentId: request.dutyLocationDepartmentId || null,
-          dutyZoneId: request.dutyZoneId || null,
-          dutyRoomId: request.dutyRoomId || null,
+          dutyUnitId: request.dutyUnitId || null,
           supervisorId: request.supervisorId || null,
           acknowledgedWarnings: true,
           strategy: 'fixed'
@@ -600,8 +598,7 @@ export async function allocateRange(
             allocationSource: 'adhoc',
             staffShiftAssignmentId: null,
             dutyLocationDepartmentId: request.dutyLocationDepartmentId || null,
-            dutyZoneId: request.dutyZoneId || null,
-            dutyRoomId: request.dutyRoomId || null,
+            dutyUnitId: request.dutyUnitId || null,
             supervisorId: request.supervisorId || null,
             acknowledgedWarnings: true
           },

@@ -327,8 +327,7 @@ export async function fillRosterRowAction(data: {
   toDate: string;
   /** Optional: one duty place for every filled day. Omit to keep the staff member's own department. */
   dutyLocationDepartmentId?: string | null;
-  dutyZoneId?: string | null;
-  dutyRoomId?: string | null;
+  dutyUnitId?: string | null;
   supervisorId?: string | null;
 }) {
   await requirePermission('shift-roster', 'add');
@@ -348,8 +347,7 @@ export async function fillRosterRowAction(data: {
         staffId: data.staffId,
         includeManual: true,
         dutyLocationDepartmentId: data.dutyLocationDepartmentId || null,
-        dutyZoneId: data.dutyZoneId || null,
-        dutyRoomId: data.dutyRoomId || null,
+        dutyUnitId: data.dutyUnitId || null,
         supervisorId: data.supervisorId || null,
         acknowledgedWarnings: true,
         strategy: 'fixed'
@@ -379,8 +377,7 @@ export async function fillRosterRowAction(data: {
           toDate: data.toDate,
           dutyPlaceOverridden: Boolean(data.dutyLocationDepartmentId),
           dutyLocationDepartmentId: data.dutyLocationDepartmentId || null,
-          dutyZoneId: data.dutyZoneId || null,
-          dutyRoomId: data.dutyRoomId || null,
+          dutyUnitId: data.dutyUnitId || null,
           supervisorId: data.supervisorId || null,
           created: result.data?.created ?? 0,
           skippedHardFail: result.data?.skippedHardFail ?? 0
@@ -495,8 +492,7 @@ export async function allocateRangeAction(data: AllocateRangeRequest): Promise<{
           created: result.data.created,
           failed: result.data.failed,
           dutyLocationDepartmentId: data.dutyLocationDepartmentId ?? null,
-          dutyZoneId: data.dutyZoneId ?? null,
-          dutyRoomId: data.dutyRoomId ?? null,
+          dutyUnitId: data.dutyUnitId ?? null,
           supervisorId: data.supervisorId ?? null
         }
       });

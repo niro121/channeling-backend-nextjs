@@ -667,10 +667,8 @@ model RosterAllocation {
   dutyLocation    String  @default("")
   /// Optional FK for duty place (holiday / duty modules). Display name stays in dutyLocation.
   dutyLocationDepartmentId String? @db.ObjectId
-  /// Optional facility zone for duty place.
-  dutyZoneId String? @db.ObjectId
-  /// Optional facility room / unit for duty place.
-  dutyRoomId String? @db.ObjectId
+  /// Optional Organization Unit master for duty place.
+  dutyUnitId String? @db.ObjectId
   /// Snapshot of supervising staff (no Staff relation required).
   supervisorId    String? @db.ObjectId
   supervisorName  String  @default("")
@@ -709,10 +707,8 @@ model RosterAllocation {
   holiday     HolidayCalendar?  @relation(fields: [holidayId], references: [id], onDelete: Restrict)
   /// Place delete guard: paired with assertDepartmentDeletable (service UX).
   dutyLocationDepartment Department? @relation(fields: [dutyLocationDepartmentId], references: [id], onDelete: Restrict)
-  /// Place delete guard: paired with assertZoneDeletable (service UX).
-  dutyZone    Zone?             @relation(fields: [dutyZoneId], references: [id], onDelete: Restrict)
-  /// Place delete guard: paired with assertRoomDeletable (service UX).
-  dutyRoom    Room?             @relation(fields: [dutyRoomId], references: [id], onDelete: Restrict)
+  /// Place delete guard: paired with assertUnitDeletable (service UX).
+  dutyUnit    Unit?             @relation(fields: [dutyUnitId], references: [id], onDelete: Restrict)
   /// Standing-assignment delete guard: paired with assertShiftAssignmentDeletable (service UX).
   staffShiftAssignment StaffShiftAssignment? @relation(fields: [staffShiftAssignmentId], references: [id], onDelete: Restrict)
 
@@ -728,8 +724,7 @@ model RosterAllocation {
   @@index([shiftTypeId])
   @@index([holidayId])
   @@index([dutyLocationDepartmentId])
-  @@index([dutyZoneId])
-  @@index([dutyRoomId])
+  @@index([dutyUnitId])
   @@index([staffShiftAssignmentId])
   @@index([allocationSource])
   @@index([date])
@@ -756,8 +751,8 @@ model RosterAmendment {
   /// Display snapshot; FKs below are source of truth for location_change.
   dutyLocation         String    @default("")
   dutyLocationDepartmentId String? @db.ObjectId
-  dutyZoneId           String?   @db.ObjectId
-  dutyRoomId           String?   @db.ObjectId
+  /// Optional Organization Unit master for location_change.
+  dutyUnitId           String?   @db.ObjectId
   reason               String    @default("")
   remarks              String    @default("")
   requestedById        String?   @db.ObjectId
@@ -772,10 +767,8 @@ model RosterAmendment {
   amendedShiftType   ShiftType? @relation("AmendmentAmendedShift", fields: [amendedShiftTypeId], references: [id], onDelete: Restrict)
   /// Place delete guard: paired with assertDepartmentDeletable (service UX).
   dutyLocationDepartment Department? @relation(fields: [dutyLocationDepartmentId], references: [id], onDelete: Restrict)
-  /// Place delete guard: paired with assertZoneDeletable (service UX).
-  dutyZone           Zone?      @relation(fields: [dutyZoneId], references: [id], onDelete: Restrict)
-  /// Place delete guard: paired with assertRoomDeletable (service UX).
-  dutyRoom           Room?      @relation(fields: [dutyRoomId], references: [id], onDelete: Restrict)
+  /// Place delete guard: paired with assertUnitDeletable (service UX).
+  dutyUnit           Unit?      @relation(fields: [dutyUnitId], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -788,8 +781,7 @@ model RosterAmendment {
   @@index([amendmentType])
   @@index([createdAt(sort: Desc)])
   @@index([dutyLocationDepartmentId])
-  @@index([dutyZoneId])
-  @@index([dutyRoomId])
+  @@index([dutyUnitId])
 }
 
 /* ---------------------------------
@@ -1392,6 +1384,9 @@ model Unit {
   status       Int    @default(1)
 
   department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  /// Place delete guard: paired with assertUnitDeletable (service UX).
+  rosterAllocations RosterAllocation[]
+  rosterAmendments RosterAmendment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1416,9 +1411,6 @@ model Zone {
   migrateSourceId String? // Channeling Zone.id
 
   location Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
-
-  rosterAllocations RosterAllocation[]
-  rosterAmendments RosterAmendment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1448,9 +1440,6 @@ model Room {
   migrateSourceId String? // Channeling Room.id
 
   location Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
-
-  rosterAllocations RosterAllocation[]
-  rosterAmendments RosterAmendment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

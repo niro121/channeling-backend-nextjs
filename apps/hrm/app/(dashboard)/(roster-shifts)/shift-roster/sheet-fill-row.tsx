@@ -21,7 +21,6 @@ import {
 } from '@archmage/ui';
 import { usePermissions } from '@/components/hooks/use-permissions';
 import { fillRosterRowAction } from '@/app/actions/roster-actions/shift-roster.actions';
-import { DutyPlaceCascadeFields } from '@/components/roster/duty-place-cascade-fields';
 import { buttonStyles } from '@/lib/utils/common-styles';
 import type { DutyRosterFormOptions, PlannedDutyCell } from '@/types/roster';
 import { useShiftRosterUi } from './shift-roster-ui-context';
@@ -73,8 +72,7 @@ export default function SheetFillRow({
   // Optional single duty place for every filled day. Off = the staff member's own department.
   const [useOtherPlace, setUseOtherPlace] = useState(false);
   const [deptId, setDeptId] = useState('');
-  const [zoneId, setZoneId] = useState('');
-  const [roomId, setRoomId] = useState('');
+  const [unitId, setUnitId] = useState('');
   const [supervisorId, setSupervisorId] = useState('');
 
   const row = fillRowTarget;
@@ -99,8 +97,7 @@ export default function SheetFillRow({
   useEffect(() => {
     setUseOtherPlace(false);
     setDeptId('');
-    setZoneId('');
-    setRoomId('');
+    setUnitId('');
     setSupervisorId('');
   }, [rowStaffId]);
 
@@ -156,8 +153,7 @@ export default function SheetFillRow({
       ...(useOtherPlace
         ? {
             dutyLocationDepartmentId: deptId,
-            dutyZoneId: zoneId || null,
-            dutyRoomId: roomId || null,
+            dutyUnitId: unitId || null,
             supervisorId: supervisorId || null
           }
         : {})
@@ -354,21 +350,33 @@ export default function SheetFillRow({
                         disabled={saving}
                         triggerClassName="w-full max-w-none font-normal!"
                         popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
-                        onChange={(value) => setDeptId(value)}
+                        onChange={(value) => {
+                          setDeptId(value);
+                          setUnitId('');
+                        }}
                       />
                     </div>
                   </div>
-                  <DutyPlaceCascadeFields
-                    locations={formOptions.locations}
-                    zones={formOptions.zones}
-                    rooms={formOptions.rooms}
-                    dutyZoneId={zoneId}
-                    dutyRoomId={roomId}
-                    disabled={saving}
-                    fieldStyleClasses={placeFieldClasses}
-                    onZoneChange={setZoneId}
-                    onRoomChange={setRoomId}
-                  />
+                  <div className={placeFieldClasses.parentDiv}>
+                    <Label className={placeFieldClasses.labelClassName}>
+                      Unit
+                    </Label>
+                    <div className={placeFieldClasses.inputClassName}>
+                      <Combobox
+                        label="Select unit"
+                        options={(formOptions.units ?? []).filter(
+                          (unit) => !deptId || unit.departmentId === deptId
+                        )}
+                        value={unitId}
+                        defaultValue=""
+                        clearable
+                        disabled={saving || !deptId}
+                        triggerClassName="w-full max-w-none font-normal!"
+                        popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
+                        onChange={(value) => setUnitId(value)}
+                      />
+                    </div>
+                  </div>
                   <div className={placeFieldClasses.parentDiv}>
                     <Label className={placeFieldClasses.labelClassName}>
                       Supervisor

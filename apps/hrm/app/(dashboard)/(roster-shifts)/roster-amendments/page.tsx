@@ -120,9 +120,7 @@ export default async function RosterAmendmentsPage({ searchParams }: SearchParam
         statuses: [],
         requesters: [],
         departments: [],
-        locations: [],
-        zones: [],
-        rooms: []
+        units: []
       }
     : (formOptionsRes.data ?? {
         staff: [],
@@ -132,9 +130,7 @@ export default async function RosterAmendmentsPage({ searchParams }: SearchParam
         statuses: [],
         requesters: [],
         departments: [],
-        locations: [],
-        zones: [],
-        rooms: []
+        units: []
       });
 
   const handleExport = async () => {

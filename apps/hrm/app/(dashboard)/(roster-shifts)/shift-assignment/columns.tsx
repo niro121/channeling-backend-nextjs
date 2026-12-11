@@ -66,15 +66,6 @@ export const assignmentColumns: ColumnDef<ShiftAssignmentRecord>[] = [
     )
   },
   {
-    accessorKey: 'unit',
-    header: 'Unit',
-    cell: ({ row }) => (
-      <span className="text-muted-foreground">
-        {row.original.unit?.trim() || '—'}
-      </span>
-    )
-  },
-  {
     accessorKey: 'designation',
     header: 'Designation',
     cell: ({ row }) => (

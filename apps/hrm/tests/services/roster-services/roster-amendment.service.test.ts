@@ -65,8 +65,8 @@ vi.mock('@/lib/helpers/roster/shifts-per-person-per-day.helper', () => ({
 vi.mock('@/services/organization-services/department.service', () => ({
   getDepartmentOptions: vi.fn().mockResolvedValue({ data: [] })
 }));
-vi.mock('@/services/organization-services/room.service', () => ({
-  getRoomOptions: vi.fn().mockResolvedValue({ data: [] })
+vi.mock('@/services/organization-services/unit.service', () => ({
+  getUnitOptions: vi.fn().mockResolvedValue({ data: [] })
 }));
 vi.mock('@/services/hr-admin-services/designation.service', () => ({
   getDesignationOptions: vi.fn().mockResolvedValue({ data: [] })

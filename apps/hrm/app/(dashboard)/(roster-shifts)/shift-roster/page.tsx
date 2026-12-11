@@ -69,9 +69,7 @@ const EMPTY_FORM_OPTIONS: DutyRosterFormOptions = {
   shiftTypes: [],
   supervisors: [],
   departments: [],
-  locations: [],
-  zones: [],
-  rooms: []
+  units: []
 };
 
 export default async function ShiftRosterPage({ searchParams }: SearchParams) {

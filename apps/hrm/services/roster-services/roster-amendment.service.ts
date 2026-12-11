@@ -15,7 +15,7 @@ import {
 } from '@/lib/helpers/roster/leave-roster-soft-warn.helper';
 import { assertWeeklyOffSoftWarn } from '@/lib/helpers/roster/weekly-off-soft-warn.helper';
 import { getDepartmentOptions } from '@/services/organization-services/department.service';
-import { getRoomOptions } from '@/services/organization-services/room.service';
+import { getUnitOptions } from '@/services/organization-services/unit.service';
 import { getDesignationOptions } from '@/services/hr-admin-services/designation.service';
 import { getStaffGradeOptions } from '@/services/hr-admin-services/staff-grade.service';
 import {
@@ -63,8 +63,7 @@ const amendmentPayloadSchema = z.object({
   swapStaffId: z.string().optional().nullable(),
   dutyLocation: z.string().optional().nullable(),
   dutyLocationDepartmentId: z.string().optional().nullable(),
-  dutyZoneId: z.string().optional().nullable(),
-  dutyRoomId: z.string().optional().nullable(),
+  dutyUnitId: z.string().optional().nullable(),
   reason: z.string().min(1, 'Reason for amendment is required').max(500),
   remarks: z.string().max(500).optional().nullable(),
   requestedById: z.string().optional().nullable(),
@@ -138,8 +137,7 @@ type AmendmentEntity = {
   swapStaffName: string;
   dutyLocation: string;
   dutyLocationDepartmentId: string | null;
-  dutyZoneId: string | null;
-  dutyRoomId: string | null;
+  dutyUnitId: string | null;
   reason: string;
   remarks: string;
   requestedById: string | null;
@@ -186,19 +184,16 @@ function matchesOrgFilter(
   return false;
 }
 
-/** Staff ids matching Unit / Designation / Staff Grade (id or legacy name). */
+/** Staff ids matching Designation / Staff Grade (id or legacy name). */
 async function resolveStaffIdsForAmendmentOrgFilters(params: {
-  unit?: string;
   designation?: string;
   staffGrade?: string;
 }): Promise<string[] | null> {
-  const unit = params.unit?.trim() || '';
   const designation = params.designation?.trim() || '';
   const staffGrade = params.staffGrade?.trim() || '';
-  if (!unit && !designation && !staffGrade) return null;
+  if (!designation && !staffGrade) return null;
 
-  const [roomRes, designationRes, staffGradeRes, staff] = await Promise.all([
-    getRoomOptions(),
+  const [designationRes, staffGradeRes, staff] = await Promise.all([
     getDesignationOptions(),
     getStaffGradeOptions(),
     prisma.staff.findMany({
@@ -210,15 +205,12 @@ async function resolveStaffIdsForAmendmentOrgFilters(params: {
           where: { status: 'active' },
           take: 1,
           orderBy: { effectiveFrom: 'desc' },
-          select: { designation: true, unit: true }
+          select: { designation: true }
         }
       }
     })
   ]);
 
-  const unitNameById = new Map(
-    (roomRes.data ?? []).map((row) => [row.id, row.name])
-  );
   const designationNameById = new Map(
     (designationRes.data ?? []).map((row) => [row.id, row.name])
   );
@@ -233,17 +225,9 @@ async function resolveStaffIdsForAmendmentOrgFilters(params: {
           employment?: {
             staffDesignation?: string | null;
             staffGrade?: string | null;
-            unit?: string | null;
           };
         } | null
       )?.employment;
-      if (unit) {
-        const stored =
-          row.shiftAssignments[0]?.unit?.trim() ||
-          employment?.unit?.trim() ||
-          '';
-        if (!matchesOrgFilter(stored, unit, unitNameById)) return false;
-      }
       if (designation) {
         const stored =
           row.shiftAssignments[0]?.designation?.trim() ||
@@ -330,8 +314,7 @@ function mapAmendmentRecord(
     swapStaffName: record.swapStaffName,
     dutyLocation: record.dutyLocation,
     dutyLocationDepartmentId: record.dutyLocationDepartmentId ?? '',
-    dutyZoneId: record.dutyZoneId ?? '',
-    dutyRoomId: record.dutyRoomId ?? '',
+    dutyUnitId: record.dutyUnitId ?? '',
     reason: record.reason,
     remarks: record.remarks,
     requestedById: record.requestedById,
@@ -392,8 +375,7 @@ type PublishedAllocationRow = {
   shiftRosterId: string;
   dutyLocation: string;
   dutyLocationDepartmentId: string | null;
-  dutyZoneId: string | null;
-  dutyRoomId: string | null;
+  dutyUnitId: string | null;
   hours: number;
   staffCode: string;
   staffName: string;
@@ -478,8 +460,7 @@ async function mapAllocationToLookup(
 ): Promise<RosterAmendmentPublishedDuty> {
   const placeNames = await resolvePlaceNames({
     dutyLocationDepartmentId: allocation.dutyLocationDepartmentId,
-    dutyZoneId: allocation.dutyZoneId,
-    dutyRoomId: allocation.dutyRoomId
+    dutyUnitId: allocation.dutyUnitId
   });
 
   return {
@@ -498,10 +479,8 @@ async function mapAllocationToLookup(
     dutyLocation: allocation.dutyLocation ?? '',
     dutyLocationDepartmentId: allocation.dutyLocationDepartmentId ?? '',
     dutyLocationDepartmentName: placeNames.dutyLocationDepartmentName,
-    dutyZoneId: allocation.dutyZoneId ?? '',
-    dutyZoneName: placeNames.dutyZoneName,
-    dutyRoomId: allocation.dutyRoomId ?? '',
-    dutyRoomName: placeNames.dutyRoomName,
+    dutyUnitId: allocation.dutyUnitId ?? '',
+    dutyUnitName: placeNames.dutyUnitName,
     supervisorName: allocation.supervisorName ?? '',
     status: allocation.status
   };
@@ -589,47 +568,65 @@ async function resolveDutyLocationDepartment(
   return { ok: true, id: department.id, name: department.name };
 }
 
+async function resolveDutyUnit(
+  unitId: string | null | undefined,
+  departmentId: string | null
+): Promise<
+  | { ok: true; id: string | null }
+  | { ok: false; message: string; issues?: Record<string, string[]> }
+> {
+  const id = unitId?.trim() || '';
+  if (!id) return { ok: true, id: null };
+
+  const unit = await prisma.unit.findUnique({
+    where: { id },
+    select: { id: true, departmentId: true, status: true }
+  });
+  if (!unit || unit.status !== 1) {
+    return {
+      ok: false,
+      message: 'Duty unit not found or unpublished',
+      issues: { dutyUnitId: ['Select a published unit'] }
+    };
+  }
+  if (departmentId && unit.departmentId !== departmentId) {
+    return {
+      ok: false,
+      message: 'Unit does not belong to the selected duty department',
+      issues: { dutyUnitId: ['Select a unit in the chosen department'] }
+    };
+  }
+  return { ok: true, id: unit.id };
+}
+
 async function resolvePlaceNames(input: {
   dutyLocationDepartmentId?: string | null;
-  dutyZoneId?: string | null;
-  dutyRoomId?: string | null;
+  dutyUnitId?: string | null;
 }): Promise<{
   dutyLocationDepartmentName: string;
-  dutyZoneName: string;
-  dutyRoomName: string;
+  dutyUnitName: string;
 }> {
-  const [department, zone, room] = await Promise.all([
+  const [department, unit] = await Promise.all([
     input.dutyLocationDepartmentId
       ? prisma.department.findUnique({
           where: { id: input.dutyLocationDepartmentId },
           select: { name: true }
         })
       : Promise.resolve(null),
-    input.dutyZoneId
-      ? prisma.zone.findUnique({
-          where: { id: input.dutyZoneId },
+    input.dutyUnitId
+      ? prisma.unit.findUnique({
+          where: { id: input.dutyUnitId },
           select: { name: true, code: true }
-        })
-      : Promise.resolve(null),
-    input.dutyRoomId
-      ? prisma.room.findUnique({
-          where: { id: input.dutyRoomId },
-          select: { number: true, code: true }
         })
       : Promise.resolve(null)
   ]);
 
   return {
     dutyLocationDepartmentName: department?.name ?? '',
-    dutyZoneName: zone
-      ? zone.code
-        ? `${zone.code} — ${zone.name}`
-        : zone.name
-      : '',
-    dutyRoomName: room
-      ? room.code
-        ? `${room.number} (${room.code})`
-        : room.number
+    dutyUnitName: unit
+      ? unit.code
+        ? `${unit.code} — ${unit.name}`
+        : unit.name
       : ''
   };
 }
@@ -793,6 +790,7 @@ function buildAmendmentWhere(
     where.staffId = { in: orgStaffIds };
   }
   if (params.department) where.department = params.department;
+  if (params.unit) where.dutyUnitId = params.unit;
   if (params.amendmentType) where.amendmentType = params.amendmentType;
   if (params.status) where.status = params.status;
   if (params.requestedById) where.requestedById = params.requestedById;
@@ -826,7 +824,6 @@ export async function getRosterAmendments(
     const pageNum = Math.max(Number.parseInt(params.page || '1', 10), 1);
     const skip = (pageNum - 1) * pageSize;
     const orgStaffIds = await resolveStaffIdsForAmendmentOrgFilters({
-      unit: params.unit,
       designation: params.designation,
       staffGrade: params.staffGrade
     });
@@ -913,7 +910,7 @@ export async function getRosterAmendmentFilterOptions(): Promise<{
       departments,
       requesterIds,
       departmentMaster,
-      roomMaster,
+      unitMaster,
       designationMaster,
       staffGradeMaster,
       assignmentRows,
@@ -929,12 +926,12 @@ export async function getRosterAmendmentFilterOptions(): Promise<{
         distinct: ['requestedById']
       }),
       getDepartmentOptions(),
-      getRoomOptions(),
+      getUnitOptions(),
       getDesignationOptions(),
       getStaffGradeOptions(),
       prisma.staffShiftAssignment.findMany({
         where: { status: 'active' },
-        select: { unit: true, designation: true }
+        select: { designation: true }
       }),
       prisma.staff.findMany({
         where: { status: 1 },
@@ -957,7 +954,6 @@ export async function getRosterAmendmentFilterOptions(): Promise<{
         : [];
 
     const requesterMap = new Map(users.map((user) => [user.id, user.name]));
-    const legacyUnits = assignmentRows.map((row) => row.unit);
     const legacyDesignations = assignmentRows.map((row) => row.designation);
     const legacyGrades = staffRows.map((row) => {
       const employment = (
@@ -975,7 +971,7 @@ export async function getRosterAmendmentFilterOptions(): Promise<{
           departmentMaster.data ?? [],
           departments.map((row) => row.department)
         ),
-        units: mergeMasterWithLegacy(roomMaster.data ?? [], legacyUnits),
+        units: unitMaster.data ?? [],
         designations: mergeMasterWithLegacy(
           designationMaster.data ?? [],
           legacyDesignations
@@ -1018,9 +1014,7 @@ export async function getRosterAmendmentFormOptions(): Promise<{
       users,
       replacementStaffRecords,
       departments,
-      locations,
-      zones,
-      rooms
+      units
     ] = await Promise.all([
       prisma.rosterAllocation.findMany({
         where: { status: { in: ['published', 'amended'] } },
@@ -1075,26 +1069,10 @@ export async function getRosterAmendmentFormOptions(): Promise<{
         orderBy: { name: 'asc' },
         select: { id: true, name: true, institution: true }
       }),
-      prisma.location.findMany({
-        where: { status: 1 },
-        orderBy: [{ order: 'asc' }, { name: 'asc' }],
-        select: { id: true, name: true, code: true }
-      }),
-      prisma.zone.findMany({
+      prisma.unit.findMany({
         where: { status: 1 },
         orderBy: { name: 'asc' },
-        select: { id: true, name: true, code: true, locationId: true }
-      }),
-      prisma.room.findMany({
-        where: { status: 1 },
-        orderBy: { number: 'asc' },
-        select: {
-          id: true,
-          number: true,
-          code: true,
-          zoneId: true,
-          locationId: true
-        }
+        select: { id: true, name: true, code: true, departmentId: true }
       })
     ]);
 
@@ -1210,20 +1188,10 @@ export async function getRosterAmendmentFormOptions(): Promise<{
           name: d.name,
           institutionId: String(d.institution)
         })),
-        locations: locations.map((loc) => ({
-          id: loc.id,
-          name: loc.code ? `${loc.code} — ${loc.name}` : loc.name
-        })),
-        zones: zones.map((z) => ({
-          id: z.id,
-          name: z.code ? `${z.code} — ${z.name}` : z.name,
-          locationId: z.locationId
-        })),
-        rooms: rooms.map((r) => ({
-          id: r.id,
-          name: r.code ? `${r.number} (${r.code})` : r.number,
-          zoneId: r.zoneId,
-          locationId: r.locationId
+        units: units.map((u) => ({
+          id: u.id,
+          name: u.code ? `${u.code} — ${u.name}` : u.name,
+          departmentId: u.departmentId
         }))
       }
     };
@@ -1527,8 +1495,7 @@ async function createAmendmentRecord(
 
   let resolvedLocationId: string | null = null;
   let resolvedLocationName = '';
-  let resolvedZoneId: string | null = null;
-  let resolvedRoomId: string | null = null;
+  let resolvedUnitId: string | null = null;
 
   if (amendmentRequiresDutyLocation(data.amendmentType)) {
     if (!data.dutyLocationDepartmentId?.trim()) {
@@ -1551,10 +1518,16 @@ async function createAmendmentRecord(
         error: { message: location.message, issues: location.issues }
       };
     }
+    const dutyUnit = await resolveDutyUnit(data.dutyUnitId, location.id);
+    if (!dutyUnit.ok) {
+      return {
+        success: false,
+        error: { message: dutyUnit.message, issues: dutyUnit.issues }
+      };
+    }
     resolvedLocationId = location.id;
     resolvedLocationName = location.name;
-    resolvedZoneId = data.dutyZoneId?.trim() || null;
-    resolvedRoomId = data.dutyRoomId?.trim() || null;
+    resolvedUnitId = dutyUnit.id;
   }
 
   if (data.amendmentType === 'staff_replacement') {
@@ -1715,8 +1688,7 @@ async function createAmendmentRecord(
       swapStaffName,
       dutyLocation: resolvedLocationName || data.dutyLocation?.trim() || '',
       dutyLocationDepartmentId: resolvedLocationId,
-      dutyZoneId: resolvedZoneId,
-      dutyRoomId: resolvedRoomId,
+      dutyUnitId: resolvedUnitId,
       reason: data.reason.trim(),
       remarks: data.remarks?.trim() ?? '',
       requestedById: data.requestedById ?? null,
@@ -1793,14 +1765,10 @@ export async function updateRosterAmendment(
         payload.dutyLocationDepartmentId !== undefined
           ? payload.dutyLocationDepartmentId
           : existing.dutyLocationDepartmentId,
-      dutyZoneId:
-        payload.dutyZoneId !== undefined
-          ? payload.dutyZoneId
-          : existing.dutyZoneId,
-      dutyRoomId:
-        payload.dutyRoomId !== undefined
-          ? payload.dutyRoomId
-          : existing.dutyRoomId,
+      dutyUnitId:
+        payload.dutyUnitId !== undefined
+          ? payload.dutyUnitId
+          : existing.dutyUnitId,
       reason: payload.reason ?? existing.reason,
       remarks: payload.remarks !== undefined ? payload.remarks : existing.remarks,
       requestedById:
@@ -1859,8 +1827,7 @@ export async function updateRosterAmendment(
     }
     let resolvedLocationId: string | null = null;
     let resolvedLocationName = '';
-    let resolvedZoneId: string | null = null;
-    let resolvedRoomId: string | null = null;
+    let resolvedUnitId: string | null = null;
 
     if (amendmentRequiresDutyLocation(data.amendmentType)) {
       if (!data.dutyLocationDepartmentId?.trim()) {
@@ -1883,10 +1850,16 @@ export async function updateRosterAmendment(
           error: { message: location.message, issues: location.issues }
         };
       }
+      const dutyUnit = await resolveDutyUnit(data.dutyUnitId, location.id);
+      if (!dutyUnit.ok) {
+        return {
+          success: false,
+          error: { message: dutyUnit.message, issues: dutyUnit.issues }
+        };
+      }
       resolvedLocationId = location.id;
       resolvedLocationName = location.name;
-      resolvedZoneId = data.dutyZoneId?.trim() || null;
-      resolvedRoomId = data.dutyRoomId?.trim() || null;
+      resolvedUnitId = dutyUnit.id;
     }
 
     if (data.amendmentType === 'staff_replacement') {
@@ -2018,8 +1991,7 @@ export async function updateRosterAmendment(
         swapStaffName,
         dutyLocation: resolvedLocationName || data.dutyLocation?.trim() || '',
         dutyLocationDepartmentId: resolvedLocationId,
-        dutyZoneId: resolvedZoneId,
-        dutyRoomId: resolvedRoomId,
+        dutyUnitId: resolvedUnitId,
         reason: data.reason.trim(),
         remarks: data.remarks?.trim() ?? '',
         requestedById: data.requestedById ?? null,
@@ -2346,8 +2318,7 @@ async function applyApprovedAmendment(
         hours: shiftType.durationHours ?? 0,
         dutyLocation: amendment.dutyLocation,
         dutyLocationDepartmentId: amendment.dutyLocationDepartmentId,
-        dutyZoneId: amendment.dutyZoneId,
-        dutyRoomId: amendment.dutyRoomId,
+        dutyUnitId: amendment.dutyUnitId,
         allocationSource: 'adhoc',
         createdBy: auditUserId,
         updatedBy: auditUserId
@@ -2372,8 +2343,7 @@ async function applyApprovedAmendment(
       data: {
         dutyLocation: amendment.dutyLocation,
         dutyLocationDepartmentId: amendment.dutyLocationDepartmentId,
-        dutyZoneId: amendment.dutyZoneId,
-        dutyRoomId: amendment.dutyRoomId,
+        dutyUnitId: amendment.dutyUnitId,
         status: 'amended',
         updatedBy: auditUserId
       }
@@ -2690,7 +2660,6 @@ export async function getRosterAmendmentsForExport(
 }> {
   try {
     const orgStaffIds = await resolveStaffIdsForAmendmentOrgFilters({
-      unit: params.unit,
       designation: params.designation,
       staffGrade: params.staffGrade
     });

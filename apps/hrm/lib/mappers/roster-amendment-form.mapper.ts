@@ -15,8 +15,7 @@ export function amendmentRecordToFormValues(
     amendedShiftId: record.amendedShiftTypeId ?? '',
     replacementStaffId: record.swapStaffId ?? '',
     dutyLocationDepartmentId: record.dutyLocationDepartmentId ?? '',
-    dutyZoneId: record.dutyZoneId ?? '',
-    dutyRoomId: record.dutyRoomId ?? '',
+    dutyUnitId: record.dutyUnitId ?? '',
     requestedById: record.requestedById ?? '',
     status: record.status,
     reason: record.reason,
@@ -66,8 +65,7 @@ export function amendmentFormValuesToPayload(
     dutyLocationDepartmentId: isLocationChange
       ? values.dutyLocationDepartmentId || null
       : null,
-    dutyZoneId: isLocationChange ? values.dutyZoneId || null : null,
-    dutyRoomId: isLocationChange ? values.dutyRoomId || null : null,
+    dutyUnitId: isLocationChange ? values.dutyUnitId || null : null,
     reason: values.reason,
     remarks: values.remarks || null,
     requestedById: values.requestedById || null,

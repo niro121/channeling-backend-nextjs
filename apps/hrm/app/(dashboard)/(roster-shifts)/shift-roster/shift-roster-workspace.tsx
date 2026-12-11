@@ -289,6 +289,7 @@ function ShiftRosterWorkspaceInner({
           dateIso={formTarget.dateIso}
           shift={formTarget.shift}
           shiftTypes={data.shiftTypes}
+          formOptions={formOptions}
           holidayName={
             formTarget.row.dayContext?.[formTarget.dateIso]?.holidayName ??
             data.holidayByDay?.[formTarget.dateIso] ??

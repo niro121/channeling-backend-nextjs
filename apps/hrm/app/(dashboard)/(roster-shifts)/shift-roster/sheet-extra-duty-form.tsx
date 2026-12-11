@@ -28,7 +28,12 @@ import {
 } from '@/components/roster/leave-application-hint';
 import { shiftTypesAllowedForExtra } from '@/lib/helpers/roster/roster-day-rules';
 import { buttonStyles } from '@/lib/utils/common-styles';
-import type { RosterStaffRow, ShiftCell, ShiftTypeChip } from '@/types/roster';
+import type {
+  DutyRosterFormOptions,
+  RosterStaffRow,
+  ShiftCell,
+  ShiftTypeChip
+} from '@/types/roster';
 
 type SheetExtraDutyFormProps = {
   open: boolean;
@@ -37,6 +42,7 @@ type SheetExtraDutyFormProps = {
   /** Set when editing an existing draft extra duty; omitted for a new one. */
   shift?: ShiftCell | null;
   shiftTypes: ShiftTypeChip[];
+  formOptions: DutyRosterFormOptions;
   /** Gazetted holiday name on this day (null when not a holiday). */
   holidayName: string | null;
   /** Staff working department; used as the duty department (may be empty). */
@@ -48,6 +54,7 @@ type SheetExtraDutyFormProps = {
 
 type ExtraDutyValues = {
   shiftTypeId: string;
+  dutyUnitId: string;
   reason: string;
 };
 
@@ -114,9 +121,6 @@ function ExtraDutyContext({
           <span className="text-foreground">{row.department || '—'}</span>
         </p>
         <p>
-          Unit: <span className="text-foreground">{row.unit || '—'}</span>
-        </p>
-        <p>
           Home roster:{' '}
           <span className="text-foreground">{row.rosterCode || 'None'}</span>
         </p>
@@ -150,6 +154,7 @@ export default function SheetExtraDutyForm({
   dateIso,
   shift = null,
   shiftTypes,
+  formOptions,
   holidayName,
   workingDepartmentId,
   periodFromDate,
@@ -182,6 +187,8 @@ export default function SheetExtraDutyForm({
   );
   const rosterLimit = dayContext?.rosterLimit ?? 1;
   const isHoliday = Boolean(holidayName);
+  const dutyDepartmentId =
+    shift?.dutyLocationDepartmentId ?? workingDepartmentId;
 
   const shiftOptions = useMemo(
     () =>
@@ -190,6 +197,14 @@ export default function SheetExtraDutyForm({
         name: `${shift.name} (${shift.timeRange})`
       })),
     [isHoliday, shiftTypes]
+  );
+
+  const unitOptions = useMemo(
+    () =>
+      (formOptions.units ?? []).filter(
+        (unit) => !dutyDepartmentId || unit.departmentId === dutyDepartmentId
+      ),
+    [dutyDepartmentId, formOptions.units]
   );
 
   const submit = async (
@@ -209,8 +224,8 @@ export default function SheetExtraDutyForm({
         comments: values.reason.trim(),
         allocationSource: 'extra',
         staffShiftAssignmentId: null,
-        dutyLocationDepartmentId:
-          shift?.dutyLocationDepartmentId ?? (workingDepartmentId || null),
+        dutyLocationDepartmentId: dutyDepartmentId || null,
+        dutyUnitId: values.dutyUnitId || null,
         acknowledgedWarnings
       });
 
@@ -296,8 +311,10 @@ export default function SheetExtraDutyForm({
           <Formik<ExtraDutyValues>
             initialValues={{
               shiftTypeId: shift?.shiftTypeId ?? '',
+              dutyUnitId: shift?.dutyUnitId ?? '',
               reason: shift?.comments ?? ''
             }}
+            enableReinitialize
             validationSchema={validationSchema}
             onSubmit={async (values, helpers) => {
               await submit(values, helpers, false);
@@ -350,6 +367,32 @@ export default function SheetExtraDutyForm({
                         {formik.errors.shiftTypeId}
                       </p>
                     ) : null}
+                  </div>
+
+                  <div className={fieldStyleClasses.parentDiv}>
+                    <Label className={fieldStyleClasses.labelClassName}>
+                      Unit
+                    </Label>
+                    <div className={fieldStyleClasses.inputClassName}>
+                      <Combobox
+                        label="Select unit"
+                        options={unitOptions}
+                        value={formik.values.dutyUnitId}
+                        defaultValue=""
+                        clearable
+                        disabled={loading || !dutyDepartmentId}
+                        triggerClassName="w-full max-w-none font-normal!"
+                        popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
+                        onChange={(value) => {
+                          void formik.setFieldValue('dutyUnitId', value);
+                        }}
+                      />
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {dutyDepartmentId
+                        ? 'Published units for the duty department (optional).'
+                        : 'No duty department available for this staff member.'}
+                    </p>
                   </div>
 
                   <CustomFormField

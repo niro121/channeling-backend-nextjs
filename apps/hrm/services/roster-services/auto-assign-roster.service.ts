@@ -37,8 +37,7 @@ const generateSchema = z.object({
    * duties keep the staff member's own department (the default).
    */
   dutyLocationDepartmentId: z.string().optional().nullable(),
-  dutyZoneId: z.string().optional().nullable(),
-  dutyRoomId: z.string().optional().nullable(),
+  dutyUnitId: z.string().optional().nullable(),
   supervisorId: z.string().optional().nullable(),
   /**
    * Header "Allocate Shift": write only these days (yyyy-MM-dd) inside from/to.
@@ -401,8 +400,7 @@ export async function generateAutoAssignDraftCells(
           ...(input.staffId && input.dutyLocationDepartmentId
             ? {
                 dutyLocationDepartmentId: input.dutyLocationDepartmentId,
-                dutyZoneId: input.dutyZoneId || null,
-                dutyRoomId: input.dutyRoomId || null
+                dutyUnitId: input.dutyUnitId ?? null
               }
             : {}),
           ...(input.staffId && input.supervisorId

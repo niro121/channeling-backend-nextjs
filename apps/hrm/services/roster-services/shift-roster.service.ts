@@ -63,7 +63,7 @@ import {
 } from '@/lib/helpers/roster/shift-time-overlap.helper';
 import { generateRecordCode } from '@/lib/conventions/record-code-generator';
 import { getDepartmentOptions } from '@/services/organization-services/department.service';
-import { getRoomOptions } from '@/services/organization-services/room.service';
+import { getUnitOptions } from '@/services/organization-services/unit.service';
 import { getDesignationOptions } from '@/services/hr-admin-services/designation.service';
 import { getStaffGradeOptions } from '@/services/hr-admin-services/staff-grade.service';
 import type {
@@ -346,8 +346,7 @@ const saveDraftSchema = z.object({
   comments: z.string().max(500).optional().nullable(),
   dutyLocation: z.string().optional().nullable(),
   dutyLocationDepartmentId: z.string().optional().nullable(),
-  dutyZoneId: z.string().optional().nullable(),
-  dutyRoomId: z.string().optional().nullable(),
+  dutyUnitId: z.string().optional().nullable(),
   supervisorId: z.string().optional().nullable(),
   attendance: z.enum(DUTY_ATTENDANCE_VALUES).optional().nullable(),
   /** extra = one-off duty added from a cell "+" (counts toward the day limit, OT = hours). */
@@ -546,7 +545,7 @@ export async function loadRoster(
       allStaff,
       shiftTypes,
       departmentRes,
-      roomRes,
+      unitRes,
       designationRes,
       staffGradeRes
     ] = await Promise.all([
@@ -588,20 +587,20 @@ export async function loadRoster(
         }
       }),
       getDepartmentOptions(),
-      getRoomOptions(),
+      getUnitOptions(),
       getDesignationOptions(),
       getStaffGradeOptions()
     ]);
 
     const departmentMaster = departmentRes.data ?? [];
-    const roomMaster = roomRes.data ?? [];
+    const unitMaster = unitRes.data ?? [];
     const designationMaster = designationRes.data ?? [];
     const staffGradeMaster = staffGradeRes.data ?? [];
 
     const departmentNameById = new Map(
       departmentMaster.map((row) => [row.id, row.name])
     );
-    const unitNameById = new Map(roomMaster.map((row) => [row.id, row.name]));
+    const unitNameById = new Map(unitMaster.map((row) => [row.id, row.name]));
     const designationNameById = new Map(
       designationMaster.map((row) => [row.id, row.name])
     );
@@ -623,7 +622,7 @@ export async function loadRoster(
         department: true,
         unit: true,
         roster: true,
-        dutyRoomId: true
+        dutyUnitId: true
       }
     });
     const assignedIdSet = new Set(staffWithAssignments.map((s) => s.id));
@@ -634,7 +633,7 @@ export async function loadRoster(
     );
     const orgSnapshotByStaff = new Map<
       string,
-      { department: string; unit: string; roster: string; dutyRoomId: string }
+      { department: string; unit: string; roster: string }
     >();
     for (const row of rangeAllocMeta) {
       if (!allocOnlyIdSet.has(row.staffId) || orgSnapshotByStaff.has(row.staffId)) {
@@ -643,8 +642,7 @@ export async function loadRoster(
       orgSnapshotByStaff.set(row.staffId, {
         department: row.department ?? '',
         unit: row.unit ?? '',
-        roster: row.roster ?? '',
-        dutyRoomId: row.dutyRoomId ?? ''
+        roster: row.roster ?? ''
       });
     }
 
@@ -688,11 +686,7 @@ export async function loadRoster(
             {
               department:
                 snap?.department || employment?.department || '',
-              unit:
-                snap?.unit ||
-                snap?.dutyRoomId ||
-                employment?.unit ||
-                '',
+              unit: snap?.unit || employment?.unit || '',
               designation: employment?.staffDesignation || '',
               // Allocation-only staff have no standing assignment, so no weekly off or roster code here.
               weeklyOffDay: '',
@@ -720,12 +714,19 @@ export async function loadRoster(
     }
     if (params.unit) {
       const unitFilter = params.unit.trim();
-      gridStaff = gridStaff.filter((s) =>
-        matchesOrgFilter(
-          s.shiftAssignments[0]?.unit,
-          unitFilter,
-          unitNameById
-        )
+      const staffOnDutyInUnit = new Set(
+        rangeAllocMeta
+          .filter((row) => row.dutyUnitId === unitFilter)
+          .map((row) => row.staffId)
+      );
+      gridStaff = gridStaff.filter(
+        (s) =>
+          staffOnDutyInUnit.has(s.id) ||
+          matchesOrgFilter(
+            s.shiftAssignments[0]?.unit,
+            unitFilter,
+            unitNameById
+          )
       );
     }
     if (params.designation) {
@@ -826,8 +827,7 @@ export async function loadRoster(
             staffShiftAssignmentId: true,
             holidayId: true,
             dutyLocationDepartmentId: true,
-            dutyZoneId: true,
-            dutyRoomId: true,
+            dutyUnitId: true,
             supervisorId: true,
             createdAt: true,
             updatedAt: true,
@@ -1067,8 +1067,7 @@ export async function loadRoster(
             allocationSource: alloc.allocationSource ?? 'adhoc',
             staffShiftAssignmentId: alloc.staffShiftAssignmentId ?? null,
             dutyLocationDepartmentId: alloc.dutyLocationDepartmentId ?? null,
-            dutyZoneId: alloc.dutyZoneId ?? null,
-            dutyRoomId: alloc.dutyRoomId ?? null,
+            dutyUnitId: alloc.dutyUnitId ?? null,
             supervisorId: alloc.supervisorId ?? null,
             createdAt: alloc.createdAt.toISOString(),
             updatedAt: alloc.updatedAt.toISOString(),
@@ -1238,10 +1237,9 @@ export async function loadRoster(
       if (byDay) row.publishedLockByDay = byDay;
     }
 
-    // 5. Build filter options — Dept/Unit(Room)/Designation/Grade from masters
+    // 5. Build filter options — Dept/Unit/Designation/Grade from masters
     //    (+ legacy orphan dual-read); Rosters from Manage Rosters codes.
     const allDepts: string[] = [];
-    const allUnits: string[] = [];
     const allDesignations: string[] = [];
     const allStaffGrades: string[] = [];
     const allRosters: string[] = [];
@@ -1250,7 +1248,6 @@ export async function loadRoster(
       if (staff.shiftAssignments.length === 0) continue;
       const a = staff.shiftAssignments[0];
       if (a.department) allDepts.push(a.department);
-      if (a.unit) allUnits.push(a.unit);
       if (a.designation) allDesignations.push(a.designation);
       const employment = (staff.employmentDetails as any)?.employment;
       if (employment?.roster) allRosters.push(employment.roster);
@@ -1262,8 +1259,8 @@ export async function loadRoster(
 
     const filterOptions: RosterFilterOptions = {
       departments: mergeMasterWithLegacy(departmentMaster, allDepts),
-      /** Unit = Room master (same as Shift Assignment). */
-      units: mergeMasterWithLegacy(roomMaster, allUnits),
+      /** Organization Unit master (matches RosterAllocation.dutyUnitId). */
+      units: unitMaster,
       rosters: rosterFilterOptions,
       designations: mergeMasterWithLegacy(designationMaster, allDesignations),
       staffGrades: mergeMasterWithLegacy(staffGradeMaster, allStaffGrades)
@@ -1649,51 +1646,33 @@ export async function saveRosterAllocationDraft(
       dutyLocationName = dept.name;
     }
 
-    const dutyZoneId = data.dutyZoneId?.trim() || null;
-    if (dutyZoneId) {
-      const zone = await prisma.zone.findUnique({
-        where: { id: dutyZoneId },
-        select: { id: true, status: true }
+    const dutyUnitId = data.dutyUnitId?.trim() || null;
+    if (dutyUnitId) {
+      const unitRow = await prisma.unit.findUnique({
+        where: { id: dutyUnitId },
+        select: { id: true, name: true, code: true, departmentId: true, status: true }
       });
-      if (!zone || zone.status !== 1) {
+      if (!unitRow || unitRow.status !== 1) {
         return {
           success: false,
           error: {
-            message: 'Duty zone not found or unpublished',
-            issues: { dutyZoneId: ['Select a published zone'] }
+            message: 'Duty unit not found or unpublished',
+            issues: { dutyUnitId: ['Select a published unit'] }
           }
         };
       }
-    }
-
-    const dutyRoomId = data.dutyRoomId?.trim() || null;
-    let roomUnitLabel = '';
-    if (dutyRoomId) {
-      const room = await prisma.room.findUnique({
-        where: { id: dutyRoomId },
-        select: { id: true, number: true, code: true, zoneId: true, status: true }
-      });
-      if (!room || room.status !== 1) {
+      if (
+        dutyLocationDepartmentId &&
+        unitRow.departmentId !== dutyLocationDepartmentId
+      ) {
         return {
           success: false,
           error: {
-            message: 'Duty room not found or unpublished',
-            issues: { dutyRoomId: ['Select a published room'] }
+            message: 'Unit does not belong to the selected duty department',
+            issues: { dutyUnitId: ['Select a unit in the chosen department'] }
           }
         };
       }
-      if (dutyZoneId && room.zoneId !== dutyZoneId) {
-        return {
-          success: false,
-          error: {
-            message: 'Room does not belong to the selected zone',
-            issues: { dutyRoomId: ['Select a room in the chosen zone'] }
-          }
-        };
-      }
-      roomUnitLabel = room.code
-        ? `${room.number} (${room.code})`
-        : room.number;
     }
 
     const standingDepartment =
@@ -1705,12 +1684,7 @@ export async function saveRosterAllocationDraft(
       dutyLocationName ??
       standingDepartment
     ).trim();
-    const unit = (
-      data.unit ??
-      roomUnitLabel ??
-      standingAssignment?.unit ??
-      ''
-    ).trim();
+    const unit = (data.unit ?? '').trim();
 
     const existingAllocation = data.allocationId
       ? await prisma.rosterAllocation.findUnique({
@@ -1724,8 +1698,7 @@ export async function saveRosterAllocationDraft(
             date: true,
             dutyLocation: true,
             dutyLocationDepartmentId: true,
-            dutyZoneId: true,
-            dutyRoomId: true,
+            dutyUnitId: true,
             supervisorId: true,
             supervisorName: true,
             attendance: true,
@@ -1973,14 +1946,10 @@ export async function saveRosterAllocationDraft(
           ? dutyLocationDepartmentId
           : (existingAllocation?.dutyLocationDepartmentId ??
             dutyLocationDepartmentId),
-      dutyZoneId:
-        data.dutyZoneId !== undefined
-          ? dutyZoneId
-          : (existingAllocation?.dutyZoneId ?? dutyZoneId),
-      dutyRoomId:
-        data.dutyRoomId !== undefined
-          ? dutyRoomId
-          : (existingAllocation?.dutyRoomId ?? dutyRoomId),
+      dutyUnitId:
+        data.dutyUnitId !== undefined
+          ? dutyUnitId
+          : (existingAllocation?.dutyUnitId ?? dutyUnitId),
       allocationSource,
       staffShiftAssignmentId:
         allocationSource === 'standing' ? staffShiftAssignmentId : null,
