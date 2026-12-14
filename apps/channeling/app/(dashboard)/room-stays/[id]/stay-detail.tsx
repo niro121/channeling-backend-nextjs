@@ -8,10 +8,6 @@ import {
   ArrowLeft,
   Ban,
   Check,
-  ChevronDown,
-  Download,
-  FileSpreadsheet,
-  FileText,
   Loader2,
   Minus,
   Phone,
@@ -23,7 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { ExportButtons } from '@/components/common/export-btns';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/components/hooks/use-toast';
 import { usePermissions } from '@/components/hooks/use-permissions';
@@ -96,26 +92,14 @@ export function StayDetailView({ stay }: { stay: StayDetail }) {
           </Link>
         </Button>
         {canExport && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="ml-auto" disabled={exporting !== null}>
-                {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />} Export summary
-                <ChevronDown className="size-4 opacity-60" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="max-w-64">
-              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-                Leaves out the patient&apos;s name, BHT, phone, contacts, chat and comments.
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => void exportSummary('excel')}>
-                <FileSpreadsheet className="size-4" /> Excel
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => void exportSummary('pdf')}>
-                <FileText className="size-4" /> PDF
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <div className="ml-auto" title="Export summary. Leaves out the patient's name, BHT, phone, contacts, chat and comments.">
+            <ExportButtons
+              onPdfExport={() => exportSummary('pdf')}
+              onExcelExport={() => exportSummary('excel')}
+              loadingPdf={exporting === 'pdf'}
+              loadingExcel={exporting === 'excel'}
+            />
+          </div>
         )}
         {canCancel && (
           <Button variant="outline" size="sm" className={cn('text-destructive', !canExport && 'ml-auto')} onClick={() => setCancelOpen(true)}>
