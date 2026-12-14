@@ -112,6 +112,16 @@ export const REPORT_PRIVILEGES: ReportPrivilege[] = [
     rank: 7,
   },
   {
+    id: "47",
+    action: "previous-day-wht-amount",
+    name: "Previous day WHT amount",
+    description:
+      "Session-day channel income by booking type with WHT from doctor payment receipts and Net Total.",
+    route: "/reports/previous-day-wht-amount",
+    category: "Channel",
+    rank: 17,
+  },
+  {
     id: "9",
     action: "channel-discount",
     name: "Channel Discount Report",
