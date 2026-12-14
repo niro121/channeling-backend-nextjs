@@ -152,6 +152,7 @@ export function RoomInventoryBoard({
 }) {
   const { has, canAccess } = usePermissions();
   const canAssign = has('room-inventory', 'assign');
+  const canExport = has('room-inventory', 'export');
   const canEditUnits = has('inventory', 'edit');
   const canManage = canAccess('/inventory');
   const router = useRouter();
@@ -385,22 +386,24 @@ export function RoomInventoryBoard({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {pending && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" disabled={exporting !== null}>
-                    {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />} Export
-                    <ChevronDown className="size-4 opacity-60" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onSelect={() => void exportReport('excel')}>
-                    <FileSpreadsheet className="size-4" /> Excel
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => void exportReport('pdf')}>
-                    <FileText className="size-4" /> PDF
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              {canExport && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" disabled={exporting !== null}>
+                      {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />} Export
+                      <ChevronDown className="size-4 opacity-60" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => void exportReport('excel')}>
+                      <FileSpreadsheet className="size-4" /> Excel
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void exportReport('pdf')}>
+                      <FileText className="size-4" /> PDF
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
               {canManage && (
                 <Button variant="outline" asChild>
                   <Link href="/inventory">

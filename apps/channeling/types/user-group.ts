@@ -91,6 +91,7 @@ export const RESOURCES: ResourceWithOptionalActions[] = [
     customActions: [
       { id: "view", name: "View" },
       { id: "assign", name: "Assign / move items" },
+      { id: "export", name: "Export to Excel / PDF" },
     ],
   },
   {
