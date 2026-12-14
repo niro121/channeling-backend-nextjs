@@ -19,6 +19,10 @@ import {
   AlertTriangle,
   Archive,
   Boxes,
+  ChevronDown,
+  Download,
+  FileSpreadsheet,
+  FileText,
   GripVertical,
   History,
   Loader2,
@@ -47,6 +51,12 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { useToast } from '@/components/hooks/use-toast';
 import { usePermissions } from '@/components/hooks/use-permissions';
 import { cn } from '@/lib/utils';
@@ -64,6 +74,7 @@ import {
   type InventoryUnitRow,
   type OptionRow,
 } from '@/types/inventory';
+import { downloadRoomInventoryReport } from './room-inventory-export';
 
 type GroupBy = 'zone' | 'department';
 const ALL = '__all__';
@@ -154,6 +165,8 @@ export function RoomInventoryBoard({
 
   const [search, setSearch] = useState('');
   const [itemFilter, setItemFilter] = useState(ALL);
+  const [departmentFilter, setDepartmentFilter] = useState(ALL);
+  const [exporting, setExporting] = useState<'excel' | 'pdf' | null>(null);
   const [issuesOnly, setIssuesOnly] = useState(false);
   const [openRoomId, setOpenRoomId] = useState<string | null>(focusRoomId);
   const [dialogUnit, setDialogUnit] = useState<{ unit: InventoryUnitRow; tab: 'details' | 'history' } | null>(null);
@@ -204,6 +217,7 @@ export function RoomInventoryBoard({
     const q = search.trim().toLowerCase();
     const visibleRooms = rooms.filter((r) => {
       const ru = unitsByRoom.get(r.id) ?? [];
+      if (departmentFilter !== ALL && r.departmentId !== departmentFilter) return false;
       if (issuesOnly && !ru.some((u) => isIssueUnit(u))) return false;
       if (itemFilter !== ALL && !ru.some((u) => u.itemId === itemFilter)) return false;
       if (!q) return true;
@@ -241,7 +255,7 @@ export function RoomInventoryBoard({
       } else none.rooms.push(r);
     }
     return [...out, none].filter((g) => g.rooms.length > 0);
-  }, [rooms, unitsByRoom, zones, departments, groupBy, locationId, search, itemFilter, issuesOnly]);
+  }, [rooms, unitsByRoom, zones, departments, groupBy, locationId, search, itemFilter, issuesOnly, departmentFilter]);
 
   const totals = useMemo(() => {
     let inRooms = 0;
@@ -315,6 +329,33 @@ export function RoomInventoryBoard({
     toast({ title: `${data.label} → ${room ? `Room ${room.number}` : 'Store'}` });
   };
 
+  const exportReport = async (format: 'excel' | 'pdf') => {
+    setExporting(format);
+    try {
+      const made = await downloadRoomInventoryReport({
+        format,
+        groups,
+        unitsByRoom,
+        storeUnits,
+        itemId: itemFilter === ALL ? null : itemFilter,
+        issuesOnly,
+        filters: {
+          branch: locationId ? locations.find((l) => l.id === locationId)?.name ?? '—' : 'All branches',
+          groupBy: groupBy === 'zone' ? 'Zone' : 'Department',
+          department: departmentFilter === ALL ? 'All departments' : departments.find((d) => d.id === departmentFilter)?.name ?? '—',
+          item: itemFilter === ALL ? 'All items' : itemOptions.find((o) => o.id === itemFilter)?.name ?? '—',
+          search: search.trim(),
+        },
+      });
+      if (!made) toast({ title: 'Nothing to export for these filters.' });
+    } catch (e) {
+      console.error('[room-inventory] export failed', e);
+      toast({ variant: 'destructive', title: 'Could not make the file. Try again.' });
+    } finally {
+      setExporting(null);
+    }
+  };
+
   const openRoom = openRoomId ? roomById.get(openRoomId) ?? null : null;
   const otherGroupLabel = (r: InventoryRoomRow) => (groupBy === 'zone' ? r.departmentName : r.zoneName);
 
@@ -344,6 +385,22 @@ export function RoomInventoryBoard({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {pending && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" disabled={exporting !== null}>
+                    {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />} Export
+                    <ChevronDown className="size-4 opacity-60" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => void exportReport('excel')}>
+                    <FileSpreadsheet className="size-4" /> Excel
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void exportReport('pdf')}>
+                    <FileText className="size-4" /> PDF
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               {canManage && (
                 <Button variant="outline" asChild>
                   <Link href="/inventory">
@@ -373,6 +430,19 @@ export function RoomInventoryBoard({
                 <TabsTrigger value="department">By department</TabsTrigger>
               </TabsList>
             </Tabs>
+            <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
+              <SelectTrigger className="w-48">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All departments</SelectItem>
+                {departments.map((d) => (
+                  <SelectItem key={d.id} value={d.id}>
+                    {d.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <div className="relative min-w-44 flex-1">
               <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
               <Input className="pl-8" placeholder="Search room, item or tag" value={search} onChange={(e) => setSearch(e.target.value)} />
