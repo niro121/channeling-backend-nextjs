@@ -81,6 +81,7 @@ import {
   type OptionRow,
 } from '@/types/inventory';
 import { ItemDialog } from './item-dialog';
+import { ExportButtons } from '@/components/common/export-btns';
 
 const ALL = '__all__';
 const PAGE = 200;
@@ -104,6 +105,7 @@ export function InventoryManager({
     canEdit: has('inventory', 'edit'),
     canDelete: has('inventory', 'delete'),
     canViewBoard: canAccess('/room-inventory'),
+    canExport: has('inventory', 'export'),
   };
   const router = useRouter();
   const { toast } = useToast();
@@ -181,6 +183,39 @@ export function InventoryManager({
     return { total: units.length, inRooms, byCondition };
   }, [units]);
 
+  const [exporting, setExporting] = useState<'excel' | 'pdf' | null>(null);
+  const exportTab = async (format: 'excel' | 'pdf') => {
+    const nameOf = (list: { id: string; name: string }[], id: string, all: string) => (id === ALL ? all : list.find((o) => o.id === id)?.name ?? '—');
+    const rows = tab === 'units' ? filteredUnits.length : filteredItems.length;
+    if (!rows) {
+      toast({ title: 'Nothing to export for these filters.' });
+      return;
+    }
+    setExporting(format);
+    try {
+      const ex = await import('./inventory-export');
+      if (tab === 'units') {
+        await ex.downloadInventoryUnits(format, filteredUnits, {
+          item: nameOf(items, unitItem, 'All items'),
+          condition: unitCondition === ALL ? 'All conditions' : INVENTORY_CONDITION_OPTIONS.find((o) => String(o.value) === unitCondition)?.label ?? '—',
+          branch: nameOf(locations, unitLocation, 'All branches'),
+          place: unitPlace === 'store' ? 'In store only' : unitPlace === 'room' ? 'In rooms only' : 'Rooms and store',
+          search: unitSearch.trim(),
+        });
+      } else {
+        await ex.downloadInventoryItems(format, filteredItems, {
+          category: itemCategory === ALL ? 'All categories' : itemCategory === 'none' ? 'No category' : nameOf(categories, itemCategory, ''),
+          search: itemSearch.trim(),
+        });
+      }
+    } catch (e) {
+      console.error('[inventory] export failed', e);
+      toast({ variant: 'destructive', title: 'Could not make the file. Try again.' });
+    } finally {
+      setExporting(null);
+    }
+  };
+
   const showUnitsFor = (itemId: string) => {
     setUnitItem(itemId);
     setUnitSearch('');
@@ -207,7 +242,17 @@ export function InventoryManager({
             <CardTitle className="text-lg font-semibold">Inventory</CardTitle>
             <CardDescription>Item types, their SKUs and every physical unit with its condition.</CardDescription>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {perms.canExport && tab !== 'categories' && (
+              <div title={tab === 'units' ? 'Export the units shown (all pages)' : 'Export the items shown'}>
+                <ExportButtons
+                  onPdfExport={() => exportTab('pdf')}
+                  onExcelExport={() => exportTab('excel')}
+                  loadingPdf={exporting === 'pdf'}
+                  loadingExcel={exporting === 'excel'}
+                />
+              </div>
+            )}
             {perms.canViewBoard && (
               <Button variant="outline" asChild>
                 <Link href="/room-inventory">
