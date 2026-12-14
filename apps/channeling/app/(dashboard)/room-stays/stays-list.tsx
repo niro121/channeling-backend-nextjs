@@ -14,6 +14,10 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { StayRow, StayStatus } from '@/types/room-checklist';
+import { ExportButtons } from '@/components/common/export-btns';
+import { usePermissions } from '@/components/hooks/use-permissions';
+import { useToast } from '@/components/hooks/use-toast';
+import { exportStaysAction } from '@/app/actions/room-checklist.actions';
 
 export const STAY_STATUS_BADGE: Record<StayStatus, { label: string; className: string }> = {
   occupied: { label: 'In room', className: 'bg-sky-100 text-sky-800 hover:bg-sky-100 dark:bg-sky-900/40 dark:text-sky-300' },
@@ -44,6 +48,33 @@ export function RoomStaysList({
   const router = useRouter();
   const pathname = usePathname();
   const [q, setQ] = useState(filters.q);
+  const { has } = usePermissions();
+  const { toast } = useToast();
+  const canExport = has('room-stays', 'export');
+  const [exporting, setExporting] = useState<'excel' | 'pdf' | null>(null);
+
+  const exportList = async (format: 'excel' | 'pdf') => {
+    setExporting(format);
+    try {
+      const res = await exportStaysAction(filters);
+      if (!res.success || !res.data) {
+        toast({ variant: 'destructive', title: res.message ?? 'Could not export.' });
+        return;
+      }
+      if (!res.data.rows.length) {
+        toast({ title: 'No stays to export for these filters.' });
+        return;
+      }
+      if (res.data.limited) toast({ title: `Only the first ${res.data.rows.length} of ${res.data.total} stays are in the file.` });
+      const { downloadStaysList } = await import('./stays-list-export');
+      await downloadStaysList(format, res.data, filters);
+    } catch (e) {
+      console.error('[room-stays] export failed', e);
+      toast({ variant: 'destructive', title: 'Could not make the file. Try again.' });
+    } finally {
+      setExporting(null);
+    }
+  };
   const pages = Math.max(1, Math.ceil(total / pageSize));
 
   const go = (patch: Partial<Filters> & { page?: number }) => {
@@ -60,11 +91,23 @@ export function RoomStaysList({
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>Room Stays</CardTitle>
-        <CardDescription>
-          Patients checked in and out by GROs on the Management app, with their contacts and checklists.
-        </CardDescription>
+      <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-start sm:justify-between">
+        <div className="space-y-1.5">
+          <CardTitle>Room Stays</CardTitle>
+          <CardDescription>
+            Patients checked in and out by GROs on the Management app, with their contacts and checklists.
+          </CardDescription>
+        </div>
+        {canExport && (
+          <div title="Exports every stay matching the filters. Leaves out the patient's name, BHT, phone and contacts.">
+            <ExportButtons
+              onPdfExport={() => exportList('pdf')}
+              onExcelExport={() => exportList('excel')}
+              loadingPdf={exporting === 'pdf'}
+              loadingExcel={exporting === 'excel'}
+            />
+          </div>
+        )}
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-end gap-3">
