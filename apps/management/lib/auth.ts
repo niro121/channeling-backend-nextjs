@@ -5,6 +5,7 @@ import * as argon2 from 'argon2';
 import { Permissions } from '@archmage/shared';
 import { verifyTotp } from '@/lib/helpers/2fa/totp';
 import { isDashboardLoginUserType } from '@/lib/roles';
+import { PWA_SESSION_SEC, isBrowserSessionExpired } from '@/lib/session-policy';
 
 const getSecret = () => {
   if (process.env.NEXTAUTH_SECRET) return process.env.NEXTAUTH_SECRET;
@@ -15,7 +16,8 @@ const getSecret = () => {
 export const authOptions: NextAuthOptions = {
   session: {
     strategy: 'jwt',
-    maxAge: 1 * 60 * 60
+    // Cookie lifetime = the PWA limit; browser sessions are cut at 1 hour in the jwt callback and middleware.
+    maxAge: PWA_SESSION_SEC
   },
   providers: [
     CredentialsProvider({
@@ -24,13 +26,16 @@ export const authOptions: NextAuthOptions = {
         username: { label: 'Username', type: 'text' },
         password: { label: 'Password', type: 'password' },
         twoFactorCode: { label: '2FA Code', type: 'text' },
-        twoFactorToken: { label: '2FA Token', type: 'text' }
+        twoFactorToken: { label: '2FA Token', type: 'text' },
+        // '1' when signing in from the installed app (standalone display mode).
+        pwa: { label: 'PWA', type: 'text' }
       },
       async authorize(credentials) {
         try {
           if (!credentials?.username || !credentials?.password) {
             throw new Error('Credentials are mandatory');
           }
+          const pwa = credentials.pwa === '1';
 
           const loginIdentifier = credentials.username.trim();
           const userWhere = {
@@ -90,7 +95,8 @@ export const authOptions: NextAuthOptions = {
                 userType: user.userType,
                 name: user.name,
                 email: user.email,
-                permissions: user.userGroup?.permissions as Permissions ?? null
+                permissions: user.userGroup?.permissions as Permissions ?? null,
+                pwa
               };
             }
 
@@ -114,7 +120,8 @@ export const authOptions: NextAuthOptions = {
               userType: user.userType,
               name: user.name,
               email: user.email,
-              permissions: user.userGroup?.permissions as Permissions ?? null
+              permissions: user.userGroup?.permissions as Permissions ?? null,
+              pwa
             };
           }
 
@@ -134,7 +141,8 @@ export const authOptions: NextAuthOptions = {
             userType: user.userType,
             name: user.name,
             email: user.email,
-            permissions: group?.permissions as Permissions ?? null
+            permissions: group?.permissions as Permissions ?? null,
+            pwa
           };
         } catch (error: any) {
           console.error('[management auth]', error);
@@ -151,6 +159,10 @@ export const authOptions: NextAuthOptions = {
         token.id = user.id;
         token.userType = user.userType;
         token.permissions = user.permissions ?? null;
+        token.pwa = user.pwa === true;
+      } else if (isBrowserSessionExpired(token)) {
+        // Throwing makes next-auth clear the cookie and report no session.
+        throw new Error('Browser session expired');
       }
       return token;
     },

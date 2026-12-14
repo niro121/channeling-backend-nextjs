@@ -51,6 +51,7 @@ import {
   type TemplateRow,
 } from '@/types/room-checklist';
 import { STATUS_BADGE } from './forms-list';
+import { ExportButtons } from '@/components/common/export-btns';
 
 const newId = () => Math.random().toString(36).slice(2, 12);
 
@@ -150,6 +151,8 @@ export function FormBuilder({
   const { has } = usePermissions();
   const canEdit = has('room-checklist-forms', 'edit');
   const canPublish = has('room-checklist-forms', 'publish');
+  const canExport = has('room-checklist-forms', 'export');
+  const [exporting, setExporting] = useState<'excel' | 'pdf' | null>(null);
   const readOnly = !canEdit;
   const [pending, startTransition] = useTransition();
 
@@ -209,6 +212,21 @@ export function FormBuilder({
 
   const status = template ? STATUS_BADGE[template.status] : STATUS_BADGE.draft;
 
+  const exportForm = async (format: 'excel' | 'pdf') => {
+    if (!template) return;
+    if (dirty && !readOnly) toast({ title: 'Exporting the saved version. Save first to include your latest changes.' });
+    setExporting(format);
+    try {
+      const { downloadChecklistForm } = await import('./form-export');
+      await downloadChecklistForm(format, template, scope, status.label);
+    } catch (e) {
+      console.error('[room-checklists] export failed', e);
+      toast({ variant: 'destructive', title: 'Could not make the file. Try again.' });
+    } finally {
+      setExporting(null);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -220,7 +238,17 @@ export function FormBuilder({
         <Badge variant="outline">{CHECKLIST_KIND_LABEL[kind]}</Badge>
         <Badge className={status.className}>{status.label}</Badge>
         {template && <span className="text-xs text-muted-foreground">v{template.version}</span>}
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {canExport && template && (
+            <div title="Export the saved form, with a sign-off table, to review, approve or print">
+              <ExportButtons
+                onPdfExport={() => exportForm('pdf')}
+                onExcelExport={() => exportForm('excel')}
+                loadingPdf={exporting === 'pdf'}
+                loadingExcel={exporting === 'excel'}
+              />
+            </div>
+          )}
           {canEdit && (
             <Button variant="outline" disabled={pending || (!dirty && Boolean(template))} onClick={() => save(false)}>
               {pending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save

@@ -9,6 +9,8 @@ export type AgentCollectionReceiptReportQuery = {
   locationId?: string;
   /** '__all__' or agency id */
   agencyId?: string;
+  /** '__all__' or User.id (receipt createdBy) */
+  userId?: string;
   /** '__all__' or payment type */
   paymentType?: AgentCollectionReceiptPaymentType;
 };

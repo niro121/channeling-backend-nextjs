@@ -492,7 +492,7 @@ export default function DoctorForm({
 
               <div className={styleClasses.parentDiv}>
                 <Label htmlFor="whtPercentage" className={styleClasses.labelClassName}>
-                  WHT percentage
+                  Percentage
                 </Label>
                 <div className={styleClasses.inputClassName}>
                   <Input

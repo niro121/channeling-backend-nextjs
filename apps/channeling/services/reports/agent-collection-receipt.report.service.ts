@@ -65,6 +65,7 @@ export async function getAgentCollectionReceiptReportService(
 
   const locationId = normAll(query.locationId);
   const agencyId = normAll(query.agencyId);
+  const userId = normAll(query.userId);
   const pm = mapPaymentTypeToReceiptPaymentMethod(query.paymentType);
 
   const where: any = {
@@ -73,6 +74,7 @@ export async function getAgentCollectionReceiptReportService(
     createdAt: { gte: from, lte: to },
   };
   if (agencyId !== '__all__') where.agencyId = agencyId;
+  if (userId !== '__all__') where.createdBy = userId;
   if (locationId !== '__all__') {
     where.OR = [{ locationId }, { userLocationId: locationId }];
   }
