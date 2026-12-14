@@ -2,6 +2,7 @@ import { withAuth, type NextRequestWithAuth } from "next-auth/middleware";
 import { NextResponse, type NextFetchEvent } from "next/server";
 import { userTypes, roleRights } from "@/lib/roles";
 import { canAccessRoute, getResourceFromRoute } from "@/lib/permissions";
+import { isBrowserSessionExpired } from "@/lib/session-policy";
 
 const getSecret = () => {
   if (process.env.NEXTAUTH_SECRET) return process.env.NEXTAUTH_SECRET;
@@ -22,6 +23,8 @@ const authMiddleware = withAuth(
 
     const token = request.nextauth.token;
     if (!token) return NextResponse.redirect(new URL('/login', request.url));
+    // Browser tabs keep the 1-hour limit; the installed app gets 24 hours (see lib/session-policy).
+    if (isBrowserSessionExpired(token)) return NextResponse.redirect(new URL('/login', request.url));
 
     const userType = token.userType;
     const permissions = token.permissions;

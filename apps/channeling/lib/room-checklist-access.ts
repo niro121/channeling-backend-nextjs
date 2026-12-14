@@ -32,7 +32,7 @@ export function checklistFormsCan(permissions: Permissions | null | undefined, i
  */
 export function roomStaysCan(permissions: Permissions | null | undefined, isAdmin: boolean) {
   if (isAdmin) {
-    return { view: true, checkIn: true, checkOut: true, contacts: true, override: true, alerts: true }
+    return { view: true, checkIn: true, checkOut: true, contacts: true, override: true, alerts: true, export: true }
   }
   const p = (a: string) => hasPermission(permissions, ROOM_STAYS, a)
   const checkIn = p("check-in")
@@ -44,5 +44,6 @@ export function roomStaysCan(permissions: Permissions | null | undefined, isAdmi
     contacts: p("contacts"),
     override: p("override"),
     alerts: p("alerts"),
+    export: p("export"),
   }
 }

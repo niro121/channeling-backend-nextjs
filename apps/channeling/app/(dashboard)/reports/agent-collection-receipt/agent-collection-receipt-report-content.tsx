@@ -6,6 +6,7 @@ import { ReportTemplate } from '@/app/(dashboard)/report-template';
 import { DateTimeRangePicker } from '@/components/common/date-time-range-picker';
 import { Combobox } from '@/components/common/combobox';
 import { ReportAgentSelect } from '@/components/common/agent-select';
+import { ReportUserSelect } from '@/components/common/user-select';
 import { toBrandedPdfSummaryItems } from '@/components/common/report-print';
 import type { ReportPrintSummaryItem } from '@/components/common/report-print';
 import Loading from '@/app/(dashboard)/loading';
@@ -31,6 +32,7 @@ type Props = {
   currentUserName: string;
   locationOptions: Array<{ id: string; name: string }>;
   agencyOptions: Array<{ id: string; name: string }>;
+  userOptions: Array<{ id: string; name: string }>;
 };
 
 const PAYMENT_TYPE_OPTIONS: Array<{ id: AgentCollectionReceiptPaymentType; name: string }> = [
@@ -50,7 +52,7 @@ function getDefaultDateTimeRange(): { from: string; to: string } {
   return { from: `${y}-${m}-${d}T00:00`, to: `${y}-${m}-${d}T23:59` };
 }
 
-function ContentInner({ currentUserName, locationOptions, agencyOptions }: Props) {
+function ContentInner({ currentUserName, locationOptions, agencyOptions, userOptions }: Props) {
   const searchParams = useSearchParams();
   const defaultRange = getDefaultDateTimeRange();
 
@@ -59,6 +61,7 @@ function ContentInner({ currentUserName, locationOptions, agencyOptions }: Props
     dateTo: searchParams.get('dateTo') ?? defaultRange.to,
     locationId: searchParams.get('locationId') ?? '__all__',
     agencyId: searchParams.get('agencyId') ?? '__all__',
+    userId: searchParams.get('userId') ?? '__all__',
     paymentType: (searchParams.get('paymentType') as AgentCollectionReceiptPaymentType) ?? '__all__'
   });
 
@@ -73,6 +76,7 @@ function ContentInner({ currentUserName, locationOptions, agencyOptions }: Props
       const dt = values.dateTo ?? '';
       const locId = values.locationId ?? '__all__';
       const agencyId = values.agencyId ?? '__all__';
+      const userId = values.userId ?? '__all__';
       const pt = (values.paymentType ?? '__all__') as AgentCollectionReceiptPaymentType;
       return [
         {
@@ -95,12 +99,19 @@ function ContentInner({ currentUserName, locationOptions, agencyOptions }: Props
               : (agencyOptions.find((a) => a.id === agencyId)?.name ?? agencyId),
         },
         {
+          label: 'User',
+          value:
+            userId === '__all__'
+              ? 'All Users'
+              : (userOptions.find((u) => u.id === userId)?.name ?? userId),
+        },
+        {
           label: 'Type',
           value: PAYMENT_TYPE_OPTIONS.find((p) => p.id === pt)?.name ?? pt,
         },
       ];
     },
-    [allLocations, agencyOptions]
+    [allLocations, agencyOptions, userOptions]
   );
 
   const handlePdfDownload = useCallback(
@@ -163,14 +174,16 @@ function ContentInner({ currentUserName, locationOptions, agencyOptions }: Props
           const dt = values.dateTo ?? '';
           const locId = values.locationId ?? '__all__';
           const agencyId = values.agencyId ?? '__all__';
+          const userId = values.userId ?? '__all__';
           const pt = (values.paymentType ?? '__all__') as AgentCollectionReceiptPaymentType;
           const locLabel = locId === '__all__' ? 'All Branches' : (allLocations.find((l) => l.id === locId)?.name ?? locId);
           const agencyLabel = agencyId === '__all__' ? 'All Agents' : (agencyOptions.find((a) => a.id === agencyId)?.name ?? agencyId);
+          const userLabel = userId === '__all__' ? 'All Users' : (userOptions.find((u) => u.id === userId)?.name ?? userId);
           const ptLabel = PAYMENT_TYPE_OPTIONS.find((p) => p.id === pt)?.name ?? pt;
           return (
             <>
               <div>Range: {df} to {dt}</div>
-              <div>Branch: {locLabel} | Agent: {agencyLabel} | Type: {ptLabel}</div>
+              <div>Branch: {locLabel} | Agent: {agencyLabel} | User: {userLabel} | Type: {ptLabel}</div>
             </>
           );
         },
@@ -202,12 +215,23 @@ function ContentInner({ currentUserName, locationOptions, agencyOptions }: Props
             />
           </div>
 
-          <ReportAgentSelect
-            agentOptions={agencyOptions}
-            value={values.agencyId ?? '__all__'}
-            onChange={(v) => setValue('agencyId', v ?? '__all__')}
-            includeAllAgents={true}
-            label="Select Agent"
+          <div className="w-[240px]">
+            <label className="text-sm font-semibold mb-2 block">Agent</label>
+            <ReportAgentSelect
+              agentOptions={agencyOptions}
+              value={values.agencyId ?? '__all__'}
+              onChange={(v) => setValue('agencyId', v ?? '__all__')}
+              includeAllAgents={true}
+              label="Agent"
+            />
+          </div>
+
+          <ReportUserSelect
+            userOptions={userOptions}
+            value={values.userId ?? '__all__'}
+            onChange={(v) => setValue('userId', v)}
+            label="User"
+            widthClassName="w-[240px]"
           />
 
           <div className="w-[200px]">
@@ -229,6 +253,7 @@ function ContentInner({ currentUserName, locationOptions, agencyOptions }: Props
           dateTo: params.get('dateTo') ?? defaultRange.to,
           locationId: params.get('locationId') ?? '__all__',
           agencyId: params.get('agencyId') ?? '__all__',
+          userId: params.get('userId') ?? '__all__',
           paymentType: (params.get('paymentType') as AgentCollectionReceiptPaymentType) ?? '__all__'
         };
         return getAgentCollectionReceiptReportData(query);
@@ -317,6 +342,7 @@ function ContentInner({ currentUserName, locationOptions, agencyOptions }: Props
         dateTo: defaultRange.to,
         locationId: '__all__',
         agencyId: '__all__',
+        userId: '__all__',
         paymentType: '__all__',
       }}
       initialEmptyMessage="No agent collection receipts found. Select filters and click Search."

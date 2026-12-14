@@ -573,7 +573,8 @@ export default function DoctorLeaveForm({
                     }
                     touched={!!formik.touched.fromDate}
                     captionLayout="dropdown"
-                    disablePast
+                    fromYear={new Date().getFullYear() - 1}
+                    toYear={new Date().getFullYear() + 10}
                     required
                   />
                   <CustomDatePickerField
@@ -594,7 +595,8 @@ export default function DoctorLeaveForm({
                     }
                     touched={!!formik.touched.toDate}
                     captionLayout="dropdown"
-                    disablePast={!isEditingExistingLeave}
+                    fromYear={new Date().getFullYear() - 1}
+                    toYear={new Date().getFullYear() + 10}
                     minDate={isEditingExistingLeave ? savedEndDateFloor : undefined}
                     required
                   />

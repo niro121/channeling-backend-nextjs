@@ -508,10 +508,24 @@ export function MakeDoctorPaymentClient({
             variant: "destructive",
           });
         }
-        // Let the print iframe call print() before this page unmounts.
+        // Let the print iframe call print() before resetting the wizard.
         await new Promise((resolve) => window.setTimeout(resolve, 400));
-        router.push("/doctor-payments");
-        router.refresh();
+        clearLoadedResults();
+        setDoctorId("");
+        setSpecialityId(ALL_SPECIALITIES_VALUE);
+        setBranchId(
+          locationId && locations.some((l) => l.id === locationId) ? locationId : ALL_BRANCHES_VALUE
+        );
+        setDateFrom(getTodayISO());
+        setDateTo(getTodayISO());
+        setPayingThisTime("");
+        setWht(false);
+        setPaymentMethod(String(RECEIPT_PAYMENT_METHOD.CASH));
+        setSlipRef("");
+        setSlipDate("");
+        setCardRef("");
+        setEwalletRef("");
+        setHandedStaffId("");
       } else {
         toast({
           title: res.errorCode === "SHIFT_EXPIRED" ? "Shift expired" : (res.message ?? "Payment failed."),
@@ -1070,26 +1084,12 @@ export function MakeDoctorPaymentClient({
                     <dt className="text-muted-foreground">Gross (paying this time)</dt>
                     <dd className="tabular-nums font-medium">Rs. {formatLKR(payingNum)}</dd>
                   </div>
-                  {isBookingSplit ? (
-                    <div className="flex justify-between gap-4">
-                      <dt className="text-muted-foreground">
-                        WHT bookings ({splitPlan.whtCount})
-                      </dt>
-                      <dd className="tabular-nums">Rs. {formatLKR(splitWhtGross)}</dd>
-                    </div>
-                  ) : null}
                   {confirmShowsWhtBreakdown ? (
                     <div className="flex justify-between gap-4">
                       <dt className="text-muted-foreground">
                         Withholding tax ({whtPct}%{isBookingSplit ? " of WHT bookings" : ""})
                       </dt>
                       <dd className="tabular-nums text-muted-foreground">− Rs. {formatLKR(whtAmount)}</dd>
-                    </div>
-                  ) : null}
-                  {isBookingSplit ? (
-                    <div className="flex justify-between gap-4">
-                      <dt className="text-muted-foreground">Without WHT ({splitPlan.rest.length})</dt>
-                      <dd className="tabular-nums">Rs. {formatLKR(splitRestGross)}</dd>
                     </div>
                   ) : null}
                   <div className="flex justify-between gap-4 border-t border-border pt-2 mt-2">

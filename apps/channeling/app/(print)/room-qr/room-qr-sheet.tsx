@@ -3,7 +3,7 @@
 import { useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ArrowLeft, Download, Loader2, Printer, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Download, ExternalLink, Loader2, Printer, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/hooks/use-toast';
@@ -200,6 +200,11 @@ export function RoomQrSheet({
                       onClick={() => void download([r], `ayu-room-${safe(r.number)}.pdf`, r.roomId)}
                     >
                       {downloading === r.roomId ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />} PDF
+                    </Button>
+                    <Button size="sm" variant="outline" asChild title={url}>
+                      <a href={url} target="_blank" rel="noopener noreferrer">
+                        <ExternalLink className="size-4" /> Open
+                      </a>
                     </Button>
                     {canReissue && (
                       <Button size="sm" variant="ghost" disabled={pending} onClick={() => reissue(r)} title="Make a new code (the old card stops working)">

@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma';
 import { fetchServerSession } from '@/lib/session';
 import { checkRouteAccess } from '@/lib/server-permissions';
 import { formatUserDisplayName } from '@/lib/helpers/user-display.helper';
+import { getReportFilterOptions } from '@/services/reference/report-filter-options.service';
 import ChannelReportReceiptWiseContent from './channel-report-receipt-wise-content';
 
 export const dynamic = 'force-dynamic';
@@ -13,7 +14,11 @@ export default async function ChannelReportReceiptWisePage() {
     redirect('/unauthorized-access');
   }
 
-  const session = await fetchServerSession();
+  const [session, ref] = await Promise.all([
+    fetchServerSession(),
+    getReportFilterOptions({ doctors: true }),
+  ]);
+
   const currentUser =
     session?.user?.id
       ? await prisma.user.findUnique({
@@ -28,5 +33,13 @@ export default async function ChannelReportReceiptWisePage() {
     currentUser?.staff?.code
   );
 
-  return <ChannelReportReceiptWiseContent currentUserName={currentUserName} />;
+  const doctorOptions =
+    ref.success && ref.doctorOptions ? ref.doctorOptions : [{ id: '__all__', name: 'All Doctors' }];
+
+  return (
+    <ChannelReportReceiptWiseContent
+      currentUserName={currentUserName}
+      doctorOptions={doctorOptions}
+    />
+  );
 }
