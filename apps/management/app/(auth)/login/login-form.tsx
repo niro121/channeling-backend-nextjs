@@ -18,6 +18,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Eye, EyeOff, Smartphone, MessageSquare, Copy, Check } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
+import { isInstalled } from '@/lib/pwa/install';
 import { TWO_FACTOR_AUTH } from '@archmage/shared';
 import { FirstLoginPasswordDialog } from './first-login-password-dialog';
 
@@ -67,6 +68,7 @@ const LoginForm = () => {
         const useToken = pending2FA.selectedMethod === '1' ? (pending2FA.twoFactorToken ?? undefined) : undefined;
         const result = await signIn('credentials', {
           redirect: false,
+          pwa: isInstalled() ? '1' : '',
           username: pending2FA.email,
           password: pending2FA.password,
           twoFactorCode: values.twoFactorCode.trim(),
@@ -103,7 +105,7 @@ const LoginForm = () => {
         return;
       }
 
-      const result = await signIn('credentials', { redirect: false, username: values.email, password: values.password });
+      const result = await signIn('credentials', { redirect: false, pwa: isInstalled() ? '1' : '', username: values.email, password: values.password });
       if (result?.error) { setErrors({ invalidCredentials: 'Invalid credentials' }); return; }
       setIsRedirecting(true);
       router.replace('/dashboard');
@@ -152,7 +154,7 @@ const LoginForm = () => {
         onClose={() => setPasswordChangeEmail(null)}
         onSuccess={async (email, newPassword) => {
           setPasswordChangeEmail(null);
-          const result = await signIn('credentials', { redirect: false, username: email, password: newPassword });
+          const result = await signIn('credentials', { redirect: false, pwa: isInstalled() ? '1' : '', username: email, password: newPassword });
           if (result?.error) { toast({ variant: 'destructive', title: 'Error', description: 'Invalid credentials' }); return; }
           setIsRedirecting(true);
           router.replace('/dashboard');
