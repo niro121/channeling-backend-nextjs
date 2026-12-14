@@ -10,8 +10,7 @@ export async function getChannelIncomeAccountingWiseData(
   await requireReport('channel-income-accounting-wise');
   try {
     return await getChannelIncomeAccountingWiseService({
-      dateType: 'session_date',
-      date: query.date,
+      dateType: query.dateType,
       fromDateTime: query.fromDateTime,
       toDateTime: query.toDateTime,
       locationId: query.locationId,
@@ -22,3 +21,4 @@ export async function getChannelIncomeAccountingWiseData(
     return { success: false, message: msg };
   }
 }
+
