@@ -3,11 +3,23 @@
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, ArrowLeft, Ban, Check, Loader2, Minus, Phone, ShieldAlert, Star, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Ban,
+  Check,
+  Loader2,
+  Minus,
+  Phone,
+  ShieldAlert,
+  Star,
+  X,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
+import { ExportButtons } from '@/components/common/export-btns';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/components/hooks/use-toast';
 import { usePermissions } from '@/components/hooks/use-permissions';
@@ -15,6 +27,7 @@ import { cn } from '@/lib/utils';
 import { cancelStayAction } from '@/app/actions/room-checklist.actions';
 import { updateConcernStatusAction, updateRoomRequestStatusAction } from '@/app/actions/room-ayu.actions';
 import { StayConversations, whoLabel } from './stay-conversations';
+import { downloadStaySummary } from './stay-export';
 import {
   ROOM_CONCERN_KIND_LABEL,
   ROOM_CONCERN_SOURCE_LABEL,
@@ -41,8 +54,10 @@ export function StayDetailView({ stay }: { stay: StayDetail }) {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [pending, startTransition] = useTransition();
+  const [exporting, setExporting] = useState<'excel' | 'pdf' | null>(null);
   const badge = STAY_STATUS_BADGE[stay.status];
   const canCancel = stay.status === 'occupied' && has('room-stays', 'override');
+  const canExport = has('room-stays', 'export');
   const checkIn = stay.submissions.filter((s) => s.kind === 'check_in');
   const checkOut = stay.submissions.filter((s) => s.kind === 'check_out');
 
@@ -56,6 +71,18 @@ export function StayDetailView({ stay }: { stay: StayDetail }) {
       }
     });
 
+  const exportSummary = async (format: 'excel' | 'pdf') => {
+    setExporting(format);
+    try {
+      await downloadStaySummary(stay, format);
+    } catch (e) {
+      console.error('[room-stay] export failed', e);
+      toast({ variant: 'destructive', title: 'Could not make the file. Try again.' });
+    } finally {
+      setExporting(null);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -64,8 +91,18 @@ export function StayDetailView({ stay }: { stay: StayDetail }) {
             <ArrowLeft className="size-4" /> Room Stays
           </Link>
         </Button>
+        {canExport && (
+          <div className="ml-auto" title="Export summary. Leaves out the patient's name, BHT, phone, contacts, chat and comments.">
+            <ExportButtons
+              onPdfExport={() => exportSummary('pdf')}
+              onExcelExport={() => exportSummary('excel')}
+              loadingPdf={exporting === 'pdf'}
+              loadingExcel={exporting === 'excel'}
+            />
+          </div>
+        )}
         {canCancel && (
-          <Button variant="outline" size="sm" className="ml-auto text-destructive" onClick={() => setCancelOpen(true)}>
+          <Button variant="outline" size="sm" className={cn('text-destructive', !canExport && 'ml-auto')} onClick={() => setCancelOpen(true)}>
             <Ban className="size-4" /> Cancel check-in
           </Button>
         )}

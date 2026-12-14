@@ -112,6 +112,7 @@ export const RESOURCES: ResourceWithOptionalActions[] = [
       { id: "view", name: "View" },
       { id: "edit", name: "Create / edit forms" },
       { id: "publish", name: "Publish / archive / delete forms" },
+      { id: "export", name: "Export forms to Excel / PDF (for approval)" },
     ],
   },
   {
@@ -125,6 +126,7 @@ export const RESOURCES: ResourceWithOptionalActions[] = [
       { id: "contacts", name: "Edit patient contacts" },
       { id: "override", name: "Override failed items / cancel a check-in" },
       { id: "alerts", name: "Get alerts for checklist issues" },
+      { id: "export", name: "Export the stay summary (no patient details)" },
     ],
   },
   { id: "specialities", name: "Specialities" },
