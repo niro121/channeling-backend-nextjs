@@ -84,13 +84,24 @@ export const RESOURCES: ResourceWithOptionalActions[] = [
   { id: "tags", name: "Tags" },
   { id: "zones", name: "Zones" },
   { id: "rooms", name: "Rooms" },
-  { id: "inventory", name: "Inventory" },
+  {
+    id: "inventory",
+    name: "Inventory",
+    customActions: [
+      { id: "view", name: "View" },
+      { id: "add", name: "Add" },
+      { id: "edit", name: "Edit" },
+      { id: "delete", name: "Delete" },
+      { id: "export", name: "Export to Excel / PDF" },
+    ],
+  },
   {
     id: "room-inventory",
     name: "Room Inventory",
     customActions: [
       { id: "view", name: "View" },
       { id: "assign", name: "Assign / move items" },
+      { id: "export", name: "Export to Excel / PDF" },
     ],
   },
   {
