@@ -61,6 +61,7 @@ export function StayDetailView({ stay }: { stay: StayDetail }) {
   const [exporting, setExporting] = useState<'excel' | 'pdf' | null>(null);
   const badge = STAY_STATUS_BADGE[stay.status];
   const canCancel = stay.status === 'occupied' && has('room-stays', 'override');
+  const canExport = has('room-stays', 'export');
   const checkIn = stay.submissions.filter((s) => s.kind === 'check_in');
   const checkOut = stay.submissions.filter((s) => s.kind === 'check_out');
 
@@ -94,28 +95,30 @@ export function StayDetailView({ stay }: { stay: StayDetail }) {
             <ArrowLeft className="size-4" /> Room Stays
           </Link>
         </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="ml-auto" disabled={exporting !== null}>
-              {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />} Export summary
-              <ChevronDown className="size-4 opacity-60" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="max-w-64">
-            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-              Leaves out the patient&apos;s name, BHT, phone, contacts, chat and comments.
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => void exportSummary('excel')}>
-              <FileSpreadsheet className="size-4" /> Excel
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void exportSummary('pdf')}>
-              <FileText className="size-4" /> PDF
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {canExport && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className="ml-auto" disabled={exporting !== null}>
+                {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />} Export summary
+                <ChevronDown className="size-4 opacity-60" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="max-w-64">
+              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                Leaves out the patient&apos;s name, BHT, phone, contacts, chat and comments.
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => void exportSummary('excel')}>
+                <FileSpreadsheet className="size-4" /> Excel
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void exportSummary('pdf')}>
+                <FileText className="size-4" /> PDF
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         {canCancel && (
-          <Button variant="outline" size="sm" className="text-destructive" onClick={() => setCancelOpen(true)}>
+          <Button variant="outline" size="sm" className={cn('text-destructive', !canExport && 'ml-auto')} onClick={() => setCancelOpen(true)}>
             <Ban className="size-4" /> Cancel check-in
           </Button>
         )}

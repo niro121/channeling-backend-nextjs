@@ -114,6 +114,7 @@ export const RESOURCES: ResourceWithOptionalActions[] = [
       { id: "contacts", name: "Edit patient contacts" },
       { id: "override", name: "Override failed items / cancel a check-in" },
       { id: "alerts", name: "Get alerts for checklist issues" },
+      { id: "export", name: "Export the stay summary (no patient details)" },
     ],
   },
   { id: "specialities", name: "Specialities" },
