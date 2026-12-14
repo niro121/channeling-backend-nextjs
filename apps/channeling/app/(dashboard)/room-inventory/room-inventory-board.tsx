@@ -19,10 +19,6 @@ import {
   AlertTriangle,
   Archive,
   Boxes,
-  ChevronDown,
-  Download,
-  FileSpreadsheet,
-  FileText,
   GripVertical,
   History,
   Loader2,
@@ -51,12 +47,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { ExportButtons } from '@/components/common/export-btns';
 import { useToast } from '@/components/hooks/use-toast';
 import { usePermissions } from '@/components/hooks/use-permissions';
 import { cn } from '@/lib/utils';
@@ -387,22 +378,12 @@ export function RoomInventoryBoard({
             <div className="flex flex-wrap items-center gap-2">
               {pending && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
               {canExport && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="outline" disabled={exporting !== null}>
-                      {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />} Export
-                      <ChevronDown className="size-4 opacity-60" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => void exportReport('excel')}>
-                      <FileSpreadsheet className="size-4" /> Excel
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => void exportReport('pdf')}>
-                      <FileText className="size-4" /> PDF
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                <ExportButtons
+                  onPdfExport={() => exportReport('pdf')}
+                  onExcelExport={() => exportReport('excel')}
+                  loadingPdf={exporting === 'pdf'}
+                  loadingExcel={exporting === 'excel'}
+                />
               )}
               {canManage && (
                 <Button variant="outline" asChild>
