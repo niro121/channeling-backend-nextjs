@@ -101,6 +101,7 @@ export const RESOURCES: ResourceWithOptionalActions[] = [
       { id: "view", name: "View" },
       { id: "edit", name: "Create / edit forms" },
       { id: "publish", name: "Publish / archive / delete forms" },
+      { id: "export", name: "Export forms to Excel / PDF (for approval)" },
     ],
   },
   {
