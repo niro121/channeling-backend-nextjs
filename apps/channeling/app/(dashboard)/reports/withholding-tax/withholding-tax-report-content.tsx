@@ -321,7 +321,7 @@ function ContentInner({
       `}</style>
       <ReportTemplate<WithholdingTaxReportRow, WithholdingTaxReportExportRow>
       title="Withholding Tax Report"
-      description="Shows doctor payments with WHT deductions."
+      description="Shows APAY doctor payments, including WHT deductions and WHT-not-liable (tax 0) payments."
       filterButtonLabel="Search"
       skipFetchWhenNoParams={true}
       printPageSize="A4 portrait"
