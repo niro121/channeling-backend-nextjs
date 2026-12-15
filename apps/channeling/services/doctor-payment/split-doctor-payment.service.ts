@@ -240,6 +240,7 @@ async function executeSplitDoctorPayment(args: {
     remarks: baseRemarks,
     whd: 0,
     whdPercentage: 0,
+    // Non-WHT half keeps PAY serial (APAY is only forced when doctor WHT share is 0).
   }
 
   const journalA = await getNextSequenceNumber(JOURNAL_SEQUENCE_SCOPE, { startFrom: 1 })

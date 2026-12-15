@@ -233,6 +233,14 @@ export async function processDoctorPaymentService(
   const applyWht = splitDecision.applyWht;
   const moveToHiddenBookingIds = splitDecision.moveToHiddenBookingIds ?? [];
 
+  const doctorForSerial = await prisma.doctor.findUnique({
+    where: { id: doctorId },
+    select: { whtPercentage: true },
+  });
+  const doctorWhtShare = Math.max(0, Math.min(100, doctorForSerial?.whtPercentage ?? 0));
+  // WHT slips use APAY. Doctor WHT share 0 (not liable) also uses APAY. Split non-WHT half stays PAY.
+  const useApaySerial = applyWht || doctorWhtShare === 0;
+
   const whtPercentage = getWhtPercentage();
   const whtAmount = applyWht ? (amount * whtPercentage) / 100 : 0;
   const netAmount = amount - whtAmount;
@@ -300,7 +308,7 @@ export async function processDoctorPaymentService(
     whd: Math.round(whtAmount),
     whdPercentage: applyWht ? whtPercentage : 0,
     doctorId,
-    receiptSequenceKind: applyWht ? "wht" : null,
+    receiptSequenceKind: useApaySerial ? "wht" : null,
   };
 
   const journalNumberResult = await getNextSequenceNumber(JOURNAL_SEQUENCE_SCOPE, { startFrom: 1 });

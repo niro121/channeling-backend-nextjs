@@ -317,7 +317,7 @@ function doctorPaymentStatusBanner(model: DoctorPaymentPrintModel): string {
   return ""
 }
 
-/** Non-WHT doctor payment slips (CHANN-DOC-PAY). WHT (APAY) and cancel slips keep the titled layout. */
+/** Non-WHT doctor payment slips (CHANN-DOC-PAY). APAY is used for WHT slips and when doctor WHT share is 0. */
 function isNonWhtPaymentSlip(receiptNoString: string): boolean {
   return receiptNoString.toUpperCase().includes("CHANN-DOC-PAY/")
 }
