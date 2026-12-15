@@ -1,8 +1,8 @@
 'use server';
 
+import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
-import { bookingHasNoPaymentReceipt } from '@/lib/reports/booking-payment-receipt';
-import { getInclusiveDaySpan, getReportMaxRangeDays, getReportMaxRecords } from '@/lib/report-limits';
+import { getInclusiveDaySpan, getReportMaxRangeDays } from '@/lib/report-limits';
 import { parseReportDateTime } from '@/lib/parse-report-datetime';
 import type {
   DoctorAppointmentCountReportQuery,
@@ -11,9 +11,22 @@ import type {
 } from '@/types/reports/doctor-appointment-count';
 
 const MAX_RANGE_DAYS = getReportMaxRangeDays('doctor_appointment_count', 62);
-const MAX_BOOKINGS_SCAN = getReportMaxRecords('doctor_appointment_count', 20000);
-/** Keep Mongo `$in` batches modest. */
-const IN_CHUNK_SIZE = 1500;
+/**
+ * Safety stop for a runaway scan. Counts are grouped in Mongo, so this is not the
+ * global REPORT_MAX_RECORDS cap (that one exists for reports that send every booking
+ * back to the dyno). A full month of all doctors stays a few hundred result rows.
+ * Set REPORT_DOCTOR_APPOINTMENT_COUNT_MAX_RECORDS to override.
+ */
+const MAX_BOOKINGS_SCAN = reportSpecificMax('REPORT_DOCTOR_APPOINTMENT_COUNT_MAX_RECORDS', 200000);
+/** Session ids per aggregation. Each chunk is one indexed pass, a few run at a time. */
+const SESSION_CHUNK = 2000;
+const CHUNK_CONCURRENCY = 3;
+const DOCTOR_CHUNK = 1500;
+
+function reportSpecificMax(envName: string, fallback: number): number {
+  const parsed = Number(process.env[envName]);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+}
 
 function parseDateTime(input?: string, asEnd = false): Date | null {
   if (!input?.trim()) return null;
@@ -41,6 +54,26 @@ function emptyTotals(): DoctorAppointmentCountReportTotals {
   };
 }
 
+function chunkIds(ids: string[], size: number): string[][] {
+  const out: string[][] = [];
+  for (let i = 0; i < ids.length; i += size) out.push(ids.slice(i, i + size));
+  return out;
+}
+
+async function mapPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (;;) {
+      const index = next++;
+      if (index >= items.length) return;
+      results[index] = await fn(items[index]);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 async function mapInChunks<T>(
   ids: string[],
   chunkSize: number,
@@ -49,31 +82,307 @@ async function mapInChunks<T>(
   if (ids.length === 0) return [];
   const out: T[] = [];
   for (let i = 0; i < ids.length; i += chunkSize) {
-    const chunk = ids.slice(i, i + chunkSize);
-    out.push(...(await fn(chunk)));
+    out.push(...(await fn(ids.slice(i, i + chunkSize))));
   }
   return out;
 }
 
-type LeanBooking = {
-  id: string;
+function oid(id: string): Prisma.InputJsonObject {
+  return { $oid: id };
+}
+
+function fee(field: string): Prisma.InputJsonObject {
+  return { $convert: { input: `$${field}`, to: 'double', onError: 0, onNull: 0 } };
+}
+
+/** One grouped doctor from the aggregation, before names are joined. */
+type DoctorCount = {
   doctorId: string;
-  status: number;
-  refund: number;
-  canceledAt: Date | null;
-  receiptNoString: string | null;
-  hospitalFee: number;
-  hospitalFeeDiscount: number;
-  professionalFee: number;
-  professionsalFeeDiscount: number;
-  refundAmountHospitalFee: number;
-  refundAmountProfessionalFee: number;
+  bookingCount: number;
+  notPaid: number;
+  paid: number;
+  cancel: number;
+  hosRefund: number;
+  proRefund: number;
+  hos: number;
+  pro: number;
+  total: number;
 };
 
-type ReceiptStats = {
-  refundCount: number;
-  hasPaymentMethod: boolean;
-};
+function asNumber(value: unknown): number {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (typeof value === 'bigint') return Number(value);
+  if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    for (const key of ['$numberInt', '$numberLong', '$numberDouble', '$numberDecimal']) {
+      const raw = record[key];
+      if (typeof raw === 'string' || typeof raw === 'number') {
+        const n = Number(raw);
+        return Number.isFinite(n) ? n : 0;
+      }
+    }
+  }
+  return 0;
+}
+
+function asId(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (value && typeof value === 'object' && '$oid' in value) {
+    const id = (value as { $oid?: unknown }).$oid;
+    return typeof id === 'string' ? id : '';
+  }
+  return '';
+}
+
+function isZeroCursor(id: unknown): boolean {
+  if (id == null) return true;
+  if (id === 0 || id === '0') return true;
+  if (typeof id === 'bigint') return id === BigInt(0);
+  if (typeof id === 'object' && '$numberLong' in id) {
+    return String((id as { $numberLong?: unknown }).$numberLong) === '0';
+  }
+  return false;
+}
+
+function cursorIdForCommand(id: unknown): Prisma.InputJsonValue {
+  if (typeof id === 'bigint') return { $numberLong: id.toString() };
+  if (typeof id === 'number') return { $numberLong: String(Math.trunc(id)) };
+  return id as Prisma.InputJsonValue;
+}
+
+function readBatch(result: unknown): { batch: unknown[]; id: unknown } {
+  if (!result || typeof result !== 'object' || !('cursor' in result)) {
+    throw new Error('Appointment count aggregation returned no cursor');
+  }
+  const cursor = (result as { cursor?: { firstBatch?: unknown[]; nextBatch?: unknown[]; id?: unknown } }).cursor;
+  if (!cursor) throw new Error('Appointment count aggregation returned no cursor');
+  return { batch: cursor.firstBatch ?? cursor.nextBatch ?? [], id: cursor.id };
+}
+
+/**
+ * Same rules as the previous in-memory pass, evaluated per booking inside Mongo:
+ * paid = receipt number on the booking, or a payment receipt (method 1) when that number was not copied.
+ * not paid = no payment and no refund receipt, and the booking was not cancelled.
+ * cancel / hos refund / pro refund follow booking.refund (0 none, 1 pro, 2 hos, 3 full).
+ * Fees count only on paid bookings that are not a full cancel.
+ */
+function countPipeline(sessionIds: string[], extraMatch: Prisma.InputJsonObject): Prisma.InputJsonObject[] {
+  const match: Prisma.InputJsonObject = {
+    sessionId: { $in: sessionIds.map(oid) },
+    ...extraMatch,
+  };
+  const atLeastOneRefund: Prisma.InputJsonObject = {
+    $cond: [{ $gt: ['$refundCount', 1] }, '$refundCount', 1],
+  };
+  return [
+    { $match: match },
+    {
+      $lookup: {
+        from: 'Receipt',
+        localField: '_id',
+        foreignField: 'bookingId',
+        pipeline: [
+          { $match: { method: { $in: [0, 1] } } },
+          { $project: { _id: 0, method: 1 } },
+        ],
+        as: 'receipts',
+      },
+    },
+    {
+      $addFields: {
+        refundCount: {
+          $size: {
+            $filter: {
+              input: '$receipts',
+              as: 'r',
+              cond: { $eq: ['$$r.method', 0] },
+            },
+          },
+        },
+        hasPaymentMethod: {
+          $gt: [
+            {
+              $size: {
+                $filter: {
+                  input: '$receipts',
+                  as: 'r',
+                  cond: { $eq: ['$$r.method', 1] },
+                },
+              },
+            },
+            0,
+          ],
+        },
+        hasReceiptNo: {
+          $gt: [
+            {
+              $strLenCP: {
+                $trim: {
+                  input: {
+                    $convert: { input: '$receiptNoString', to: 'string', onError: '', onNull: '' },
+                  },
+                },
+              },
+            },
+            0,
+          ],
+        },
+        isCancelled: {
+          $or: [
+            {
+              $eq: [
+                { $convert: { input: '$status', to: 'double', onError: -1, onNull: -1 } },
+                2,
+              ],
+            },
+            { $ne: [{ $ifNull: ['$canceledAt', null] }, null] },
+          ],
+        },
+        refundType: { $convert: { input: '$refund', to: 'double', onError: 0, onNull: 0 } },
+        hosRaw: {
+          $subtract: [
+            { $subtract: [fee('hospitalFee'), fee('hospitalFeeDiscount')] },
+            fee('refundAmountHospitalFee'),
+          ],
+        },
+        proRaw: {
+          $subtract: [
+            { $subtract: [fee('professionalFee'), fee('professionsalFeeDiscount')] },
+            fee('refundAmountProfessionalFee'),
+          ],
+        },
+      },
+    },
+    { $project: { receipts: 0 } },
+    {
+      $addFields: {
+        hasPaymentReceipt: { $or: ['$hasReceiptNo', '$hasPaymentMethod'] },
+        isFullCancel: { $or: ['$isCancelled', { $eq: ['$refundType', 3] }] },
+        hosNet: { $cond: [{ $gt: ['$hosRaw', 0] }, '$hosRaw', 0] },
+        proNet: { $cond: [{ $gt: ['$proRaw', 0] }, '$proRaw', 0] },
+      },
+    },
+    {
+      $addFields: {
+        feeApplies: { $and: ['$hasPaymentReceipt', { $eq: ['$isFullCancel', false] }] },
+      },
+    },
+    {
+      $group: {
+        _id: '$doctorId',
+        bookingCount: { $sum: 1 },
+        notPaid: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  { $eq: ['$hasPaymentReceipt', false] },
+                  { $eq: ['$refundCount', 0] },
+                  { $eq: ['$isCancelled', false] },
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+        paid: { $sum: { $cond: ['$hasPaymentReceipt', 1, 0] } },
+        cancel: {
+          $sum: {
+            $cond: [
+              '$isFullCancel',
+              { $cond: [{ $eq: ['$refundType', 3] }, atLeastOneRefund, '$refundCount'] },
+              0,
+            ],
+          },
+        },
+        hosRefund: {
+          $sum: { $cond: [{ $eq: ['$refundType', 2] }, atLeastOneRefund, 0] },
+        },
+        proRefund: {
+          $sum: { $cond: [{ $eq: ['$refundType', 1] }, atLeastOneRefund, 0] },
+        },
+        hos: { $sum: { $cond: ['$feeApplies', '$hosNet', 0] } },
+        pro: { $sum: { $cond: ['$feeApplies', '$proNet', 0] } },
+        total: { $sum: { $cond: ['$feeApplies', { $add: ['$hosNet', '$proNet'] }, 0] } },
+      },
+    },
+  ];
+}
+
+function parseGroup(value: unknown): DoctorCount | null {
+  if (!value || typeof value !== 'object') return null;
+  const row = value as Record<string, unknown>;
+  const doctorId = asId(row._id);
+  if (!doctorId) return null;
+  return {
+    doctorId,
+    bookingCount: asNumber(row.bookingCount),
+    notPaid: asNumber(row.notPaid),
+    paid: asNumber(row.paid),
+    cancel: asNumber(row.cancel),
+    hosRefund: asNumber(row.hosRefund),
+    proRefund: asNumber(row.proRefund),
+    hos: asNumber(row.hos),
+    pro: asNumber(row.pro),
+    total: asNumber(row.total),
+  };
+}
+
+async function aggregateChunk(sessionIds: string[], extraMatch: Prisma.InputJsonObject): Promise<DoctorCount[]> {
+  let current: unknown = await prisma.$runCommandRaw({
+    aggregate: 'Booking',
+    pipeline: countPipeline(sessionIds, extraMatch),
+    allowDiskUse: true,
+    cursor: { batchSize: 10000 },
+    comment: 'doctor-appointment-count',
+  });
+  const rows: DoctorCount[] = [];
+  for (let hop = 0; hop < 20; hop += 1) {
+    const { batch, id } = readBatch(current);
+    for (const item of batch) {
+      const parsed = parseGroup(item);
+      if (parsed) rows.push(parsed);
+    }
+    if (isZeroCursor(id)) return rows;
+    current = await prisma.$runCommandRaw({
+      getMore: cursorIdForCommand(id),
+      collection: 'Booking',
+      batchSize: 10000,
+    });
+  }
+  throw new Error('Appointment count aggregation cursor did not finish');
+}
+
+let indexesReady: Promise<void> | null = null;
+
+function ensureReportIndexes(): Promise<void> {
+  if (!indexesReady) {
+    indexesReady = createReportIndexes().catch((error: unknown) => {
+      indexesReady = null;
+      console.error('doctor appointment count index ensure failed:', error);
+    });
+  }
+  return indexesReady;
+}
+
+/** Idempotent. Schema indexes are the source of truth; this applies them on the live database without a separate db push. */
+async function createReportIndexes(): Promise<void> {
+  await Promise.all([
+    prisma.$runCommandRaw({
+      createIndexes: 'Session',
+      indexes: [
+        { key: { date: 1 }, name: 'Session_date_idx' },
+        { key: { locationId: 1, date: 1 }, name: 'Session_locationId_date_idx' },
+      ],
+    }),
+    prisma.$runCommandRaw({
+      createIndexes: 'Receipt',
+      indexes: [{ key: { bookingId: 1, method: 1 }, name: 'Receipt_bookingId_method_idx' }],
+    }),
+  ]);
+}
 
 export async function getDoctorAppointmentCountReportService(
   query: DoctorAppointmentCountReportQuery
@@ -102,7 +411,8 @@ export async function getDoctorAppointmentCountReportService(
       };
     }
 
-    // 1) Resolve sessions in range first (avoids nested session joins on every booking).
+    await ensureReportIndexes();
+
     const sessions = await prisma.session.findMany({
       where: {
         date: { gte: from, lte: to },
@@ -127,7 +437,6 @@ export async function getDoctorAppointmentCountReportService(
       return { success: true, data: [], totals: emptyTotals(), totalRecords: 0 };
     }
 
-    // 2) Optional speciality → doctor id filter.
     let specialityDoctorIds: string[] | undefined;
     if (query.specialityId && query.specialityId !== '__all__') {
       const specialityDoctors = await prisma.doctor.findMany({
@@ -140,188 +449,97 @@ export async function getDoctorAppointmentCountReportService(
       }
     }
 
-    const doctorFilterId =
-      query.doctorId && query.doctorId !== '__all__' ? query.doctorId : undefined;
+    const doctorFilterId = query.doctorId && query.doctorId !== '__all__' ? query.doctorId : undefined;
     if (doctorFilterId && specialityDoctorIds && !specialityDoctorIds.includes(doctorFilterId)) {
       return { success: true, data: [], totals: emptyTotals(), totalRecords: 0 };
     }
 
-    // 3) Lean booking scan in session-id chunks; stop early if over soft max.
-    const bookings: LeanBooking[] = [];
-    for (let i = 0; i < sessionIds.length; i += IN_CHUNK_SIZE) {
-      const sessionChunk = sessionIds.slice(i, i + IN_CHUNK_SIZE);
-      const remaining = MAX_BOOKINGS_SCAN + 1 - bookings.length;
-      if (remaining <= 0) break;
+    const extraMatch: Record<string, Prisma.InputJsonValue> = {};
+    if (doctorFilterId) extraMatch.doctorId = oid(doctorFilterId);
+    else if (specialityDoctorIds) extraMatch.doctorId = { $in: specialityDoctorIds.map(oid) };
+    if (query.bookingType === 'scan') extraMatch.isScan = true;
 
-      const chunkRows = await prisma.booking.findMany({
-        where: {
-          sessionId: { in: sessionChunk },
-          ...(doctorFilterId
-            ? { doctorId: doctorFilterId }
-            : specialityDoctorIds
-              ? { doctorId: { in: specialityDoctorIds } }
-              : {}),
-          ...(query.bookingType === 'scan' ? { isScan: true } : {}),
-        },
-        select: {
-          id: true,
-          doctorId: true,
-          status: true,
-          refund: true,
-          canceledAt: true,
-          receiptNoString: true,
-          hospitalFee: true,
-          hospitalFeeDiscount: true,
-          professionalFee: true,
-          professionsalFeeDiscount: true,
-          refundAmountHospitalFee: true,
-          refundAmountProfessionalFee: true,
-        },
-        take: remaining,
-      });
-      bookings.push(...chunkRows);
-      if (bookings.length > MAX_BOOKINGS_SCAN) {
-        return {
-          success: false,
-          message: `Too many records in selected range (more than ${MAX_BOOKINGS_SCAN}). Please narrow filters/date range.`,
-        };
+    const chunks = chunkIds(sessionIds, SESSION_CHUNK);
+    const parts = await mapPool(chunks, CHUNK_CONCURRENCY, (ids) => aggregateChunk(ids, extraMatch));
+
+    const groupedCounts = new Map<string, DoctorCount>();
+    let bookingCount = 0;
+    for (const groups of parts) {
+      for (const group of groups) {
+        bookingCount += group.bookingCount;
+        const prev = groupedCounts.get(group.doctorId);
+        if (!prev) {
+          groupedCounts.set(group.doctorId, { ...group });
+          continue;
+        }
+        prev.bookingCount += group.bookingCount;
+        prev.notPaid += group.notPaid;
+        prev.paid += group.paid;
+        prev.cancel += group.cancel;
+        prev.hosRefund += group.hosRefund;
+        prev.proRefund += group.proRefund;
+        prev.hos += group.hos;
+        prev.pro += group.pro;
+        prev.total += group.total;
       }
     }
 
-    if (bookings.length === 0) {
+    if (bookingCount > MAX_BOOKINGS_SCAN) {
+      return {
+        success: false,
+        message: `Too many records in selected range (more than ${MAX_BOOKINGS_SCAN}). Please narrow filters/date range.`,
+      };
+    }
+
+    if (bookingCount === 0) {
       return { success: true, data: [], totals: emptyTotals(), totalRecords: 0 };
     }
 
-    const bookingIds = bookings.map((b) => b.id);
-    const uniqueDoctorIds = Array.from(new Set(bookings.map((b) => b.doctorId)));
-
-    // 4) Load only receipt method flags needed for paid/refund counts + doctors once.
-    const [receiptRows, doctors] = await Promise.all([
-      mapInChunks(bookingIds, IN_CHUNK_SIZE, (chunk) =>
-        prisma.receipt.findMany({
-          where: {
-            bookingId: { in: chunk },
-            method: { in: [0, 1] },
-          },
-          select: {
-            bookingId: true,
-            method: true,
-          },
-        })
-      ),
-      mapInChunks(uniqueDoctorIds, IN_CHUNK_SIZE, (chunk) =>
-        prisma.doctor.findMany({
-          where: { id: { in: chunk } },
-          select: {
-            id: true,
-            title: true,
-            name: true,
-            code: true,
-            speciality: { select: { name: true } },
-          },
-        })
-      ),
-    ]);
-
-    const receiptByBooking = new Map<string, ReceiptStats>();
-    for (const r of receiptRows) {
-      if (!r.bookingId) continue;
-      let stats = receiptByBooking.get(r.bookingId);
-      if (!stats) {
-        stats = { refundCount: 0, hasPaymentMethod: false };
-        receiptByBooking.set(r.bookingId, stats);
-      }
-      if (r.method === 0) stats.refundCount += 1;
-      if (r.method === 1) stats.hasPaymentMethod = true;
-    }
-
+    const uniqueDoctorIds = Array.from(groupedCounts.keys());
+    const doctors = await mapInChunks(uniqueDoctorIds, DOCTOR_CHUNK, (chunk) =>
+      prisma.doctor.findMany({
+        where: { id: { in: chunk } },
+        select: {
+          id: true,
+          title: true,
+          name: true,
+          code: true,
+          speciality: { select: { name: true } },
+        },
+      })
+    );
     const doctorById = new Map(doctors.map((d) => [d.id, d]));
-    const grouped = new Map<string, DoctorAppointmentCountReportRow>();
 
-    for (const b of bookings) {
-      const doctor = doctorById.get(b.doctorId);
+    const data: DoctorAppointmentCountReportRow[] = [];
+    for (const counts of groupedCounts.values()) {
+      const doctor = doctorById.get(counts.doctorId);
       if (!doctor) continue;
-
       const speciality = doctor.speciality?.name || '-';
       const consultant = `${doctor.title ?? ''} ${doctor.name ?? ''} (${doctor.code ?? '-'})`.trim();
       const key = query.groupBy === 'speciality' ? `${speciality}::${doctor.id}` : doctor.id;
-
-      if (!grouped.has(key)) {
-        grouped.set(key, {
-          rowId: key,
-          consultant,
-          speciality,
-          notPaid: 0,
-          paid: 0,
-          cancel: 0,
-          hosRefund: 0,
-          proRefund: 0,
-          hosValid: 0,
-          proValid: 0,
-          nettValid: 0,
-          hos: 0,
-          pro: 0,
-          total: 0,
-        });
-      }
-      const row = grouped.get(key)!;
-
-      const receiptStats = receiptByBooking.get(b.id);
-      const refundCount = receiptStats?.refundCount ?? 0;
-      const refundType = Number(b.refund ?? 0); // 0 none, 1 pro, 2 hos, 3 full
-      // Same paid signal as Channel Patient Count (Accounting Wise): the receipt number
-      // stored on the booking. Imported bookings have that number and no Receipt row.
-      // A Receipt row still counts when the number was not copied onto the booking.
-      const hasPaymentReceipt =
-        !bookingHasNoPaymentReceipt(b.receiptNoString) || Boolean(receiptStats?.hasPaymentMethod);
-      // A pending booking that was cancelled was never paid. Leave it out of Not Paid.
-      const isCancelled = b.status === 2 || Boolean(b.canceledAt);
-
-      if (!hasPaymentReceipt && refundCount === 0 && !isCancelled) {
-        row.notPaid += 1;
-      }
-
-      if (hasPaymentReceipt) {
-        row.paid += 1;
-      }
-
-      // refund: 0 none, 1 professional only, 2 hospital only, 3 full cancel.
-      // A paid cancel (refund 3) belongs in Cancel only. Hos/Pro Refund are partial refunds.
-      const isFullCancel = isCancelled || refundType === 3;
-      if (isFullCancel) {
-        row.cancel += refundType === 3 ? Math.max(refundCount, 1) : refundCount;
-      }
-      if (refundType === 2) {
-        row.hosRefund += Math.max(refundCount, 1);
-      }
-      if (refundType === 1) {
-        row.proRefund += Math.max(refundCount, 1);
-      }
-
-      // Fees only for paid bookings. Unpaid quotes must not inflate Hos/Pro/Total.
-      // Canceled bookings contribute no fee.
-      if (hasPaymentReceipt && !isFullCancel) {
-        const hosNet = Math.max(
-          0,
-          (b.hospitalFee ?? 0) - (b.hospitalFeeDiscount ?? 0) - (b.refundAmountHospitalFee ?? 0)
-        );
-        const proNet = Math.max(
-          0,
-          (b.professionalFee ?? 0) - (b.professionsalFeeDiscount ?? 0) - (b.refundAmountProfessionalFee ?? 0)
-        );
-        row.hos += hosNet;
-        row.pro += proNet;
-        row.total += hosNet + proNet;
-      }
+      const paid = counts.paid;
+      const cancel = counts.cancel;
+      const hosRefund = counts.hosRefund;
+      const proRefund = counts.proRefund;
+      data.push({
+        rowId: key,
+        consultant,
+        speciality,
+        notPaid: counts.notPaid,
+        paid,
+        cancel,
+        hosRefund,
+        proRefund,
+        hosValid: Math.max(0, paid - cancel - hosRefund),
+        proValid: Math.max(0, paid - cancel - proRefund),
+        nettValid: Math.max(0, paid - cancel - Math.max(hosRefund, proRefund)),
+        hos: counts.hos,
+        pro: counts.pro,
+        total: counts.total,
+      });
     }
 
-    for (const row of grouped.values()) {
-      row.hosValid = Math.max(0, row.paid - row.cancel - row.hosRefund);
-      row.proValid = Math.max(0, row.paid - row.cancel - row.proRefund);
-      row.nettValid = Math.max(0, row.paid - row.cancel - Math.max(row.hosRefund, row.proRefund));
-    }
-
-    const data = Array.from(grouped.values()).sort((a, b) => {
+    data.sort((a, b) => {
       if (a.speciality !== b.speciality) return a.speciality.localeCompare(b.speciality);
       return a.consultant.localeCompare(b.consultant);
     });
@@ -340,12 +558,7 @@ export async function getDoctorAppointmentCountReportService(
       total: data.reduce((s, r) => s + r.total, 0),
     };
 
-    return {
-      success: true,
-      data,
-      totals,
-      totalRecords: data.length,
-    };
+    return { success: true, data, totals, totalRecords: data.length };
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : 'Failed to fetch doctor appointment count report';
     console.error('getDoctorAppointmentCountReportService error:', error);
