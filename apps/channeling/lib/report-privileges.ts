@@ -205,7 +205,7 @@ export const REPORT_PRIVILEGES: ReportPrivilege[] = [
     action: "withholding-tax",
     name: "Withholding Tax Report",
     description:
-      "Doctor payments with WHT; filter by date & time range, consultant, speciality, branch, and detail or summary.",
+      "APAY doctor payments including WHT and WHT-not-liable (tax 0); filter by date & time range, consultant, speciality, branch, and detail or summary.",
     route: "/reports/withholding-tax",
     category: "Channel",
     rank: 16,
