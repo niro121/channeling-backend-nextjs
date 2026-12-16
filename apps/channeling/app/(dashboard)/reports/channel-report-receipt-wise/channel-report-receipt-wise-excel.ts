@@ -1,7 +1,8 @@
 'use client';
 
 /**
- * Receipt Report — Excel ONLY (compact body matching Print/PDF).
+ * Receipt Report — Excel ONLY (one field per column, matching report preview).
+ * PDF/Print keep their own compact layout elsewhere.
  */
 
 import ExcelJS from 'exceljs';
@@ -13,10 +14,12 @@ import {
 } from '@/components/common/report-print';
 import type { ChannelReportReceiptWiseExportRow } from '@/types/reports/channel-report-receipt-wise';
 import {
-  RECEIPT_REPORT_PDF_HEADERS,
+  RECEIPT_REPORT_AMOUNT_KEYS,
+  RECEIPT_REPORT_EXPORT_COLUMNS,
+  RECEIPT_REPORT_EXPORT_KEYS,
   parseReceiptAmountTotal,
+  receiptReportExportCellValue,
   receiptReportGroupTitle,
-  receiptReportPdfCompactRow,
 } from './channel-report-receipt-wise-export-config';
 
 let cachedLogoBase64: string | null | undefined;
@@ -69,14 +72,32 @@ const headerBorder: Partial<ExcelJS.Borders> = {
   bottom: { style: 'thin', color: { argb: 'FF000000' } },
 };
 
-/** Match Print/PDF column bands: Receipt, Payment, Amounts, Session, Patient/Parties, Audit */
-const COLUMN_WIDTHS = [18, 18, 14, 24, 26, 18];
-const COL_COUNT = RECEIPT_REPORT_PDF_HEADERS.length;
+/** One width per preview column (Type … Handed to Staff). */
+const COLUMN_WIDTHS = [
+  12, // Type
+  22, // Receipt No
+  18, // Receipt Date
+  14, // Payment Method
+  16, // Transaction Type
+  16, // Cancel Reason
+  18, // Reversed Receipt
+  12, // Amount
+  10, // WHT
+  12, // Net Amount
+  10, // App No
+  12, // Session Date
+  12, // Session Time
+  28, // Consultant
+  20, // Patient
+  14, // Booking Status
+  16, // Agency
+  16, // Credit Customer
+  16, // Creator
+  16, // Handed to Staff
+];
 
-function estimateRowHeight(cells: string[]): number {
-  const maxLines = Math.max(1, ...cells.map((c) => c.split('\n').length));
-  return Math.max(28, 12 + maxLines * 11);
-}
+const COL_COUNT = RECEIPT_REPORT_EXPORT_COLUMNS.length;
+const EXPORT_KEYS = RECEIPT_REPORT_EXPORT_KEYS as (keyof ChannelReportReceiptWiseExportRow)[];
 
 export type DownloadReceiptReportExcelOptions = {
   reportName: string;
@@ -107,7 +128,7 @@ export async function downloadReceiptReportExcel({
     views: [{ showGridLines: false }],
     pageSetup: {
       paperSize: 9,
-      orientation: 'portrait',
+      orientation: 'landscape',
       fitToPage: true,
       fitToWidth: 1,
       fitToHeight: 0,
@@ -181,7 +202,7 @@ export async function downloadReceiptReportExcel({
   row += 1;
 
   const summaryStartRow = row;
-  const summaryCols = 3;
+  const summaryCols = 4;
   const summaryColSpan = Math.max(1, Math.floor(colCount / summaryCols));
   let itemCol = 0;
   let itemRow = 0;
@@ -264,26 +285,32 @@ export async function downloadReceiptReportExcel({
     if (firstHeaderRow == null) firstHeaderRow = headerRow;
     for (let c = 0; c < COL_COUNT; c++) {
       const cell = sheet.getCell(headerRow, c + 1);
-      cell.value = RECEIPT_REPORT_PDF_HEADERS[c];
+      cell.value = RECEIPT_REPORT_EXPORT_COLUMNS[c];
       cell.font = { bold: true, size: 8, name: 'Arial' };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F3F3' } };
       cell.border = headerBorder;
       cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
     }
-    sheet.getRow(headerRow).height = 16;
+    sheet.getRow(headerRow).height = 18;
     row += 1;
 
     for (const item of groupRows) {
-      const cells = receiptReportPdfCompactRow(item);
       const dataRow = sheet.getRow(row);
       for (let c = 0; c < COL_COUNT; c++) {
+        const key = EXPORT_KEYS[c]!;
         const cell = dataRow.getCell(c + 1);
-        cell.value = cells[c] ?? '';
+        const value = receiptReportExportCellValue(item, key);
+        cell.value = value === null ? '-' : value;
         cell.font = { size: 8, name: 'Arial' };
         cell.border = thinBorder;
-        cell.alignment = { vertical: 'top', horizontal: 'left', wrapText: true };
+        if (RECEIPT_REPORT_AMOUNT_KEYS.has(key) && typeof value === 'number') {
+          cell.numFmt = '#,##0.00';
+          cell.alignment = { vertical: 'middle', horizontal: 'right' };
+        } else {
+          cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
+        }
       }
-      dataRow.height = estimateRowHeight(cells);
+      dataRow.height = 16;
       row += 1;
     }
 
@@ -317,7 +344,7 @@ export async function downloadReceiptReportExcel({
       valueCell.value = t.value;
       valueCell.numFmt = '#,##0.00';
       valueCell.font = { bold: true, size: 9, name: 'Arial' };
-      valueCell.alignment = { vertical: 'middle', horizontal: 'left' };
+      valueCell.alignment = { vertical: 'middle', horizontal: 'right' };
       labelCell.border = headerBorder;
       valueCell.border = headerBorder;
     }
@@ -348,7 +375,7 @@ export async function downloadReceiptReportExcel({
     sheet.pageSetup.printTitlesRow = `${firstHeaderRow}:${firstHeaderRow}`;
   }
   sheet.pageSetup.paperSize = 9;
-  sheet.pageSetup.orientation = 'portrait';
+  sheet.pageSetup.orientation = 'landscape';
   sheet.pageSetup.fitToPage = true;
   sheet.pageSetup.fitToWidth = 1;
   sheet.pageSetup.fitToHeight = 0;

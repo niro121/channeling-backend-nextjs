@@ -29,6 +29,8 @@ import {
 import type { ReportPrintSummaryItem } from '@/components/common/report-print';
 import { ReportEmptyStateCard } from '@/components/common/report-empty-state';
 
+const REPORT_TITLE = 'Channel Income Report (MGT)';
+
 function defaultDateTimeRange() {
   const now = new Date();
   const y = now.getFullYear();
@@ -195,13 +197,13 @@ export default function ChannelIncomeAccountingWiseReportContent({
         : []),
     ];
     await downloadBrandedReportPdf({
-      reportName: 'Channel Income Report (Accounting Wise)',
+      reportName: REPORT_TITLE,
       summaryItems: toBrandedPdfSummaryItems(buildSummaryItems(reportMeta)),
       generatedAt: reportMeta.generatedAt,
       data,
       columns: ['#', 'Booking Type', 'Total Channel', 'Discount', 'Cancel', 'Refund', 'Nett Amount'],
       keys: ['no', 'bookingType', 'totalChannel', 'discount', 'cancel', 'refund', 'nettAmount'],
-      fileName: `${formatExportFileName('channel-income-accounting-wise')}.pdf`,
+      fileName: `${formatExportFileName('channel-income-report-mgt')}.pdf`,
       orientation: 'portrait',
       compactTable: true,
     });
@@ -248,7 +250,7 @@ export default function ChannelIncomeAccountingWiseReportContent({
           : []),
       ];
       await downloadBrandedReportExcel({
-        reportName: 'Channel Income Report (Accounting Wise)',
+        reportName: REPORT_TITLE,
         summaryItems: toBrandedPdfSummaryItems(buildSummaryItems(reportMeta)),
         generatedAt: reportMeta.generatedAt,
         data,
@@ -263,8 +265,8 @@ export default function ChannelIncomeAccountingWiseReportContent({
           '#,##0.00', // Refund
           '#,##0.00', // Nett Amount
         ],
-        fileName: `${formatExportFileName('channel-income-accounting-wise')}.xlsx`,
-        sheetName: 'Channel Income',
+        fileName: `${formatExportFileName('channel-income-report-mgt')}.xlsx`,
+        sheetName: REPORT_TITLE,
         orientation: 'portrait',
         compactTable: true,
       });
@@ -373,7 +375,7 @@ export default function ChannelIncomeAccountingWiseReportContent({
         <CardHeader className="pb-2 print:hidden">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
             <div>
-              <CardTitle className="text-xl font-bold">Channel Income Report (Accounting Wise)</CardTitle>
+              <CardTitle className="text-xl font-bold">{REPORT_TITLE}</CardTitle>
               <CardDescription className="text-xs mt-0.5">
                 Income totals grouped by booking channel type (excluding API/PCR).
               </CardDescription>
@@ -466,7 +468,7 @@ export default function ChannelIncomeAccountingWiseReportContent({
             </div>
           ) : (
             <ReportPrintLayout
-              reportName="Channel Income Report (Accounting Wise)"
+              reportName={REPORT_TITLE}
               pageSize="A4 portrait"
               pageMargins="7mm 5mm 18mm"
               generatedAt={reportMeta.generatedAt}

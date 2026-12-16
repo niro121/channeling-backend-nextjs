@@ -49,7 +49,7 @@ function formatDayLabel(reportDate: string) {
 const money = (n: number) =>
   Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const REPORT_TITLE = 'Previous day WHT amount';
+const REPORT_TITLE = 'Channel Income Report';
 
 export default function PreviousDayWhtAmountReportContent({
   locationOptions,
@@ -238,7 +238,7 @@ export default function PreviousDayWhtAmountReportContent({
       data,
       columns: ['#', 'Booking Type', 'Total Channel', 'Discount', 'Cancel', 'Refund', 'Nett Amount'],
       keys: ['no', 'bookingType', 'totalChannel', 'discount', 'cancel', 'refund', 'nettAmount'],
-      fileName: `${formatExportFileName('previous-day-wht-amount')}.pdf`,
+      fileName: `${formatExportFileName('channel-income-report')}.pdf`,
       orientation: 'portrait',
       compactTable: true,
     });
@@ -318,8 +318,8 @@ export default function PreviousDayWhtAmountReportContent({
           '#,##0.00',
           '#,##0.00',
         ],
-        fileName: `${formatExportFileName('previous-day-wht-amount')}.xlsx`,
-        sheetName: 'Previous Day WHT',
+        fileName: `${formatExportFileName('channel-income-report')}.xlsx`,
+        sheetName: REPORT_TITLE,
         orientation: 'portrait',
         compactTable: true,
       });
