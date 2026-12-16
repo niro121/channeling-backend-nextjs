@@ -15,7 +15,7 @@ export async function getChannelPatientCountAccountingWiseData(
     return await getChannelPatientCountAccountingWiseService(query);
   } catch (error: unknown) {
     const msg =
-      error instanceof Error ? error.message : 'Failed to fetch channel patient count (accounting wise) report';
+      error instanceof Error ? error.message : 'Failed to fetch channel patient count report';
     return { success: false, message: msg };
   }
 }
