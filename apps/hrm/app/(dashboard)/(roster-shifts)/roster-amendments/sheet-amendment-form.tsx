@@ -1467,6 +1467,8 @@ export default function SheetAmendmentForm({
                         ) : null}
                       </div>
                       <CustomDatePickerField
+                        fromYear={2000}
+                        toYear={new Date().getFullYear() + 5}
                         id="rosterDate"
                         placeholder="Roster Date"
                         value={formik.values.rosterDate}

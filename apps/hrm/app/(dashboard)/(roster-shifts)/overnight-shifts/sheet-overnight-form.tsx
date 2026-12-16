@@ -546,6 +546,8 @@ export default function SheetOvernightForm({
                       styleClasses={fieldStyleClasses}
                     />
                       <CustomDatePickerField
+                      fromYear={2000}
+                      toYear={new Date().getFullYear() + 5}
                       id="startDate"
                       placeholder="Shift Start Date"
                       value={formik.values.startDate}
@@ -578,6 +580,8 @@ export default function SheetOvernightForm({
                       styleClasses={fieldStyleClasses}
                     />
                     <CustomDatePickerField
+                      fromYear={2000}
+                      toYear={new Date().getFullYear() + 5}
                       id="endDate"
                       placeholder="Shift End Date"
                       value={formik.values.endDate}

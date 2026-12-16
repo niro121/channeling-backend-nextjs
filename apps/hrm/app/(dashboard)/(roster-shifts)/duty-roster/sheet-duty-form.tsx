@@ -997,6 +997,8 @@ export default function SheetDutyForm({
                       ) : null}
 
                       <CustomDatePickerField
+                        fromYear={2000}
+                        toYear={new Date().getFullYear() + 5}
                         id="dutyFormDate"
                         placeholder="Duty Date"
                         value={formik.values.dutyDate}

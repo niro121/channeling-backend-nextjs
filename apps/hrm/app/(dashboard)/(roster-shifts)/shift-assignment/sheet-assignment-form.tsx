@@ -588,6 +588,8 @@ export default function SheetAssignmentForm({
                       disabled={rotationOptions.length <= 1}
                     />
                     <CustomDatePickerField
+                      fromYear={2000}
+                      toYear={new Date().getFullYear() + 5}
                       id="effectiveFrom"
                       placeholder="Effective From"
                       value={formik.values.effectiveFrom}
@@ -600,6 +602,8 @@ export default function SheetAssignmentForm({
                       styleClasses={fieldStyleClasses}
                     />
                     <CustomDatePickerField
+                      fromYear={2000}
+                      toYear={new Date().getFullYear() + 5}
                       id="effectiveTo"
                       placeholder="Effective To"
                       value={formik.values.effectiveTo}

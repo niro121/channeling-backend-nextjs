@@ -463,6 +463,8 @@ export default function SheetNightShiftForm({
                         styleClasses={fieldStyleClasses}
                       />
                       <CustomDatePickerField
+                        fromYear={2000}
+                        toYear={new Date().getFullYear() + 5}
                         id="shiftDate"
                         placeholder="Shift Date"
                         value={formik.values.shiftDate}
