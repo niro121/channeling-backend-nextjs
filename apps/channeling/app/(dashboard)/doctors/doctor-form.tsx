@@ -535,7 +535,7 @@ export default function DoctorForm({
                     }}
                   />
                   <p className="text-sm text-muted-foreground pt-1">
-                    Off unless you turn it on. It can be turned on only when this doctor has a WHT
+                    Off unless you turn it on. It can be turned on only when this doctor has a
                     percentage. A server setting can still turn the move off for every doctor.
                   </p>
                 </div>
