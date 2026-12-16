@@ -23,7 +23,8 @@ import {
   previewCopyFromPreviousPeriod,
   publishRoster,
   removeRosterAllocationDraft,
-  saveRosterAllocationDraft
+  saveRosterAllocationDraft,
+  unfillRosterRowAssignment
 } from '@/services/roster-services/shift-roster.service';
 import type {
   AllocatableAssignment,
@@ -329,6 +330,13 @@ export async function fillRosterRowAction(data: {
   dutyLocationDepartmentId?: string | null;
   dutyUnitId?: string | null;
   supervisorId?: string | null;
+  /**
+   * Fill from this one assignment only. Days that already carry other shift types
+   * are filled too; the day limit and time overlap still block on save.
+   */
+  assignmentId?: string | null;
+  /** With assignmentId: only these days (yyyy-MM-dd), e.g. the ones under the day limit. */
+  dates?: string[];
 }) {
   await requirePermission('shift-roster', 'add');
   try {
@@ -339,6 +347,14 @@ export async function fillRosterRowAction(data: {
         errors: { message: 'Staff member is required' }
       };
     }
+    const assignmentId = data.assignmentId?.trim() || null;
+    if (assignmentId && data.dates && data.dates.length === 0) {
+      return {
+        isError: true,
+        data: null,
+        errors: { message: 'No days to fill from this assignment.' }
+      };
+    }
     const auditUser = await getAuditUser();
     const result = await generateAutoAssignDraftCells(
       {
@@ -346,6 +362,13 @@ export async function fillRosterRowAction(data: {
         toDate: data.toDate,
         staffId: data.staffId,
         includeManual: true,
+        ...(assignmentId
+          ? {
+              assignmentIds: [assignmentId],
+              occupiedBy: 'same_shift_type' as const,
+              ...(data.dates?.length ? { onlyDates: data.dates } : {})
+            }
+          : {}),
         dutyLocationDepartmentId: data.dutyLocationDepartmentId || null,
         dutyUnitId: data.dutyUnitId || null,
         supervisorId: data.supervisorId || null,
@@ -375,6 +398,7 @@ export async function fillRosterRowAction(data: {
           staffName: data.staffName,
           fromDate: data.fromDate,
           toDate: data.toDate,
+          assignmentId,
           dutyPlaceOverridden: Boolean(data.dutyLocationDepartmentId),
           dutyLocationDepartmentId: data.dutyLocationDepartmentId || null,
           dutyUnitId: data.dutyUnitId || null,
@@ -394,6 +418,69 @@ export async function fillRosterRowAction(data: {
       isError: true,
       data: null,
       errors: { message: error.message ?? 'Failed to fill the roster row' }
+    };
+  }
+}
+
+/** "Allocate days for this row" → Unfill: remove the drafts one assignment wrote in the range. */
+export async function unfillRosterRowAction(data: {
+  staffId: string;
+  staffName: string;
+  staffCode: string;
+  assignmentId: string;
+  assignmentCode: string;
+  fromDate: string;
+  toDate: string;
+}) {
+  await requirePermission('shift-roster', 'delete');
+  try {
+    const auditUser = await getAuditUser();
+    const result = await unfillRosterRowAssignment({
+      staffId: data.staffId,
+      assignmentId: data.assignmentId,
+      fromDate: data.fromDate,
+      toDate: data.toDate
+    });
+
+    if (!result.success) {
+      return {
+        isError: true,
+        data: null,
+        errors: {
+          message: result.error?.message ?? 'The days could not be unfilled.'
+        }
+      };
+    }
+
+    if (auditUser?.id) {
+      logActivityNonBlocking({
+        userId: auditUser.id,
+        action: 'shift.rosterRow.unfilled',
+        entityType: 'RosterAllocation',
+        importance: 'high',
+        metadata: {
+          staffId: data.staffId,
+          staffCode: data.staffCode,
+          staffName: data.staffName,
+          assignmentId: data.assignmentId,
+          assignmentCode: data.assignmentCode,
+          fromDate: data.fromDate,
+          toDate: data.toDate,
+          deleted: result.data?.deletedCount ?? 0,
+          skippedLocked: result.data?.skippedLockedCount ?? 0
+        }
+      });
+    }
+
+    revalidatePath('/shift-roster');
+    revalidatePath('/duty-roster');
+    return { isError: false, data: result.data ?? null, errors: {} };
+  } catch (error: any) {
+    console.error('unfillRosterRowAction error:', error);
+    return {
+      isError: true,
+      data: null,
+      errors: { message: error.message ?? 'Failed to unfill the days' }
     };
   }
 }

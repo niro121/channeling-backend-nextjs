@@ -40,8 +40,8 @@ import {
   isDutyInsideStandingWindow,
   isShiftRosterDutyEditable,
   isWeeklyOffOnCivilDay,
-  pickHomeRosterCode,
-  pickPlannedAssignmentForDay
+  listPlannedAssignmentsForDay,
+  pickHomeRosterCode
 } from '@/lib/helpers/roster/roster-day-rules';
 import {
   assertWeeklyOffSoftWarn,
@@ -74,6 +74,7 @@ import type {
   DeleteShiftRosterStaffAllocationsPayload,
   LoadRosterParams,
   LoadRosterResult,
+  PlannedDutyCell,
   ShiftRosterHistoryEntry,
   ShiftRosterPeriodAudit,
   RosterAllocationStatus,
@@ -1151,27 +1152,28 @@ export async function loadRoster(
       totalHoursSum += rowTotalHours;
 
       const staffPlans = planByStaff.get(staff.id) ?? [];
-      const plannedFor = (dayIso: string) => {
-        // Only an empty day is planned; any duty on the day already fills it.
-        if ((shifts[dayIso] ?? []).length > 0) return null;
-        const pick = pickPlannedAssignmentForDay({
+      const plannedFor = (dayIso: string): PlannedDutyCell[] => {
+        // A plan is done once its shift type is on the day (same staff + day + shift type is unique).
+        const onDay = new Set(
+          (shifts[dayIso] ?? []).map((cell) => cell.shiftTypeId)
+        );
+        return listPlannedAssignmentsForDay({
           dayIso,
           assignments: staffPlans
-        });
-        return pick
-          ? {
-              assignmentId: pick.id,
-              assignmentCode: pick.code,
-              shiftTypeId: pick.shiftTypeId,
-              shiftCode: pick.shiftCode,
-              shiftName: pick.shiftName,
-              timeRange: pick.timeRange,
-              holidayMode: pick.holidayMode,
-              autoAssign: pick.autoAssign,
-              rosterDepartmentId: pick.rosterDepartmentId,
-              rosterDepartmentName: pick.rosterDepartmentName
-            }
-          : null;
+        })
+          .filter((plan) => !onDay.has(plan.shiftTypeId))
+          .map((plan) => ({
+            assignmentId: plan.id,
+            assignmentCode: plan.code,
+            shiftTypeId: plan.shiftTypeId,
+            shiftCode: plan.shiftCode,
+            shiftName: plan.shiftName,
+            timeRange: plan.timeRange,
+            holidayMode: plan.holidayMode,
+            autoAssign: plan.autoAssign,
+            rosterDepartmentId: plan.rosterDepartmentId,
+            rosterDepartmentName: plan.rosterDepartmentName
+          }));
       };
 
       const dayContext: Record<string, RosterDayCellContext> = Object.fromEntries(
@@ -2857,6 +2859,83 @@ export async function removeRosterAllocationDraft(
     return {
       success: false,
       error: { message: error.message || 'Failed to remove roster allocation' }
+    };
+  }
+}
+
+const unfillRowAssignmentSchema = z.object({
+  staffId: z.string().min(1, 'Staff is required'),
+  assignmentId: z.string().min(1, 'Shift assignment is required'),
+  fromDate: z.string().min(1, 'From date is required'),
+  toDate: z.string().min(1, 'To date is required')
+});
+
+/**
+ * "Allocate days for this row" → Unfill: delete the draft duties written from one
+ * standing assignment for one staff member in the loaded range. Published periods,
+ * amended duties and other modules' duties are left untouched.
+ */
+export async function unfillRosterRowAssignment(input: {
+  staffId: string;
+  assignmentId: string;
+  fromDate: string;
+  toDate: string;
+}): Promise<{
+  success: boolean;
+  data?: { deletedCount: number; skippedLockedCount: number };
+  error?: { message?: string };
+}> {
+  try {
+    const parsed = unfillRowAssignmentSchema.safeParse(input);
+    if (!parsed.success) {
+      return { success: false, error: { message: 'Invalid unfill request' } };
+    }
+    const fromUtc = startOfDay(parsed.data.fromDate);
+    const toUtc = startOfDay(parsed.data.toDate);
+    const rows = await prisma.rosterAllocation.findMany({
+      where: {
+        staffId: parsed.data.staffId,
+        staffShiftAssignmentId: parsed.data.assignmentId,
+        date: { gte: fromUtc, lte: toUtc }
+      },
+      select: {
+        id: true,
+        status: true,
+        holidayId: true,
+        nightHours: true,
+        startAt: true,
+        shiftRoster: { select: { status: true } }
+      }
+    });
+    const deletable = rows.filter(
+      (row) =>
+        row.shiftRoster?.status !== 'published' && isShiftRosterDutyEditable(row)
+    );
+    if (deletable.length === 0) {
+      return {
+        success: false,
+        error: {
+          message: rows.length
+            ? 'These duties are published or owned by another module. Change them there.'
+            : 'No draft duties from this assignment in the loaded range.'
+        }
+      };
+    }
+    await prisma.rosterAllocation.deleteMany({
+      where: { id: { in: deletable.map((row) => row.id) } }
+    });
+    return {
+      success: true,
+      data: {
+        deletedCount: deletable.length,
+        skippedLockedCount: rows.length - deletable.length
+      }
+    };
+  } catch (error: any) {
+    console.error('unfillRosterRowAssignment error:', error);
+    return {
+      success: false,
+      error: { message: error.message || 'Failed to unfill the assignment' }
     };
   }
 }

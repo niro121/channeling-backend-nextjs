@@ -8,6 +8,7 @@ import {
   isDutyInsideStandingWindow,
   isShiftRosterDutyEditable,
   isWeeklyOffOnCivilDay,
+  listPlannedAssignmentsForDay,
   pickHomeRosterCode,
   pickPlannedAssignmentForDay,
   shiftTypesAllowedForExtra
@@ -342,6 +343,74 @@ describe('pickPlannedAssignmentForDay', () => {
         assignments: [older, newer]
       })?.id
     ).toBe('old');
+  });
+});
+
+describe('listPlannedAssignmentsForDay', () => {
+  const base = {
+    effectiveFromIso: '2026-12-01',
+    effectiveToIso: '2026-12-31' as string | null,
+    weeklyOffDay: 'sunday',
+    rotationPattern: 'fixed',
+    shiftActive: true
+  };
+
+  it('lists every covering assignment in start-time order', () => {
+    const night = { ...base, id: 'n', shiftTypeId: 'N', timeRange: '19:00-07:00' };
+    const day = { ...base, id: 'd', shiftTypeId: 'D', timeRange: '07:00-13:00' };
+    const evening = { ...base, id: 'e', shiftTypeId: 'E', timeRange: '13:00-19:00' };
+    expect(
+      listPlannedAssignmentsForDay({
+        dayIso: '2026-12-02',
+        assignments: [night, day, evening]
+      }).map((a) => a.id)
+    ).toEqual(['d', 'e', 'n']);
+  });
+
+  it('leaves out assignments that do not cover the day', () => {
+    const covering = { ...base, id: 'a', timeRange: '07:00-13:00' };
+    const later = {
+      ...base,
+      id: 'b',
+      timeRange: '13:00-19:00',
+      effectiveFromIso: '2026-12-15'
+    };
+    const offToday = {
+      ...base,
+      id: 'c',
+      timeRange: '19:00-07:00',
+      weeklyOffDay: 'wednesday'
+    };
+    const rotating = { ...base, id: 'r', rotationPattern: '2-shift' };
+    expect(
+      listPlannedAssignmentsForDay({
+        dayIso: '2026-12-02',
+        assignments: [covering, later, offToday, rotating]
+      }).map((a) => a.id)
+    ).toEqual(['a']);
+  });
+
+  it('breaks start-time ties by start date then id', () => {
+    const b = { ...base, id: 'b', timeRange: '07:00-13:00' };
+    const a = { ...base, id: 'a', timeRange: '07:00-13:00' };
+    const older = {
+      ...base,
+      id: 'z',
+      timeRange: '07:00-13:00',
+      effectiveFromIso: '2026-11-01'
+    };
+    expect(
+      listPlannedAssignmentsForDay({
+        dayIso: '2026-12-02',
+        assignments: [b, a, older]
+      }).map((x) => x.id)
+    ).toEqual(['z', 'a', 'b']);
+  });
+
+  it('returns an empty list when nothing plans the day', () => {
+    expect(
+      listPlannedAssignmentsForDay({ dayIso: '2026-12-06', assignments: [base] })
+    ).toEqual([]);
   });
 });
 

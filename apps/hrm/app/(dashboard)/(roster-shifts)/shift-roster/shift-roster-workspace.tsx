@@ -344,6 +344,7 @@ function ShiftRosterWorkspaceInner({
       />
 
       <SheetFillRow
+        rows={data.rows}
         dayIsos={data.dayIsos}
         holidayByDay={data.holidayByDay ?? {}}
         formOptions={formOptions}

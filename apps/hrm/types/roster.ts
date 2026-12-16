@@ -588,7 +588,7 @@ export type ShiftTypeChip = {
 };
 
 /**
- * A duty a standing Shift Assignment plans for an empty day.
+ * A duty a standing Shift Assignment plans for a day whose shift type is not on it yet.
  * Nothing is saved until the row is filled; the grid shows it as a ghost chip.
  */
 export type PlannedDutyCell = {
@@ -622,8 +622,11 @@ export type RosterRowAssignment = {
 
 /** Per staff × day facts the grid needs to decide what a cell offers. */
 export type RosterDayCellContext = {
-  /** Duty a standing assignment plans here (empty days only). */
-  planned?: PlannedDutyCell | null;
+  /**
+   * Duties standing assignments plan here whose shift type is not on the day yet,
+   * in start-time order. Empty when none. The day limit does not remove any.
+   */
+  planned: PlannedDutyCell[];
   /** Standing weekly off day. */
   weeklyOff: boolean;
   /** Gazetted holiday name on this day, if any. */

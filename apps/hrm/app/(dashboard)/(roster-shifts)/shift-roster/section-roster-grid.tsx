@@ -462,6 +462,44 @@ export default function SectionRosterGrid({
     });
   };
 
+  /**
+   * Planned chips for the assignments not on the day yet. Over the roster day limit
+   * they stay visible but cannot be allocated; time overlap is still checked on save.
+   * On a gazetted holiday only `works_through` plans are shown (observes → PH module).
+   */
+  const renderPlannedChips = (
+    row: RosterStaffRow,
+    dayIso: string,
+    options?: { holidayDay?: boolean }
+  ) => {
+    const ctx = row.dayContext?.[dayIso];
+    if (!ctx?.planned.length) return null;
+    const plans = options?.holidayDay
+      ? ctx.planned.filter((p) => p.holidayMode === 'works_through')
+      : ctx.planned;
+    if (!plans.length) return null;
+    const limitReached = ctx.rosterUsed >= ctx.rosterLimit;
+    return plans.map((planned) => (
+      <PlannedChip
+        key={planned.assignmentId}
+        planned={planned}
+        disabled={limitReached}
+        disabledTitle={`Day limit reached (${ctx.rosterUsed}/${ctx.rosterLimit}). Remove a draft to free a slot.`}
+        onClick={
+          canAdd && !limitReached
+            ? () =>
+                openAdd({
+                  row,
+                  dateIso: dayIso,
+                  planned,
+                  lock: { staff: true, date: true, standing: 'standing' }
+                })
+            : undefined
+        }
+      />
+    ));
+  };
+
   const handleSort = (key: string) => {
     const nextKey = key as SortableKey;
     if (sortKey === nextKey) {
@@ -825,10 +863,15 @@ export default function SectionRosterGrid({
                             const ctx = row.dayContext?.[dayIso];
                             const holidayName =
                               ctx?.holidayName ?? holidayByDay[dayIso] ?? null;
+                            const isHoliday = Boolean(holidayName);
                             const isWeeklyOff = ctx?.weeklyOff === true;
-                            // Observes-only shift types cannot run on a gazetted holiday.
+                            // Per-row / per-chip: works_through plans stay on holidays;
+                            // observes-only (or no plan) → Public Holiday Shifts.
+                            const worksThroughPlanned = (ctx?.planned ?? []).filter(
+                              (p) => p.holidayMode === 'works_through'
+                            );
                             const holidayBlocked =
-                              Boolean(holidayName) && worksThroughShiftCount === 0;
+                              isHoliday && worksThroughPlanned.length === 0;
                             const extra = extraStateFor(row, dayIso);
                             // On an empty day "Allocate shift" / the planned chip is the
                             // right action. Extra duty is offered here only on a weekly
@@ -880,28 +923,15 @@ export default function SectionRosterGrid({
                                   Weekly off
                                 </span>
                               );
-                            } else if (ctx?.planned) {
-                              body = (
-                                <PlannedChip
-                                  planned={ctx.planned}
-                                  onClick={
-                                    canAdd && ctx.planned
-                                      ? () =>
-                                          openAdd({
-                                            row,
-                                            dateIso: dayIso,
-                                            planned: ctx.planned,
-                                            lock: {
-                                              staff: true,
-                                              date: true,
-                                              standing: 'standing'
-                                            }
-                                          })
-                                      : undefined
-                                  }
-                                />
-                              );
-                            } else if (canEdit) {
+                            } else if (
+                              isHoliday
+                                ? worksThroughPlanned.length > 0
+                                : Boolean(ctx?.planned.length)
+                            ) {
+                              body = renderPlannedChips(row, dayIso, {
+                                holidayDay: isHoliday
+                              });
+                            } else if (canEdit && !isHoliday) {
                               body = (
                                 <button
                                   type="button"
@@ -954,6 +984,20 @@ export default function SectionRosterGrid({
                               </TableCell>
                             );
                           }
+                          const dutyDayCtx = row.dayContext?.[dayIso];
+                          const dutyDayHoliday =
+                            dutyDayCtx?.holidayName ?? holidayByDay[dayIso] ?? null;
+                          const dutyDayIsHoliday = Boolean(dutyDayHoliday);
+                          // Same blocked states that hide the planned chip on an empty day.
+                          // On holidays, remaining Planned chips are works_through only.
+                          const showRemainingPlanned =
+                            !dayPublishedLocked &&
+                            !dayHasApprovedLeave &&
+                            dutyDayCtx?.weeklyOff !== true &&
+                            (!dutyDayIsHoliday ||
+                              (dutyDayCtx?.planned ?? []).some(
+                                (p) => p.holidayMode === 'works_through'
+                              ));
                           return (
                             <TableCell
                               key={dayIso}
@@ -973,6 +1017,11 @@ export default function SectionRosterGrid({
                                     }
                                   />
                                 ))}
+                                {showRemainingPlanned
+                                  ? renderPlannedChips(row, dayIso, {
+                                      holidayDay: dutyDayIsHoliday
+                                    })
+                                  : null}
                                 {canEdit && !dayPublishedLocked ? (
                                   (() => {
                                     const extra = extraStateFor(row, dayIso);
@@ -1055,7 +1104,9 @@ export default function SectionRosterGrid({
                 Click a duty chip for its details. A dashed{' '}
                 <span className="font-medium text-foreground">Planned</span> chip
                 comes from a Shift Assignment and is not saved yet; click it to
-                allocate that day only (use the row action to fill every day). Use{' '}
+                allocate that day only (use the row action to fill every day). A
+                greyed Planned chip means the day limit is reached; remove a
+                draft to free a slot. Use{' '}
                 <span className="font-medium text-foreground">+ Extra duty</span>{' '}
                 for a one-off duty on a day that already has a duty, or on a
                 weekly off day.

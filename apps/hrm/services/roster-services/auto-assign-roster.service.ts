@@ -44,6 +44,12 @@ const generateSchema = z.object({
    * Every other rule (holiday, occupied, weekly off) still applies to them.
    */
   onlyDates: z.array(z.string()).optional(),
+  /**
+   * What makes a day "occupied". any_duty (default): any duty on the day.
+   * same_shift_type: only a duty of the assignment's own shift type, so a row fill
+   * can add a second assignment's duty; the day limit and time overlap still apply on save.
+   */
+  occupiedBy: z.enum(['any_duty', 'same_shift_type']).optional(),
   /** The loaded roster period the duties are saved under. Defaults to from/to. */
   periodFromDate: z.string().optional(),
   periodToDate: z.string().optional(),
@@ -272,12 +278,17 @@ export async function generateAutoAssignDraftCells(
               staffId: { in: staffIds },
               date: { gte: fromDate, lte: toDate }
             },
-            select: { staffId: true, date: true }
+            select: { staffId: true, date: true, shiftTypeId: true }
           });
 
+    const bySameShiftType = input.occupiedBy === 'same_shift_type';
+    const occupiedKey = (staffId: string, date: Date, shiftTypeId: string) =>
+      bySameShiftType
+        ? `${staffId}|${format(date, 'yyyy-MM-dd')}|${shiftTypeId}`
+        : `${staffId}|${format(date, 'yyyy-MM-dd')}`;
     const occupied = new Set(
-      existingAllocations.map(
-        (row) => `${row.staffId}|${format(row.date, 'yyyy-MM-dd')}`
+      existingAllocations.map((row) =>
+        occupiedKey(row.staffId, row.date, row.shiftTypeId)
       )
     );
 
@@ -317,7 +328,7 @@ export async function generateAutoAssignDraftCells(
           row.shiftType.holidayMode !== 'works_through';
         const decision = decideFillDay({
           holidayBlocked,
-          occupied: occupied.has(`${row.staffId}|${dayIso}`),
+          occupied: occupied.has(occupiedKey(row.staffId, day, row.shiftTypeId)),
           weeklyOff: isWeeklyOffOnCivilDay(row.weeklyOffDay, day)
         });
         if (decision === 'skip_holiday') {
@@ -416,7 +427,7 @@ export async function generateAutoAssignDraftCells(
         created++;
         if (result.data?.isLeave) flaggedOnLeave++;
         occupied.add(
-          `${candidate.staffId}|${format(candidate.date, 'yyyy-MM-dd')}`
+          occupiedKey(candidate.staffId, candidate.date, candidate.shiftTypeId)
         );
       } else {
         skippedHardFail++;
