@@ -4,7 +4,7 @@ Guidance for building overtime (OT) features in `apps/hrm`.
 Use with `HRM_DEVELOPMENT_GUIDELINES.md` (layered architecture) and `PERMISSION_FLOW.md` (Auth User Group grants).
 Leave is the reference module — see `LEAVE_MANAGER_GUIDE.md`.
 
-**Status:** Extra Duty OT, Night OT, and Overnight OT registers are live. Hub and navigation cutover are still ahead. Extra Time, Day Off/PH, and Extra Shift Normal stay live until that cutover.
+**Status:** OT Requests is the approval hub for Extra Duty OT, Night OT, and Overnight OT. Extra Time, Day Off/PH, and Extra Shift Normal no longer accept new rows. Their routes redirect, and the old collections stay for existing rows.
 **Build path:** UI first (done), then **Types/Zod → Service → Actions → wire UI**.
 Pages must not call Prisma. No business rules in components.
 
@@ -23,7 +23,7 @@ Pages must not call Prisma. No business rules in components.
 | Roster link | `rosterAllocationId` required on the three review claims. Soft ObjectId (no Prisma `@relation`) |
 | Decision field | `decisionComment` on every claim. Required for reject and cancel |
 | Permissions | Single resource `overtime-requests` |
-| Legacy screens | Extra Time, Day Off/PH, and Extra Shift Normal keep their current kinds until cutover. Do not create new rows in those collections once the new registers are live |
+| Legacy screens | Extra Time, Day Off/PH, and Extra Shift Normal no longer appear in the overtime menu. Their routes redirect. Create is closed. Old collections and rows stay |
 
 | Screen | Route | Roster source | Hours copied from |
 |--------|-------|----------------|-------------------|
@@ -34,7 +34,7 @@ Pages must not call Prisma. No business rules in components.
 
 Form-number prefixes: Extra Duty `ED`, Night `NT`, Overnight `ON`.
 
-Remaining build after this lock: Prisma models for the three claims, a shared roster loader, the three registers, then hub and navigation cutover. Do not remove the legacy routes before those registers exist.
+Hub and navigation cutover is in place. Legacy routes redirect: Extra Time and Day Off/PH to OT Requests, Extra Shift Normal to Extra Duty OT. Do not delete the old Prisma models.
 
 ---
 
@@ -43,15 +43,15 @@ Remaining build after this lock: Prisma models for the three claims, a shared ro
 | Route | Resource key | Role |
 |-------|----------------|------|
 | `/overtime-requests` | `overtime-requests` | OT request register, summary cards, approve / reject |
-| `/overtime-extra-time` | `overtime-requests` | Legacy Additional Extra Time Forms. Remains until Extra Duty / Night / Overnight cutover |
-| `/overtime-day-off-ph-shift` | `overtime-requests` | Legacy Day Off / PH. Leaves this group at cutover |
-| `/overtime-extra-shift-normal` | `overtime-requests` | Legacy Extra Shift Normal. Becomes Extra Duty OT at cutover |
+| `/overtime-extra-time` | `overtime-requests` | Redirects to OT Requests. Create is closed |
+| `/overtime-day-off-ph-shift` | `overtime-requests` | Redirects to OT Requests. Holiday pay stays on Public Holiday Shifts |
+| `/overtime-extra-shift-normal` | `overtime-requests` | Redirects to Extra Duty OT. Create is closed |
 
-`/overtime-extra-duty`, `/overtime-night`, and `/overtime-overnight` are registered.
+`/overtime-extra-duty`, `/overtime-night`, and `/overtime-overnight` are the live registers.
 
-Sidebar: **Overtime Management → Overtime** collapsible in `desktop-sidebar.tsx` (Extra Duty OT, Night OT, Overnight OT, Extra Time, Day Off / PH Shift, Extra Shift Normal, OT Requests).
+Sidebar: **Overtime Management → Overtime** in `desktop-sidebar.tsx` (OT Requests, Extra Duty OT, Night OT, Overnight OT).
 
-Same resource grant covers all overtime form routes. **New OT Request** on the dashboard links to `/overtime-extra-time`.
+Same resource grant covers the hub and the three registers. **New OT Request** opens Extra Duty OT, Night OT, or Overnight OT.
 
 ---
 
@@ -63,7 +63,7 @@ Match the Overtime dashboard mock. Compose like Leave Management (`CommonManager
 ┌─ CommonManagerHeader ─────────────────────────────────────────┐
 │ Overtime                                                      │
 │ OT requests, additional duty forms and approvals              │
-│                     [ + New OT Request → /overtime-extra-time ] │
+│                     [ + New OT Request → Extra Duty / Night / Overnight ] │
 └───────────────────────────────────────────────────────────────┘
 
 ┌─ Pending ─┐ ┌─ Approved (Mon) ─┐ ┌─ Total OT Hours ─┐ ┌─ OT Cost ─┐
@@ -81,7 +81,7 @@ Key files under `app/(dashboard)/(overtime)/overtime-requests/`:
 | File | Role |
 |------|------|
 | `page.tsx` | Access check, compose layout, sample data |
-| `header-actions.tsx` | **+ New OT Request** → `/overtime-extra-time` |
+| `header-actions.tsx` | **+ New OT Request** → Extra Duty OT, Night OT, or Overnight OT |
 | `section-ot-summary.tsx` | Four count cards |
 | `section-ot-requests.tsx` | `CommonDataTable` shell |
 | `columns.tsx` | Staff, Department, Date, Hours, Reason, Status, Actions |

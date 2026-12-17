@@ -264,6 +264,7 @@ export async function decideOvernightOtAction(
       });
     }
     revalidatePath(OVERNIGHT_OT_PATH);
+    revalidatePath(ROSTER_OT_REVIEW_ROUTES.hub);
     return { isError: false, data: { saved: true }, errors: {} };
   } catch (error: any) {
     console.error('decideOvernightOtAction error:', error);

@@ -13,8 +13,6 @@ import {
   CalendarClock,
   Tags,
   FilePlus2,
-  CalendarOff,
-  CalendarPlus,
   CalendarRange,
   ClipboardList,
   ClipboardCheck,
@@ -436,17 +434,17 @@ export function DesktopSidebar({ session, className }: { session: Session | null
         {(hasAccess('/overtime-extra-duty') ||
           hasAccess('/overtime-night') ||
           hasAccess('/overtime-overnight') ||
-          hasAccess('/overtime-extra-time') ||
-          hasAccess('/overtime-day-off-ph-shift') ||
-          hasAccess('/overtime-extra-shift-normal') ||
           hasAccess('/overtime-requests')) && (
           <SidebarGroup label="Overtime Management">
             <SidebarCollapsible
               label="Overtime"
               icon={<Clock className="h-5 w-5" />}
-              paths={["/overtime-extra-duty", "/overtime-night", "/overtime-overnight", "/overtime-extra-time", "/overtime-day-off-ph-shift", "/overtime-extra-shift-normal", "/overtime-requests"]}
+              paths={["/overtime-requests", "/overtime-extra-duty", "/overtime-night", "/overtime-overnight"]}
               allExpanded={allExpanded}
             >
+              {hasAccess("/overtime-requests") && (
+                <NavLink href="/overtime-requests" label="OT Requests" icon={<Clock className="h-5 w-5" />} />
+              )}
               {hasAccess("/overtime-extra-duty") && (
                 <NavLink href="/overtime-extra-duty" label="Extra Duty OT" icon={<FilePlus2 className="h-5 w-5" />} />
               )}
@@ -455,18 +453,6 @@ export function DesktopSidebar({ session, className }: { session: Session | null
               )}
               {hasAccess("/overtime-overnight") && (
                 <NavLink href="/overtime-overnight" label="Overnight OT" icon={<MoonStar className="h-5 w-5" />} />
-              )}
-              {hasAccess("/overtime-extra-time") && (
-                <NavLink href="/overtime-extra-time" label="Extra Time" icon={<FilePlus2 className="h-5 w-5" />} />
-              )}
-              {hasAccess("/overtime-day-off-ph-shift") && (
-                <NavLink href="/overtime-day-off-ph-shift" label="Day Off / PH Shift" icon={<CalendarOff className="h-5 w-5" />} />
-              )}
-              {hasAccess("/overtime-extra-shift-normal") && (
-                <NavLink href="/overtime-extra-shift-normal" label="Extra Shift Normal" icon={<CalendarPlus className="h-5 w-5" />} />
-              )}
-              {hasAccess("/overtime-requests") && (
-                <NavLink href="/overtime-requests" label="OT Requests" icon={<Clock className="h-5 w-5" />} />
               )}
             </SidebarCollapsible>
           </SidebarGroup>

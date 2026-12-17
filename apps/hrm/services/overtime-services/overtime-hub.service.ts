@@ -5,9 +5,9 @@ import { toColomboDateIso } from '@/lib/helpers/attendance/attendance-timezone.h
 import { formatOvertimeDateTime } from '@/services/overtime-services/overtime-shared';
 import type {
   GetOvertimeHubParams,
-  OvertimeFormKind,
   OvertimeHubItem,
-  OvertimeHubSummary
+  OvertimeHubSummary,
+  RosterOtReviewKind
 } from '@/types/overtime';
 
 type HubSourceRow = {
@@ -26,7 +26,7 @@ type HubSourceRow = {
   decisionComment: string | null;
   createdAt: Date;
   updatedAt: Date;
-  kind: OvertimeFormKind;
+  kind: RosterOtReviewKind;
 };
 
 type HubWhere = {
@@ -93,6 +93,7 @@ function toHubRows(
     staffCode: string;
     staffName: string;
     roster: string;
+    department?: string;
     shiftDate: Date;
     hours: number;
     comment: string | null;
@@ -103,7 +104,7 @@ function toHubRows(
     createdAt: Date;
     updatedAt: Date;
   }>,
-  kind: OvertimeFormKind
+  kind: RosterOtReviewKind
 ): HubSourceRow[] {
   return rows.map((row) => ({
     id: row.id,
@@ -111,7 +112,7 @@ function toHubRows(
     staffId: row.staffId,
     staffCode: row.staffCode,
     staffName: row.staffName,
-    departmentOrRoster: row.roster,
+    departmentOrRoster: row.roster || row.department || '',
     shiftDate: row.shiftDate,
     hours: row.hours,
     reason: row.comment,
@@ -126,7 +127,7 @@ function toHubRows(
 }
 
 /**
- * OT Requests hub — filtered union of Extra Time, Day Off/PH, Extra Shift.
+ * OT Requests hub — filtered union of Extra Duty, Night, and Overnight claims.
  * Mongo has no cross-collection UNION; filter each source in DB, then merge/page.
  */
 export async function getOvertimeHubItems(
@@ -157,25 +158,25 @@ export async function getOvertimeHubItems(
     const skip = (pageNumber - 1) * pageSize;
     const where = buildHubWhere(params);
     const kind = (params.kind ?? 'all').trim().toLowerCase();
-    const includeExtraTime = kind === 'all' || kind === 'extra_time';
-    const includeDayOff = kind === 'all' || kind === 'day_off_ph';
-    const includeExtraShift = kind === 'all' || kind === 'extra_shift_normal';
+    const includeExtraDuty = kind === 'all' || kind === 'extra_duty';
+    const includeNight = kind === 'all' || kind === 'night_ot';
+    const includeOvernight = kind === 'all' || kind === 'overnight_ot';
 
-    const [extraTime, dayOffPh, extraShift] = await Promise.all([
-      includeExtraTime
-        ? prisma.overtimeExtraTime.findMany({
+    const [extraDuty, night, overnight] = await Promise.all([
+      includeExtraDuty
+        ? prisma.overtimeExtraDuty.findMany({
             where,
             orderBy: [{ createdAt: 'desc' }]
           })
         : Promise.resolve([]),
-      includeDayOff
-        ? prisma.overtimeDayOffPh.findMany({
+      includeNight
+        ? prisma.overtimeNight.findMany({
             where,
             orderBy: [{ createdAt: 'desc' }]
           })
         : Promise.resolve([]),
-      includeExtraShift
-        ? prisma.overtimeExtraShiftNormal.findMany({
+      includeOvernight
+        ? prisma.overtimeOvernight.findMany({
             where,
             orderBy: [{ createdAt: 'desc' }]
           })
@@ -183,9 +184,9 @@ export async function getOvertimeHubItems(
     ]);
 
     const merged: HubSourceRow[] = [
-      ...toHubRows(extraTime, 'extra_time'),
-      ...toHubRows(dayOffPh, 'day_off_ph'),
-      ...toHubRows(extraShift, 'extra_shift_normal')
+      ...toHubRows(extraDuty, 'extra_duty'),
+      ...toHubRows(night, 'night_ot'),
+      ...toHubRows(overnight, 'overnight_ot')
     ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 
     const totalRecords = merged.length;
@@ -227,49 +228,49 @@ export async function getOvertimeHubSummary(): Promise<{
     };
 
     const [
-      pendingExtraTime,
-      pendingDayOff,
-      pendingExtraShift,
-      approvedMonthExtraTime,
-      approvedMonthDayOff,
-      approvedMonthExtraShift,
-      hoursExtraTime,
-      hoursDayOff,
-      hoursExtraShift
+      pendingExtraDuty,
+      pendingNight,
+      pendingOvernight,
+      approvedMonthExtraDuty,
+      approvedMonthNight,
+      approvedMonthOvernight,
+      hoursExtraDuty,
+      hoursNight,
+      hoursOvernight
     ] = await Promise.all([
-      prisma.overtimeExtraTime.count({ where: { status: 'pending' } }),
-      prisma.overtimeDayOffPh.count({ where: { status: 'pending' } }),
-      prisma.overtimeExtraShiftNormal.count({ where: { status: 'pending' } }),
-      prisma.overtimeExtraTime.count({ where: approvedMonthWhere }),
-      prisma.overtimeDayOffPh.count({ where: approvedMonthWhere }),
-      prisma.overtimeExtraShiftNormal.count({ where: approvedMonthWhere }),
-      prisma.overtimeExtraTime.aggregate({
+      prisma.overtimeExtraDuty.count({ where: { status: 'pending' } }),
+      prisma.overtimeNight.count({ where: { status: 'pending' } }),
+      prisma.overtimeOvernight.count({ where: { status: 'pending' } }),
+      prisma.overtimeExtraDuty.count({ where: approvedMonthWhere }),
+      prisma.overtimeNight.count({ where: approvedMonthWhere }),
+      prisma.overtimeOvernight.count({ where: approvedMonthWhere }),
+      prisma.overtimeExtraDuty.aggregate({
         where: { status: 'approved' },
         _sum: { hours: true }
       }),
-      prisma.overtimeDayOffPh.aggregate({
+      prisma.overtimeNight.aggregate({
         where: { status: 'approved' },
         _sum: { hours: true }
       }),
-      prisma.overtimeExtraShiftNormal.aggregate({
+      prisma.overtimeOvernight.aggregate({
         where: { status: 'approved' },
         _sum: { hours: true }
       })
     ]);
 
     const totalHours =
-      (hoursExtraTime._sum.hours ?? 0) +
-      (hoursDayOff._sum.hours ?? 0) +
-      (hoursExtraShift._sum.hours ?? 0);
+      (hoursExtraDuty._sum.hours ?? 0) +
+      (hoursNight._sum.hours ?? 0) +
+      (hoursOvernight._sum.hours ?? 0);
 
     return {
       success: true,
       data: {
-        pending: pendingExtraTime + pendingDayOff + pendingExtraShift,
+        pending: pendingExtraDuty + pendingNight + pendingOvernight,
         approvedMonth:
-          approvedMonthExtraTime +
-          approvedMonthDayOff +
-          approvedMonthExtraShift,
+          approvedMonthExtraDuty +
+          approvedMonthNight +
+          approvedMonthOvernight,
         totalHours: Math.round(totalHours * 100) / 100,
         costLabel: '—'
       }

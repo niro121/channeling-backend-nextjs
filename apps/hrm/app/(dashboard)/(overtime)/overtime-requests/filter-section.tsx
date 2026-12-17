@@ -23,7 +23,7 @@ const STATUS_OPTIONS = [
 ];
 
 const KIND_OPTIONS = [
-  { id: 'all', name: 'All form types' },
+  { id: 'all', name: 'All sources' },
   ...OVERTIME_HUB_KIND_FILTER_OPTIONS
 ];
 
@@ -98,9 +98,9 @@ export default function OvertimeHubFilterSection({
             />
           </div>
           <div className="space-y-2">
-            <Label className={fieldLabelClassName}>Form type</Label>
+            <Label className={fieldLabelClassName}>Source</Label>
             <Selector
-              label="All form types"
+              label="All sources"
               options={KIND_OPTIONS}
               value={values.kind}
               defaultValue="all"

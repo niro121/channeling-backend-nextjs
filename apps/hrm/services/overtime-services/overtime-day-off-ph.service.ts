@@ -268,145 +268,15 @@ export async function createDayOffPhRecord(
   message?: string;
   error?: { message?: string; issues?: Record<string, string[]> };
 }> {
-  try {
-    const parsed = dayOffPhPayloadSchema.safeParse(payload);
-    if (!parsed.success) {
-      return {
-        success: false,
-        error: {
-          message: 'Validation failed',
-          issues: parsed.error.flatten().fieldErrors as Record<string, string[]>
-        }
-      };
+  void payload;
+  void user;
+  return {
+    success: false,
+    error: {
+      message:
+        'Day Off / PH overtime forms are closed. Public Holiday Shifts owns holiday pay.'
     }
-
-    const data = parsed.data;
-    const auditUser = toAuditUser(user);
-
-    const staff = await prisma.staff.findUnique({
-      where: { id: data.staffId },
-      select: {
-        id: true,
-        code: true,
-        name: true,
-        employmentDetails: true
-      }
-    });
-
-    if (!staff) {
-      return {
-        success: false,
-        error: {
-          message: 'Staff not found',
-          issues: { staffId: ['Selected staff was not found'] }
-        }
-      };
-    }
-
-    const linked = await resolveOptionalAllocation({
-      rosterAllocationId: data.rosterAllocationId,
-      staffId: data.staffId,
-      shiftDate: data.shiftDate
-    });
-    if (!linked.ok) {
-      return {
-        success: false,
-        error: { message: linked.message, issues: linked.issues }
-      };
-    }
-
-    if (data.holidayId) {
-      const holiday = await prisma.holidayCalendar.findUnique({
-        where: { id: data.holidayId },
-        select: { id: true }
-      });
-      if (!holiday) {
-        return {
-          success: false,
-          error: {
-            message: 'Holiday not found',
-            issues: { holidayId: ['Selected holiday was not found'] }
-          }
-        };
-      }
-    }
-
-    const prefix =
-      data.shiftType === 'PH' ? PH_SHIFT_CODE_PREFIX : DAY_OFF_CODE_PREFIX;
-    const generated = await generateRecordCode(prefix);
-    if (!generated.success) {
-      return {
-        success: false,
-        error: { message: 'Unable to generate form number' }
-      };
-    }
-
-    const approverName = await resolveApproverName(data.approverId);
-    if (data.approverId && !approverName) {
-      return {
-        success: false,
-        error: {
-          message: 'Approver not found',
-          issues: { approverId: ['Selected approver was not found'] }
-        }
-      };
-    }
-
-    const hours = computeOvertimeHours(data.fromAt, data.toAt);
-    const holidayId =
-      data.shiftType === 'PH' ? data.holidayId?.trim() || null : null;
-    const shiftStart =
-      data.shiftStart?.trim() || linked.allocation?.shiftStart || '';
-    const shiftEnd =
-      data.shiftEnd?.trim() || linked.allocation?.shiftEnd || '';
-
-    const record = await prisma.overtimeDayOffPh.create({
-      data: {
-        formNumber: generated.code,
-        staffId: data.staffId,
-        staffCode: staff.code,
-        staffName: staff.name,
-        roster: linked.allocation?.roster || staffRosterSnapshot(staff),
-        shiftType: data.shiftType,
-        shiftDate: data.shiftDate,
-        rosterAllocationId: linked.allocation?.id ?? null,
-        holidayId,
-        shiftStart,
-        shiftEnd,
-        fromAt: data.fromAt,
-        toAt: data.toAt,
-        hours,
-        approverId: data.approverId || null,
-        approverName,
-        approvedDate: data.approvedDate ?? null,
-        status: 'pending',
-        comment: data.comment ?? null,
-        ...(auditUser?.id && {
-          createdBy: auditUser.id,
-          updatedBy: auditUser.id
-        })
-      },
-      include: dayOffPhInclude
-    });
-
-    return {
-      success: true,
-      data: mapDayOffPhRecord(record),
-      message: 'Day Off / PH form created successfully'
-    };
-  } catch (error: any) {
-    console.error('createDayOffPhRecord error:', error);
-    if (error.code === 'P2002') {
-      return {
-        success: false,
-        error: { message: 'Form number already exists. Please try again.' }
-      };
-    }
-    return {
-      success: false,
-      error: { message: error.message || 'Failed to create Day Off / PH form' }
-    };
-  }
+  };
 }
 
 export async function updateDayOffPhRecord(

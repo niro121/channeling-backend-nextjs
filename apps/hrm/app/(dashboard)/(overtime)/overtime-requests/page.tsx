@@ -93,7 +93,7 @@ export default async function OvertimeRequestsPage({
     <div className="space-y-6">
       <CommonManagerHeader
         title="Overtime"
-        description="OT requests, additional duty forms and approvals"
+        description="Confirm roster overtime hours from Extra Duty, Night, and Overnight."
         actions={<OvertimeHeaderActions />}
       />
 

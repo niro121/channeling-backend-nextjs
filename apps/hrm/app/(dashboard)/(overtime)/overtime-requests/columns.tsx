@@ -4,10 +4,10 @@ import { ColumnDef } from '@tanstack/react-table';
 import { Badge } from '@archmage/ui';
 import { formatDateTime } from '@/lib/utils/date';
 import {
-  OVERTIME_FORM_KIND_LABELS,
-  type OvertimeFormKind,
+  ROSTER_OT_REVIEW_KIND_LABELS,
   type OvertimeHubItem,
-  type OvertimeStatus
+  type OvertimeStatus,
+  type RosterOtReviewKind
 } from '@/types/overtime';
 import OvertimeRecordActions from './record-actions';
 
@@ -25,15 +25,19 @@ export const overtimeRequestColumns: ColumnDef<OvertimeHubItem>[] = [
     accessorKey: 'formNumber',
     header: 'Form',
     cell: ({ row }) => (
-      <div className="flex min-w-0 flex-col">
-        <span className="font-medium text-foreground">
-          {row.original.formNumber}
-        </span>
-        <span className="text-xs text-muted-foreground">
-          {OVERTIME_FORM_KIND_LABELS[row.original.kind as OvertimeFormKind] ??
-            row.original.kind}
-        </span>
-      </div>
+      <span className="whitespace-nowrap font-medium text-foreground">
+        {row.original.formNumber}
+      </span>
+    )
+  },
+  {
+    accessorKey: 'kind',
+    header: 'Source',
+    cell: ({ row }) => (
+      <span>
+        {ROSTER_OT_REVIEW_KIND_LABELS[row.original.kind as RosterOtReviewKind] ??
+          row.original.kind}
+      </span>
     )
   },
   {

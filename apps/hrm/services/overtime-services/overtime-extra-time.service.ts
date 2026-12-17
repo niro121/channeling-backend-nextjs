@@ -277,127 +277,15 @@ export async function createExtraTimeRecord(
   message?: string;
   error?: { message?: string; issues?: Record<string, string[]> };
 }> {
-  try {
-    const parsed = extraTimePayloadSchema.safeParse(payload);
-    if (!parsed.success) {
-      return {
-        success: false,
-        error: {
-          message: 'Validation failed',
-          issues: parsed.error.flatten().fieldErrors as Record<string, string[]>
-        }
-      };
+  void payload;
+  void user;
+  return {
+    success: false,
+    error: {
+      message:
+        'Extra Time forms are closed. Record overtime on Extra Duty OT, Night OT, or Overnight OT.'
     }
-
-    const data = parsed.data;
-    const auditUser = toAuditUser(user);
-
-    const staff = await prisma.staff.findUnique({
-      where: { id: data.staffId },
-      select: {
-        id: true,
-        code: true,
-        name: true,
-        employmentDetails: true
-      }
-    });
-
-    if (!staff) {
-      return {
-        success: false,
-        error: {
-          message: 'Staff not found',
-          issues: { staffId: ['Selected staff was not found'] }
-        }
-      };
-    }
-
-    const linked = await resolveLinkedAllocation({
-      rosterAllocationId: data.rosterAllocationId,
-      staffId: data.staffId,
-      shiftDate: data.shiftDate
-    });
-    if (!linked.ok) {
-      return {
-        success: false,
-        error: { message: linked.message, issues: linked.issues }
-      };
-    }
-
-    const generated = await generateRecordCode(EXTRA_TIME_CODE_PREFIX);
-    if (!generated.success) {
-      return {
-        success: false,
-        error: { message: 'Unable to generate form number' }
-      };
-    }
-
-    const approverName = await resolveApproverName(data.approverId);
-    if (data.approverId && !approverName) {
-      return {
-        success: false,
-        error: {
-          message: 'Approver not found',
-          issues: { approverId: ['Selected approver was not found'] }
-        }
-      };
-    }
-
-    const hours = computeOvertimeHours(data.fromAt, data.toAt);
-    const shiftLabel =
-      data.shiftLabel?.trim() || linked.allocation.shiftLabel;
-    const shiftStart =
-      data.shiftStart?.trim() || linked.allocation.shiftStart;
-    const shiftEnd = data.shiftEnd?.trim() || linked.allocation.shiftEnd;
-
-    const record = await prisma.overtimeExtraTime.create({
-      data: {
-        formNumber: generated.code,
-        staffId: data.staffId,
-        staffCode: staff.code,
-        staffName: staff.name,
-        roster: linked.allocation.roster || staffRosterSnapshot(staff),
-        shiftDate: data.shiftDate,
-        rosterAllocationId: linked.allocation.id,
-        shiftId: data.shiftId ?? linked.allocation.shiftTypeId,
-        shiftTypeId: data.shiftTypeId || linked.allocation.shiftTypeId,
-        shiftLabel,
-        shiftStart,
-        shiftEnd,
-        timeType: data.timeType,
-        fromAt: data.fromAt,
-        toAt: data.toAt,
-        hours,
-        approverId: data.approverId || null,
-        approverName,
-        status: 'pending',
-        comment: data.comment ?? null,
-        ...(auditUser?.id && {
-          createdBy: auditUser.id,
-          updatedBy: auditUser.id
-        })
-      },
-      include: extraTimeInclude
-    });
-
-    return {
-      success: true,
-      data: mapExtraTimeRecord(record),
-      message: 'Extra time form created successfully'
-    };
-  } catch (error: any) {
-    console.error('createExtraTimeRecord error:', error);
-    if (error.code === 'P2002') {
-      return {
-        success: false,
-        error: { message: 'Form number already exists. Please try again.' }
-      };
-    }
-    return {
-      success: false,
-      error: { message: error.message || 'Failed to create extra time form' }
-    };
-  }
+  };
 }
 
 export async function updateExtraTimeRecord(

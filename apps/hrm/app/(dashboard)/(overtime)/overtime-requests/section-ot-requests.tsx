@@ -24,7 +24,7 @@ export default function SectionOtRequests({
     >
       <CommonDataTable
         heading="OT Requests"
-        subHeading="Overtime forms across Extra Time, Day Off / PH, and Extra Shift."
+        subHeading="Approved and pending hours from Extra Duty OT, Night OT, and Overnight OT."
         columns={overtimeRequestColumns}
         data={items}
         rowCount={totalRecords ?? items.length}

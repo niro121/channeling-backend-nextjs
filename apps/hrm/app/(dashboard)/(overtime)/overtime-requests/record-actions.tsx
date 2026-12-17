@@ -18,9 +18,9 @@ import {
   useToast
 } from '@archmage/ui';
 import { usePermissions } from '@/components/hooks/use-permissions';
-import { decideDayOffPhAction } from '@/app/actions/overtime-actions/overtime-day-off-ph.actions';
-import { decideExtraShiftNormalAction } from '@/app/actions/overtime-actions/overtime-extra-shift-normal.actions';
-import { decideExtraTimeAction } from '@/app/actions/overtime-actions/overtime-extra-time.actions';
+import { decideExtraDutyAction } from '@/app/actions/overtime-actions/overtime-extra-duty.actions';
+import { decideNightOtAction } from '@/app/actions/overtime-actions/overtime-night.actions';
+import { decideOvernightOtAction } from '@/app/actions/overtime-actions/overtime-overnight.actions';
 import { buttonStyles } from '@/lib/utils/common-styles';
 import type { OvertimeDecision, OvertimeHubItem } from '@/types/overtime';
 
@@ -55,7 +55,7 @@ export default function OvertimeRecordActions({
       toast({
         variant: 'destructive',
         title: 'Comment required',
-        description: 'Add a decision comment before rejecting.'
+        description: 'Add a decision comment before rejecting or cancelling.'
       });
       return;
     }
@@ -68,18 +68,15 @@ export default function OvertimeRecordActions({
     try {
       setLoading(true);
       const result =
-        record.kind === 'extra_time'
-          ? await decideExtraTimeAction(record.id, payload)
-          : record.kind === 'day_off_ph'
-            ? await decideDayOffPhAction(record.id, payload)
-            : record.kind === 'extra_shift_normal'
-              ? await decideExtraShiftNormalAction(record.id, payload)
+        record.kind === 'extra_duty'
+          ? await decideExtraDutyAction(record.id, payload)
+          : record.kind === 'night_ot'
+            ? await decideNightOtAction(record.id, payload)
+            : record.kind === 'overnight_ot'
+              ? await decideOvernightOtAction(record.id, payload)
               : {
                   isError: true,
-                  errors: {
-                    message:
-                      'Approval for this form type will be wired in a later phase.'
-                  }
+                  errors: { message: 'This overtime source cannot be decided here.' }
                 };
 
       if (result.isError) {
@@ -150,20 +147,39 @@ export default function OvertimeRecordActions({
         >
           <Check className="h-4 w-4" />
         </Button>
+        {isPending ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="h-8 px-2 text-xs"
+            disabled={loading}
+            onClick={() => {
+              setDecisionComment('');
+              setDecision('cancel');
+            }}
+          >
+            Cancel
+          </Button>
+        ) : null}
       </div>
 
       <AlertDialog
-        open={decision === 'reject'}
+        open={decision === 'reject' || decision === 'cancel'}
         onOpenChange={(open) => {
           if (!open && !loading) closeDialog();
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Reject overtime request?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {decision === 'cancel'
+                ? 'Cancel overtime request?'
+                : 'Reject overtime request?'}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              This will reject {record.formNumber} for {record.staffName} (
-              {record.hours}h).
+              This will {decision === 'cancel' ? 'cancel' : 'reject'}{' '}
+              {record.formNumber} for {record.staffName} ({record.hours}h). The
+              hour amount stays the roster figure.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-2 py-2">
@@ -198,7 +214,7 @@ export default function OvertimeRecordActions({
                 void handleContinue();
               }}
             >
-              Reject
+              {decision === 'cancel' ? 'Cancel form' : 'Reject'}
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
             </AlertDialogAction>
           </AlertDialogFooter>
