@@ -18,6 +18,7 @@ const PATH_NAMES = [
   { path: 'leave-application', name: 'Leave Application' },
   { path: 'overtime-requests', name: 'OT Requests' },
   { path: 'overtime-extra-duty', name: 'Extra Duty OT' },
+  { path: 'overtime-night', name: 'Night OT' },
   { path: 'overtime-extra-time', name: 'Extra Time Forms' },
   { path: 'overtime-day-off-ph-shift', name: 'Day Off / PH Shift' },
   { path: 'overtime-extra-shift-normal', name: 'Extra Shift Normal' },

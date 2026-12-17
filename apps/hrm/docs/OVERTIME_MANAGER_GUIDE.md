@@ -4,7 +4,7 @@ Guidance for building overtime (OT) features in `apps/hrm`.
 Use with `HRM_DEVELOPMENT_GUIDELINES.md` (layered architecture) and `PERMISSION_FLOW.md` (Auth User Group grants).
 Leave is the reference module — see `LEAVE_MANAGER_GUIDE.md`.
 
-**Status:** Roster OT review contract locked (step 2). Extra Time, Day Off/PH, and Extra Shift Normal stay live until the new registers replace them.
+**Status:** Extra Duty OT and Night OT registers are live. Overnight OT, then hub and navigation cutover, are still ahead. Extra Time, Day Off/PH, and Extra Shift Normal stay live until that cutover.
 **Build path:** UI first (done), then **Types/Zod → Service → Actions → wire UI**.
 Pages must not call Prisma. No business rules in components.
 
@@ -47,9 +47,9 @@ Remaining build after this lock: Prisma models for the three claims, a shared ro
 | `/overtime-day-off-ph-shift` | `overtime-requests` | Legacy Day Off / PH. Leaves this group at cutover |
 | `/overtime-extra-shift-normal` | `overtime-requests` | Legacy Extra Shift Normal. Becomes Extra Duty OT at cutover |
 
-The locked target routes are in the architecture table above (`/overtime-extra-duty`, `/overtime-night`, `/overtime-overnight`). Do not register those routes until their registers exist.
+`/overtime-extra-duty` and `/overtime-night` are registered. Do not register `/overtime-overnight` until that register exists.
 
-Sidebar: **Overtime Management → Overtime** collapsible in `desktop-sidebar.tsx` (OT Requests, Extra Time, Day Off / PH Shift, Extra Shift Normal).
+Sidebar: **Overtime Management → Overtime** collapsible in `desktop-sidebar.tsx` (Extra Duty OT, Night OT, Extra Time, Day Off / PH Shift, Extra Shift Normal, OT Requests).
 
 Same resource grant covers all overtime form routes. **New OT Request** on the dashboard links to `/overtime-extra-time`.
 
