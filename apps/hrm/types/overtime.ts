@@ -140,7 +140,7 @@ export type OvertimeDecisionPayload = {
   approverId?: string | null;
 };
 
-/** Allocation snapshot returned by Process Staff Shift (Phase 1 wiring). */
+/** Allocation snapshot returned by the roster OT loader. */
 export type OvertimeProcessShiftDuty = {
   rosterAllocationId: string;
   shiftTypeId: string;
@@ -149,6 +149,9 @@ export type OvertimeProcessShiftDuty = {
   shiftEnd: string;
   hours: number;
   otHours: number;
+  nightOt: number;
+  isNightShift: boolean;
+  isOvernight: boolean;
   roster: string;
   department: string;
   unit: string;
@@ -157,6 +160,8 @@ export type OvertimeProcessShiftDuty = {
   holidayId: string | null;
   holidayName: string | null;
   status: string;
+  /** Which review register owns this duty. Null when it has no OT hours to confirm. */
+  reviewKind: RosterOtReviewKind | null;
 };
 
 export type OvertimeProcessStaffShiftResult = {

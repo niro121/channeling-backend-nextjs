@@ -8,6 +8,7 @@ import {
 import { findApprovedLeaveForDuty } from '@/lib/helpers/roster/leave-roster-soft-warn.helper';
 import { isWeeklyOffOnCivilDay } from '@/lib/helpers/roster/roster-day-rules';
 import { findCoveringStandingAssignments } from '@/lib/helpers/roster/weekly-off-soft-warn.helper';
+import { rosterOtReviewKindForDuty } from '@/lib/helpers/overtime/roster-ot-review.helper';
 import { getCalendarHolidayOnDate } from '@/services/roster-services/holiday-duty-rule';
 import type {
   OvertimeProcessShiftDuty,
@@ -30,8 +31,9 @@ function formatShiftLabel(shiftType: {
 }
 
 /**
- * Process Staff Shift — load roster duties for Extra Time / later OT forms.
- * Snapshot-only; does not mutate roster.
+ * Shared roster OT loader. Published and amended duties for one staff member
+ * and civil date. Snapshot-only; does not mutate the roster.
+ * Registers filter `reviewKind` (extra duty, night OT, overnight OT).
  */
 export async function processStaffShiftForOvertime(params: {
   staffId: string;
@@ -88,7 +90,9 @@ export async function processStaffShiftForOvertime(params: {
               code: true,
               name: true,
               startTime: true,
-              endTime: true
+              endTime: true,
+              isNightShift: true,
+              isOvernight: true
             }
           },
           holiday: { select: { id: true, name: true } }
@@ -107,7 +111,7 @@ export async function processStaffShiftForOvertime(params: {
     const duties: OvertimeProcessShiftDuty[] = rows.map((row) => {
       const startTime = row.shiftType?.startTime?.trim() ?? '';
       const endTime = row.shiftType?.endTime?.trim() ?? '';
-      return {
+      const duty = {
         rosterAllocationId: row.id,
         shiftTypeId: row.shiftTypeId,
         shiftLabel: formatShiftLabel({
@@ -120,6 +124,9 @@ export async function processStaffShiftForOvertime(params: {
         shiftEnd: endTime,
         hours: Number(row.hours ?? 0),
         otHours: Number(row.otHours ?? 0),
+        nightOt: Number(row.nightOt ?? 0),
+        isNightShift: Boolean(row.shiftType?.isNightShift),
+        isOvernight: Boolean(row.shiftType?.isOvernight),
         roster: row.roster ?? '',
         department: row.department ?? '',
         unit: row.unit ?? '',
@@ -128,6 +135,10 @@ export async function processStaffShiftForOvertime(params: {
         holidayId: row.holidayId ?? row.holiday?.id ?? null,
         holidayName: row.holiday?.name ?? null,
         status: row.status ?? ''
+      };
+      return {
+        ...duty,
+        reviewKind: rosterOtReviewKindForDuty(duty)
       };
     });
 
