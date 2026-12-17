@@ -174,6 +174,9 @@ model Staff {
   overtimeExtraTimes OvertimeExtraTime[]
   overtimeDayOffPhs OvertimeDayOffPh[]
   overtimeExtraShiftNormals OvertimeExtraShiftNormal[]
+  overtimeExtraDuties OvertimeExtraDuty[]
+  overtimeNights OvertimeNight[]
+  overtimeOvernights OvertimeOvernight[]
   shiftAssignments StaffShiftAssignment[]
   rosterAllocations RosterAllocation[]
   rosterAmendments RosterAmendment[]
@@ -346,13 +349,16 @@ model LeaveApplication {
 /* ---------------------------------
 OVERTIME
 Payable claims (approved forms) — not roster planning.
-RosterAllocation.otHours / sendToPayroll remain operational;
-payroll should consume approved OT form rows.
-OT Requests UI is the approval hub over these collections.
-OvertimeRequest is an optional generic free-text claim (not a parent).
-rosterAllocationId is a soft link (no Prisma relation) — pending OT guarded in services.
-shiftTypeId / holidayId use Prisma relations + Restrict (stable masters).
-Open-claim uniqueness is enforced in services later, not via @@unique.
+Legacy collections (OvertimeRequest, OvertimeExtraTime, OvertimeDayOffPh,
+OvertimeExtraShiftNormal) stay until the review registers replace those screens.
+Roster OT review claims copy hours from the roster row:
+  OvertimeExtraDuty   ← RosterAllocation.otHours when allocationSource = extra
+  OvertimeNight       ← RosterAllocation.nightOt
+  OvertimeOvernight   ← RosterAllocation.otHours on an overnight shift
+Allowances and sendToPayroll stay on Night, Overnight, and Public Holiday Shifts.
+rosterAllocationId is a soft link (no Prisma relation).
+One pending or approved review claim per allocation is a service rule, not @@unique.
+shiftTypeId uses Prisma relations + Restrict (stable masters).
 --------------------------------- */
 
 model OvertimeRequest {
@@ -530,6 +536,138 @@ model OvertimeExtraShiftNormal {
   @@index([createdAt(sort: Desc)])
 }
 
+/// Extra Duty OT. Hours are copied from RosterAllocation.otHours.
+model OvertimeExtraDuty {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  formNumber   String   @unique
+  staffId      String   @db.ObjectId
+  staffCode    String
+  staffName    String
+  roster       String   @default("")
+  department   String   @default("")
+  shiftDate    DateTime
+  /// Soft link to RosterAllocation.id. Required. No Prisma relation.
+  rosterAllocationId String @db.ObjectId
+  shiftTypeId  String?  @db.ObjectId
+  shiftLabel   String   @default("")
+  shiftStart   String   @default("")
+  shiftEnd     String   @default("")
+  /// Copied from the roster extra-duty otHours. Not accepted from the client.
+  hours        Float    @default(0)
+  /// Auth User.id of the approver (no cross-DB Prisma relation).
+  approverId   String?  @db.ObjectId
+  approverName String?
+  approvedAt   DateTime?
+  status       String   @default("pending") // pending | approved | rejected | cancelled
+  comment      String?
+  /// Approve note or reject/cancel reason (hub workflow).
+  decisionComment String?
+
+  staff Staff @relation(fields: [staffId], references: [id])
+  shiftType ShiftType? @relation(fields: [shiftTypeId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId // Auth User.id
+  updatedBy String?  @db.ObjectId // Auth User.id
+
+  @@index([staffId])
+  @@index([status])
+  @@index([approverId])
+  @@index([staffId, shiftDate])
+  @@index([rosterAllocationId])
+  @@index([shiftTypeId])
+  @@index([createdAt(sort: Desc)])
+}
+
+/// Night OT. Hours are copied from RosterAllocation.nightOt.
+model OvertimeNight {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  formNumber   String   @unique
+  staffId      String   @db.ObjectId
+  staffCode    String
+  staffName    String
+  roster       String   @default("")
+  department   String   @default("")
+  shiftDate    DateTime
+  /// Soft link to RosterAllocation.id. Required. No Prisma relation.
+  rosterAllocationId String @db.ObjectId
+  shiftTypeId  String?  @db.ObjectId
+  shiftLabel   String   @default("")
+  shiftStart   String   @default("")
+  shiftEnd     String   @default("")
+  /// Copied from the roster nightOt. Not accepted from the client.
+  hours        Float    @default(0)
+  /// Auth User.id of the approver (no cross-DB Prisma relation).
+  approverId   String?  @db.ObjectId
+  approverName String?
+  approvedAt   DateTime?
+  status       String   @default("pending") // pending | approved | rejected | cancelled
+  comment      String?
+  /// Approve note or reject/cancel reason (hub workflow).
+  decisionComment String?
+
+  staff Staff @relation(fields: [staffId], references: [id])
+  shiftType ShiftType? @relation(fields: [shiftTypeId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId // Auth User.id
+  updatedBy String?  @db.ObjectId // Auth User.id
+
+  @@index([staffId])
+  @@index([status])
+  @@index([approverId])
+  @@index([staffId, shiftDate])
+  @@index([rosterAllocationId])
+  @@index([shiftTypeId])
+  @@index([createdAt(sort: Desc)])
+}
+
+/// Overnight OT. Hours are copied from RosterAllocation.otHours on an overnight shift.
+model OvertimeOvernight {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  formNumber   String   @unique
+  staffId      String   @db.ObjectId
+  staffCode    String
+  staffName    String
+  roster       String   @default("")
+  department   String   @default("")
+  shiftDate    DateTime
+  /// Soft link to RosterAllocation.id. Required. No Prisma relation.
+  rosterAllocationId String @db.ObjectId
+  shiftTypeId  String?  @db.ObjectId
+  shiftLabel   String   @default("")
+  shiftStart   String   @default("")
+  shiftEnd     String   @default("")
+  /// Copied from the roster overnight otHours. Not accepted from the client.
+  hours        Float    @default(0)
+  /// Auth User.id of the approver (no cross-DB Prisma relation).
+  approverId   String?  @db.ObjectId
+  approverName String?
+  approvedAt   DateTime?
+  status       String   @default("pending") // pending | approved | rejected | cancelled
+  comment      String?
+  /// Approve note or reject/cancel reason (hub workflow).
+  decisionComment String?
+
+  staff Staff @relation(fields: [staffId], references: [id])
+  shiftType ShiftType? @relation(fields: [shiftTypeId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId // Auth User.id
+  updatedBy String?  @db.ObjectId // Auth User.id
+
+  @@index([staffId])
+  @@index([status])
+  @@index([approverId])
+  @@index([staffId, shiftDate])
+  @@index([rosterAllocationId])
+  @@index([shiftTypeId])
+  @@index([createdAt(sort: Desc)])
+}
+
 /* ---------------------------------
 ROSTER & SHIFTS
 Six collections only. Duty / Night / Overnight / Public Holiday are
@@ -562,6 +700,9 @@ model ShiftType {
   amendmentAmendments  RosterAmendment[]      @relation("AmendmentAmendedShift")
   overtimeExtraTimes          OvertimeExtraTime[]
   overtimeExtraShiftNormals   OvertimeExtraShiftNormal[]
+  overtimeExtraDuties         OvertimeExtraDuty[]
+  overtimeNights              OvertimeNight[]
+  overtimeOvernights          OvertimeOvernight[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

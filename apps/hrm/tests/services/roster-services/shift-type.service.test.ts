@@ -9,6 +9,9 @@ const {
   amendmentFindMany,
   overtimeExtraTimeFindMany,
   overtimeExtraShiftFindMany,
+  overtimeExtraDutyFindMany,
+  overtimeNightFindMany,
+  overtimeOvernightFindMany,
   timeframePolicyFindUnique
 } = vi.hoisted(() => ({
   findUnique: vi.fn(),
@@ -19,6 +22,9 @@ const {
   amendmentFindMany: vi.fn(),
   overtimeExtraTimeFindMany: vi.fn(),
   overtimeExtraShiftFindMany: vi.fn(),
+  overtimeExtraDutyFindMany: vi.fn(),
+  overtimeNightFindMany: vi.fn(),
+  overtimeOvernightFindMany: vi.fn(),
   timeframePolicyFindUnique: vi.fn()
 }));
 
@@ -30,6 +36,9 @@ vi.mock('@/lib/prisma', () => ({
     rosterAmendment: { findMany: amendmentFindMany },
     overtimeExtraTime: { findMany: overtimeExtraTimeFindMany },
     overtimeExtraShiftNormal: { findMany: overtimeExtraShiftFindMany },
+    overtimeExtraDuty: { findMany: overtimeExtraDutyFindMany },
+    overtimeNight: { findMany: overtimeNightFindMany },
+    overtimeOvernight: { findMany: overtimeOvernightFindMany },
     // getActiveTimeframeSettings: no stored row -> code defaults.
     hrmTimeframePolicy: { findUnique: timeframePolicyFindUnique }
   },
@@ -63,6 +72,9 @@ describe('shift-type.service module', () => {
     amendmentFindMany.mockReset().mockResolvedValue([]);
     overtimeExtraTimeFindMany.mockReset().mockResolvedValue([]);
     overtimeExtraShiftFindMany.mockReset().mockResolvedValue([]);
+    overtimeExtraDutyFindMany.mockReset().mockResolvedValue([]);
+    overtimeNightFindMany.mockReset().mockResolvedValue([]);
+    overtimeOvernightFindMany.mockReset().mockResolvedValue([]);
     timeframePolicyFindUnique.mockReset().mockResolvedValue(null);
   });
 
