@@ -10,11 +10,15 @@ const { fn, prismaMock, resetAll } = vi.hoisted(() => {
     }
     return existing;
   };
-  const prismaMock = new Proxy(
+  const prismaMock: object = new Proxy(
     {},
     {
-      get: (_target, model) =>
-        typeof model === 'string'
+      get: (_target, model) => {
+        if (model === '$transaction') {
+          return (work: unknown) =>
+            typeof work === 'function' ? work(prismaMock) : work;
+        }
+        return typeof model === 'string'
           ? new Proxy(
               {},
               {
@@ -22,7 +26,8 @@ const { fn, prismaMock, resetAll } = vi.hoisted(() => {
                   typeof method === 'string' ? get(`${model}.${method}`) : undefined
               }
             )
-          : undefined
+          : undefined;
+      }
     }
   );
   const resetAll = () => {
@@ -346,5 +351,91 @@ describe('roster-amendment status hardening', () => {
     expect(result.success).toBe(false);
     expect(result.error?.message).toMatch(/already approved/i);
     expect(fn('rosterAmendment.update')).not.toHaveBeenCalled();
+  });
+});
+
+describe('roster-amendment extra duty approval', () => {
+  const dutyDate = new Date('2026-12-02T00:00:00.000Z');
+
+  beforeEach(() => {
+    resetAll();
+    fn('rosterAmendment.findMany').mockResolvedValue([
+      {
+        id: 'amd-extra',
+        code: 'RA-9',
+        staffId: 's1',
+        dutyDate,
+        originalShiftTypeId: 'st1',
+        amendedShiftTypeId: 'st-extra',
+        amendmentType: 'extra_duty',
+        staffCode: 'ST-1',
+        staffName: 'Nimal',
+        department: 'ENT',
+        originalShiftLabel: '',
+        amendedShiftLabel: 'Evening',
+        swapStaffId: null,
+        swapStaffName: '',
+        dutyLocation: 'Ward A',
+        dutyLocationDepartmentId: null,
+        dutyUnitId: null,
+        reason: 'Cover a gap',
+        remarks: '',
+        requestedById: null,
+        requestedByName: '',
+        decidedById: null,
+        decidedAt: null,
+        status: 'pending_approval',
+        createdAt: dutyDate
+      }
+    ]);
+    fn('staff.findUnique').mockResolvedValue({
+      code: 'ST-1',
+      name: 'Nimal',
+      employmentDetails: { employment: { roster: 'ENT', department: 'ENT' } },
+      shiftAssignments: []
+    });
+    fn('shiftType.findUnique').mockResolvedValue({
+      name: 'Evening',
+      chipLabel: 'E',
+      startTime: '13:00',
+      endTime: '21:00',
+      durationHours: 8,
+      holidayMode: 'works_through',
+      holidayEligible: false
+    });
+    fn('holidayCalendar.findFirst').mockResolvedValue(null);
+    fn('hrmTimeframePolicy.findUnique').mockResolvedValue(null);
+    fn('rosterAllocation.findFirst').mockResolvedValue(null);
+    fn('rosterAllocation.findMany').mockResolvedValue([]);
+    fn('shiftRoster.findFirst').mockResolvedValue({
+      id: 'sr-published',
+      department: 'ENT',
+      unit: 'Ward A',
+      roster: 'ENT'
+    });
+    fn('rosterAllocation.create').mockResolvedValue({ id: 'alloc-extra' });
+    fn('rosterAmendment.update').mockResolvedValue({ id: 'amd-extra' });
+  });
+
+  it('saves the new cell as extra duty with OT hours equal to the shift duration', async () => {
+    const result = await approveRosterAmendments(
+      ['amd-extra'],
+      { id: 'u1', name: 'Admin' } as never,
+      null,
+      true
+    );
+
+    expect(result.success).toBe(true);
+    expect(fn('rosterAllocation.create')).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          allocationSource: 'extra',
+          hours: 8,
+          otHours: 8,
+          shiftTypeId: 'st-extra',
+          status: 'amended'
+        })
+      })
+    );
   });
 });

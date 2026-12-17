@@ -1,17 +1,23 @@
 import type { AuthUserSummary } from '@/lib/helpers/resolve-auth-users.helper';
 
 /**
- * Overtime Phase 0 contracts.
+ * Overtime contracts.
  *
- * Architecture (locked):
- * - Roster & Shifts = planning; OT forms = payable claims.
- * - Payroll consumes approved OT form rows (not roster otHours alone).
- * - OT Requests UI = approval hub over Extra Time, Day Off/PH, Extra Shift,
- *   and optional generic OvertimeRequest.
- * - rosterAllocationId is a soft ObjectId link (no Prisma relation;
- *   pending OT delete-guards live in services).
- * - shiftTypeId / holidayId use Prisma relations + onDelete: Restrict.
- * - Open-claim uniqueness is a service rule (later phases), not @@unique.
+ * Roster OT review (locked):
+ * - Payable OT hours are approved review claims, not roster fields or
+ *   sendToPayroll alone.
+ * - Hub + Extra Duty OT + Night OT + Overnight OT.
+ * - Day Off / PH and night, meal, overnight, and holiday allowances stay
+ *   on their Roster & Shifts screens.
+ * - Hours are copied from the roster row at save. The client does not
+ *   supply them.
+ * - One pending or approved claim per rosterAllocationId across the three
+ *   review kinds. Rejected and cancelled claims free the duty.
+ * - An extra duty that uses a night or overnight shift type belongs only
+ *   to Extra Duty OT.
+ *
+ * Legacy kinds below stay until the new registers replace Extra Time,
+ * Day Off/PH, and Extra Shift Normal. Do not remove them in the contract step.
  */
 
 export const OVERTIME_STATUSES = [
@@ -26,7 +32,10 @@ export type OvertimeStatus = (typeof OVERTIME_STATUSES)[number];
 export const OVERTIME_DECISIONS = ['approve', 'reject', 'cancel'] as const;
 export type OvertimeDecision = (typeof OVERTIME_DECISIONS)[number];
 
-/** Form collections surfaced on the OT Requests hub. */
+/**
+ * Live hub kinds. Kept until cutover to the roster OT review registers.
+ * New claims use ROSTER_OT_REVIEW_KINDS.
+ */
 export const OVERTIME_FORM_KINDS = [
   'extra_time',
   'day_off_ph',
@@ -35,6 +44,53 @@ export const OVERTIME_FORM_KINDS = [
 ] as const;
 
 export type OvertimeFormKind = (typeof OVERTIME_FORM_KINDS)[number];
+
+/** Review registers that confirm roster OT hours. */
+export const ROSTER_OT_REVIEW_KINDS = [
+  'extra_duty',
+  'night_ot',
+  'overnight_ot'
+] as const;
+
+export type RosterOtReviewKind = (typeof ROSTER_OT_REVIEW_KINDS)[number];
+
+export const ROSTER_OT_REVIEW_ROUTES = {
+  hub: '/overtime-requests',
+  extra_duty: '/overtime-extra-duty',
+  night_ot: '/overtime-night',
+  overnight_ot: '/overtime-overnight'
+} as const;
+
+export const ROSTER_OT_REVIEW_KIND_LABELS: Record<RosterOtReviewKind, string> =
+  {
+    extra_duty: 'Extra Duty OT',
+    night_ot: 'Night OT',
+    overnight_ot: 'Overnight OT'
+  };
+
+export const ROSTER_OT_REVIEW_CODE_PREFIX: Record<RosterOtReviewKind, string> =
+  {
+    extra_duty: 'ED',
+    night_ot: 'NT',
+    overnight_ot: 'ON'
+  };
+
+/** A second claim is refused while one of these statuses points at the duty. */
+export const ROSTER_OT_BLOCKING_CLAIM_STATUSES = [
+  'pending',
+  'approved'
+] as const;
+
+/**
+ * Where each review kind copies its hours from.
+ * Extra duty uses otHours only when allocationSource is extra.
+ * Overnight uses otHours only on an overnight shift that is not an extra duty.
+ */
+export const ROSTER_OT_HOURS_SOURCE = {
+  extra_duty: 'otHours',
+  night_ot: 'nightOt',
+  overnight_ot: 'otHours'
+} as const satisfies Record<RosterOtReviewKind, 'otHours' | 'nightOt'>;
 
 export const EXTRA_TIME_TIME_TYPES = ['outTime', 'inTime'] as const;
 export type ExtraTimeTimeType = (typeof EXTRA_TIME_TIME_TYPES)[number];

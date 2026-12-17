@@ -4,23 +4,37 @@ Guidance for building overtime (OT) features in `apps/hrm`.
 Use with `HRM_DEVELOPMENT_GUIDELINES.md` (layered architecture) and `PERMISSION_FLOW.md` (Auth User Group grants).
 Leave is the reference module — see `LEAVE_MANAGER_GUIDE.md`.
 
-**Status:** UI accepted. Extra Time + Day Off/PH + Extra Shift Normal CRUD live. Hub + registers hardened (Phase 4 filters/pagination/permissions).
+**Status:** Roster OT review contract locked (step 2). Extra Time, Day Off/PH, and Extra Shift Normal stay live until the new registers replace them.
 **Build path:** UI first (done), then **Types/Zod → Service → Actions → wire UI**.
 Pages must not call Prisma. No business rules in components.
 
-### Architecture lock (structure phase)
+### Architecture lock (roster OT review)
 
 | Topic | Locked decision |
 |-------|-----------------|
-| Payable source of truth | **Approved OT form rows** (not roster `otHours` / `sendToPayroll` alone) |
-| Four screens | Keep Extra Time, Day Off/PH, Extra Shift Normal, OT Requests — no new OT modules |
-| OT Requests role | **Approval hub** (union inbox + summary + approve/reject) over the form collections |
-| `OvertimeRequest` | Optional **generic free-text** claim — not a parent of the other three |
-| Roster link | `rosterAllocationId` soft ObjectId (no Prisma `@relation`; pending OT guarded in services) |
-| Master links | `shiftTypeId` / `holidayId` → Prisma `@relation` + `onDelete: Restrict` |
-| Open-claim uniqueness | Service rule later — **no** `@@unique` in structure phase |
-| Decision field | `decisionComment` on all four OT models |
-| Permissions | Single resource `overtime-requests` for v1 |
+| Payable OT hours | **Approved roster-review claims** (not roster fields or `sendToPayroll` alone) |
+| Screens | OT Requests hub + Extra Duty OT + Night OT + Overnight OT |
+| Day Off / PH | **Out of this group.** Public Holiday Shifts owns holiday pay, allowance, lieu, and its Send to Payroll switch |
+| Allowances | Night / meal / overnight allowances stay on Night and Overnight Shifts. Their Send to Payroll switches do not approve OT hours |
+| OT Requests role | Approval hub over the three review registers |
+| Hours | Copied from the roster row at save. The client cannot submit its own hour value |
+| One claim | One `pending` or `approved` claim per `rosterAllocationId` across all three registers. `rejected` and `cancelled` free the duty |
+| Extra duty that is also night or overnight | Extra Duty OT only. Night and Overnight registers skip `allocationSource = 'extra'` |
+| Roster link | `rosterAllocationId` required on the three review claims. Soft ObjectId (no Prisma `@relation`) |
+| Decision field | `decisionComment` on every claim. Required for reject and cancel |
+| Permissions | Single resource `overtime-requests` |
+| Legacy screens | Extra Time, Day Off/PH, and Extra Shift Normal keep their current kinds until cutover. Do not create new rows in those collections once the new registers are live |
+
+| Screen | Route | Roster source | Hours copied from |
+|--------|-------|----------------|-------------------|
+| OT Requests | `/overtime-requests` | All three claims | — |
+| Extra Duty OT | `/overtime-extra-duty` | Published or amended, `allocationSource = 'extra'` | `otHours` (shift duration) |
+| Night OT | `/overtime-night` | Published or amended night shift, `nightOt > 0`, not an extra duty | `nightOt` |
+| Overnight OT | `/overtime-overnight` | Published or amended overnight shift, `otHours > 0`, not an extra duty | `otHours` |
+
+Form-number prefixes: Extra Duty `ED`, Night `NT`, Overnight `ON`.
+
+Remaining build after this lock: Prisma models for the three claims, a shared roster loader, the three registers, then hub and navigation cutover. Do not remove the legacy routes before those registers exist.
 
 ---
 
@@ -29,9 +43,11 @@ Pages must not call Prisma. No business rules in components.
 | Route | Resource key | Role |
 |-------|----------------|------|
 | `/overtime-requests` | `overtime-requests` | OT request register, summary cards, approve / reject |
-| `/overtime-extra-time` | `overtime-requests` | Additional Extra Time Forms (form + search + register) |
-| `/overtime-day-off-ph-shift` | `overtime-requests` | Day Off / PH Shift (form + search + register) |
-| `/overtime-extra-shift-normal` | `overtime-requests` | Extra Shift Normal (form + search + register) |
+| `/overtime-extra-time` | `overtime-requests` | Legacy Additional Extra Time Forms. Remains until Extra Duty / Night / Overnight cutover |
+| `/overtime-day-off-ph-shift` | `overtime-requests` | Legacy Day Off / PH. Leaves this group at cutover |
+| `/overtime-extra-shift-normal` | `overtime-requests` | Legacy Extra Shift Normal. Becomes Extra Duty OT at cutover |
+
+The locked target routes are in the architecture table above (`/overtime-extra-duty`, `/overtime-night`, `/overtime-overnight`). Do not register those routes until their registers exist.
 
 Sidebar: **Overtime Management → Overtime** collapsible in `desktop-sidebar.tsx` (OT Requests, Extra Time, Day Off / PH Shift, Extra Shift Normal).
 
@@ -453,8 +469,9 @@ Staff 1──* OvertimeExtraShiftNormal
 - Status: `pending` → `approved` \| `rejected` \| `cancelled`.
 - Do not put Prisma in pages.
 - Do not trust client `status`, `formNumber`, or audit fields on save.
-- Extra Time / Day Off / Extra Shift hours are derived at write time for later cards; OT Request hours are entered on that form.
-- Day Off form numbers use prefix **DO** or **PH** from the selected type.
+- Legacy Extra Time / Day Off / Extra Shift hours are derived from `toAt - fromAt` at write time.
+- Roster OT review hours are copied from the roster figure named in `ROSTER_OT_HOURS_SOURCE`. Do not accept a client hour value on those claims.
+- Day Off form numbers use prefix **DO** or **PH** from the selected type. Review claims use `ED`, `NT`, and `ON`.
 
 ---
 

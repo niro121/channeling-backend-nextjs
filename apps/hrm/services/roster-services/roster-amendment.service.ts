@@ -26,6 +26,7 @@ import {
   assertDutyTimeRules,
   assertStaffCanTakeDuty
 } from '@/lib/helpers/roster/roster-duty-time.helper';
+import { derivedOtHours } from '@/lib/helpers/roster/roster-day-rules';
 import {
   assertShiftAllowedOnHoliday,
   getCalendarHolidayOnDate
@@ -2350,6 +2351,9 @@ async function applyApprovedAmendment(
       throw new Error('No published roster period found for this duty date');
     }
 
+    const hours = shiftType.durationHours ?? 0;
+    const allocationSource = 'extra';
+
     await tx.rosterAllocation.create({
       data: {
         shiftRosterId: publishedPeriod.id,
@@ -2362,11 +2366,12 @@ async function applyApprovedAmendment(
         unit: snapshot?.unit || publishedPeriod.unit,
         roster: rosterCode || publishedPeriod.roster,
         status: 'amended',
-        hours: shiftType.durationHours ?? 0,
+        hours,
+        otHours: derivedOtHours({ allocationSource, hours }),
         dutyLocation: amendment.dutyLocation,
         dutyLocationDepartmentId: amendment.dutyLocationDepartmentId,
         dutyUnitId: amendment.dutyUnitId,
-        allocationSource: 'adhoc',
+        allocationSource,
         createdBy: auditUserId,
         updatedBy: auditUserId
       }
