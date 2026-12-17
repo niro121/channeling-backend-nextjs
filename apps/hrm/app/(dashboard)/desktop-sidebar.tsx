@@ -435,6 +435,7 @@ export function DesktopSidebar({ session, className }: { session: Session | null
         )}
         {(hasAccess('/overtime-extra-duty') ||
           hasAccess('/overtime-night') ||
+          hasAccess('/overtime-overnight') ||
           hasAccess('/overtime-extra-time') ||
           hasAccess('/overtime-day-off-ph-shift') ||
           hasAccess('/overtime-extra-shift-normal') ||
@@ -443,7 +444,7 @@ export function DesktopSidebar({ session, className }: { session: Session | null
             <SidebarCollapsible
               label="Overtime"
               icon={<Clock className="h-5 w-5" />}
-              paths={["/overtime-extra-duty", "/overtime-night", "/overtime-extra-time", "/overtime-day-off-ph-shift", "/overtime-extra-shift-normal", "/overtime-requests"]}
+              paths={["/overtime-extra-duty", "/overtime-night", "/overtime-overnight", "/overtime-extra-time", "/overtime-day-off-ph-shift", "/overtime-extra-shift-normal", "/overtime-requests"]}
               allExpanded={allExpanded}
             >
               {hasAccess("/overtime-extra-duty") && (
@@ -451,6 +452,9 @@ export function DesktopSidebar({ session, className }: { session: Session | null
               )}
               {hasAccess("/overtime-night") && (
                 <NavLink href="/overtime-night" label="Night OT" icon={<Moon className="h-5 w-5" />} />
+              )}
+              {hasAccess("/overtime-overnight") && (
+                <NavLink href="/overtime-overnight" label="Overnight OT" icon={<MoonStar className="h-5 w-5" />} />
               )}
               {hasAccess("/overtime-extra-time") && (
                 <NavLink href="/overtime-extra-time" label="Extra Time" icon={<FilePlus2 className="h-5 w-5" />} />

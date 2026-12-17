@@ -374,6 +374,48 @@ export type GetNightOtParams = OvertimeListFilters & {
   limit?: string;
 };
 
+export type OvernightOtRecord = {
+  id: string;
+  formNumber: string;
+  staffId: string;
+  staffCode: string;
+  staffName: string;
+  roster: string;
+  department: string;
+  shiftDate: string;
+  rosterAllocationId: string;
+  shiftTypeId: string;
+  shiftLabel: string;
+  shiftStart: string;
+  shiftEnd: string;
+  hours: number;
+  approverId: string;
+  approverName: string;
+  comment: string;
+  decisionComment: string;
+  status: OvertimeStatus | string;
+  createdByName: string;
+  updatedByName: string;
+  createdAt: string;
+  updatedAt: string;
+  createdBy?: string | null;
+  updatedBy?: string | null;
+};
+
+/** Client payload. Hours are copied from roster otHours and are not accepted here. */
+export type OvernightOtPayload = {
+  staffId: string;
+  shiftDate: Date;
+  rosterAllocationId: string;
+  approverId?: string | null;
+  comment?: string | null;
+};
+
+export type GetOvernightOtParams = OvertimeListFilters & {
+  page?: string;
+  limit?: string;
+};
+
 export type DayOffPhRecord = {
   id: string;
   formNumber: string;
