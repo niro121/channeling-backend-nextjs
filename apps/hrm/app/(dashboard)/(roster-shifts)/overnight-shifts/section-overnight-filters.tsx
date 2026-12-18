@@ -99,6 +99,8 @@ function SectionOvernightFiltersInner({
                 From Date
               </Label>
               <CustomDatePickerField
+                fromYear={2000}
+                toYear={new Date().getFullYear() + 5}
                 id="fromDate"
                 placeholder="From Date"
                 value={parseLocalDate(values.fromDate)}
@@ -120,6 +122,8 @@ function SectionOvernightFiltersInner({
                 To Date
               </Label>
               <CustomDatePickerField
+                fromYear={2000}
+                toYear={new Date().getFullYear() + 5}
                 id="toDate"
                 placeholder="To Date"
                 value={parseLocalDate(values.toDate)}

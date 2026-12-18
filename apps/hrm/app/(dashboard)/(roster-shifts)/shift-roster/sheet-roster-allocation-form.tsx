@@ -24,7 +24,6 @@ import {
 } from '@archmage/ui';
 import { getStaffStandingAssignmentsForDutyAction } from '@/app/actions/roster-actions/duty-roster.actions';
 import { saveRosterAllocationDraftAction } from '@/app/actions/roster-actions/shift-roster.actions';
-import { DutyPlaceCascadeFields } from '@/components/roster/duty-place-cascade-fields';
 import {
   LeaveApplicationHint,
   useRosterLeavePreview
@@ -47,8 +46,7 @@ export type RosterAllocationFormValues = {
   endTime: string;
   useWorkingDepartment: boolean;
   dutyLocationDepartmentId: string;
-  dutyZoneId: string;
-  dutyRoomId: string;
+  dutyUnitId: string;
   supervisorId: string;
   totalHours: string;
   comments: string;
@@ -156,15 +154,20 @@ function buildInitialValues(
     Boolean(shift.staffShiftAssignmentId);
   const times = timesForShift(shiftTypeId, formOptions.shiftTypes);
   const workingDeptId = staff?.workingDepartmentId ?? '';
-  const rosterDeptId =
+  const homeRosterDeptId = staff?.rosterDepartmentId ?? '';
+  const lockedRosterDeptId =
     target.lock?.standing === 'standing'
       ? (planned?.rosterDepartmentId ?? '')
       : '';
+  const preferredHomeDeptId = homeRosterDeptId || workingDeptId;
   const dutyDeptId =
-    shift?.dutyLocationDepartmentId ?? (rosterDeptId || workingDeptId);
-  const useWorkingDepartment = rosterDeptId
+    shift?.dutyLocationDepartmentId ??
+    (lockedRosterDeptId || preferredHomeDeptId);
+  const useWorkingDepartment = lockedRosterDeptId
     ? false
-    : !dutyDeptId || !workingDeptId || dutyDeptId === workingDeptId;
+    : !dutyDeptId ||
+      !preferredHomeDeptId ||
+      dutyDeptId === preferredHomeDeptId;
 
   return {
     useStandingAssignment:
@@ -179,8 +182,7 @@ function buildInitialValues(
     endTime: times.endTime,
     useWorkingDepartment,
     dutyLocationDepartmentId: dutyDeptId,
-    dutyZoneId: shift?.dutyZoneId ?? '',
-    dutyRoomId: shift?.dutyRoomId ?? '',
+    dutyUnitId: shift?.dutyUnitId ?? '',
     supervisorId: shift?.supervisorId ?? '',
     totalHours: totalHoursFor(
       shiftTypeId,
@@ -312,6 +314,12 @@ function StandingAssignmentLoader({
   return null;
 }
 
+function defaultDutyDepartmentId(
+  staff?: DutyRosterFormOptions['staff'][number] | null
+): string {
+  return staff?.rosterDepartmentId || staff?.workingDepartmentId || '';
+}
+
 function WorkingDepartmentSync({
   staffId,
   useWorkingDepartment,
@@ -332,7 +340,7 @@ function WorkingDepartmentSync({
     const found = staff.find((row) => row.id === staffId);
     void setFieldValue(
       'dutyLocationDepartmentId',
-      found?.workingDepartmentId ?? ''
+      defaultDutyDepartmentId(found)
     );
   }, [setFieldValue, staff, staffId, useWorkingDepartment]);
   return null;
@@ -379,6 +387,15 @@ function ContextCard({
 }) {
   if (!staff) return null;
 
+  const departmentName = useStanding
+    ? standing?.rosterDepartmentName ||
+      staff.workingDepartmentName ||
+      ''
+    : staff.workingDepartmentName || '';
+  const institutionName = useStanding
+    ? standing?.institutionName || staff.institutionName || ''
+    : staff.institutionName || '';
+
   return (
     <div className="space-y-2 rounded-lg border border-border bg-muted/40 px-3 py-3 text-sm">
       <p className="font-semibold text-foreground">Allocation context</p>
@@ -389,13 +406,13 @@ function ContextCard({
         <p>
           Institution:{' '}
           <span className="text-foreground">
-            {staff.institutionName || '—'}
+            {institutionName || '—'}
           </span>
         </p>
         <p>
           Working dept:{' '}
           <span className="text-foreground">
-            {staff.workingDepartmentName || '—'}
+            {departmentName || '—'}
           </span>
         </p>
         <p>
@@ -663,8 +680,7 @@ export default function SheetRosterAllocationForm({
           ? values.staffShiftAssignmentId
           : null,
         dutyLocationDepartmentId: values.dutyLocationDepartmentId || null,
-        dutyZoneId: values.dutyZoneId || null,
-        dutyRoomId: values.dutyRoomId || null,
+        dutyUnitId: values.dutyUnitId || null,
         supervisorId: values.supervisorId || null,
         acknowledgedWarnings: pendingAckRef.current
       });
@@ -782,11 +798,17 @@ export default function SheetRosterAllocationForm({
                 (shift) => shift.id === formik.values.shiftTypeId
               );
               const departmentOptions = (() => {
-                const rosterDeptId = target.planned?.rosterDepartmentId ?? '';
-                const base = selectedStaff?.institutionId
+                const rosterDeptId =
+                  selectedStanding?.department ||
+                  target.planned?.rosterDepartmentId ||
+                  '';
+                const institutionId =
+                  selectedStanding?.institutionId ||
+                  selectedStaff?.institutionId ||
+                  '';
+                const base = institutionId
                   ? formOptions.departments.filter(
-                      (dept) =>
-                        dept.institutionId === selectedStaff.institutionId
+                      (dept) => dept.institutionId === institutionId
                     )
                   : formOptions.departments;
                 if (
@@ -801,9 +823,10 @@ export default function SheetRosterAllocationForm({
                   {
                     id: rosterDeptId,
                     name:
+                      selectedStanding?.rosterDepartmentName ||
                       target.planned?.rosterDepartmentName ||
                       'Roster department',
-                    institutionId: selectedStaff?.institutionId ?? ''
+                    institutionId
                   }
                 ];
               })();
@@ -922,6 +945,8 @@ export default function SheetRosterAllocationForm({
                       </div>
 
                       <CustomDatePickerField
+                        fromYear={2000}
+                        toYear={new Date().getFullYear() + 5}
                         id="rosterDate"
                         placeholder="Roster Date"
                         value={formik.values.rosterDate}
@@ -1089,12 +1114,12 @@ export default function SheetRosterAllocationForm({
                           <p className="text-sm font-semibold text-foreground">
                             {lockStanding === 'standing'
                               ? 'Roster department'
-                              : 'Use staff working department'}
+                              : 'Use home roster department'}
                           </p>
                           <p className="text-xs text-muted-foreground">
                             {lockStanding === 'standing'
                               ? 'The roster this assignment belongs to decides the department.'
-                              : 'Turn off to pick another department at the same institution.'}
+                              : 'Defaults to the Manage Roster department, then employment department. Turn off to pick another at the same institution.'}
                           </p>
                         </div>
                         <Switch
@@ -1112,8 +1137,9 @@ export default function SheetRosterAllocationForm({
                             if (!checked) return;
                             void formik.setFieldValue(
                               'dutyLocationDepartmentId',
-                              selectedStaff?.workingDepartmentId ?? ''
+                              defaultDutyDepartmentId(selectedStaff)
                             );
+                            void formik.setFieldValue('dutyUnitId', '');
                           }}
                           disabled={
                             isLocked ||
@@ -1129,7 +1155,10 @@ export default function SheetRosterAllocationForm({
                             Working Location
                           </Label>
                           <div className="rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-sm text-foreground">
-                            {selectedStaff?.institutionName || (
+                            {(formik.values.useStandingAssignment
+                              ? selectedStanding?.institutionName ||
+                                selectedStaff?.institutionName
+                              : selectedStaff?.institutionName) || (
                               <span className="text-muted-foreground">
                                 Select a staff member to see institution
                               </span>
@@ -1160,6 +1189,7 @@ export default function SheetRosterAllocationForm({
                                   'dutyLocationDepartmentId',
                                   value
                                 );
+                                void formik.setFieldValue('dutyUnitId', '');
                               }}
                             />
                           </div>
@@ -1171,21 +1201,38 @@ export default function SheetRosterAllocationForm({
                           ) : null}
                         </div>
 
-                        <DutyPlaceCascadeFields
-                          locations={formOptions.locations}
-                          zones={formOptions.zones}
-                          rooms={formOptions.rooms}
-                          dutyZoneId={formik.values.dutyZoneId}
-                          dutyRoomId={formik.values.dutyRoomId}
-                          disabled={isLocked}
-                          fieldStyleClasses={fieldStyleClasses}
-                          onZoneChange={(value) => {
-                            void formik.setFieldValue('dutyZoneId', value);
-                          }}
-                          onRoomChange={(value) => {
-                            void formik.setFieldValue('dutyRoomId', value);
-                          }}
-                        />
+                        <div className={fieldStyleClasses.parentDiv}>
+                          <Label className={fieldStyleClasses.labelClassName}>
+                            Unit
+                          </Label>
+                          <div className={fieldStyleClasses.inputClassName}>
+                            <Combobox
+                              label="Select unit"
+                              options={(formOptions.units ?? []).filter(
+                                (unit) =>
+                                  !formik.values.dutyLocationDepartmentId ||
+                                  unit.departmentId ===
+                                    formik.values.dutyLocationDepartmentId
+                              )}
+                              value={formik.values.dutyUnitId}
+                              defaultValue=""
+                              clearable
+                              disabled={
+                                isLocked ||
+                                !formik.values.dutyLocationDepartmentId
+                              }
+                              triggerClassName="w-full max-w-none font-normal!"
+                              popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
+                              onChange={(value) =>
+                                void formik.setFieldValue('dutyUnitId', value)
+                              }
+                            />
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            Published units for the selected duty department
+                            (optional).
+                          </p>
+                        </div>
 
                         <div className={fieldStyleClasses.parentDiv}>
                           <Label className={fieldStyleClasses.labelClassName}>
