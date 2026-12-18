@@ -22,6 +22,7 @@ import {
   logHiddenSessionMoves,
   restoreBookingsFromHiddenSession,
   type HiddenSessionMoveLog,
+  DOCTOR_PAYMENT_TX_TIMEOUT_MS,
 } from "@/services/doctor-payment/move-bookings-to-hidden-session";
 
 const JOURNAL_SEQUENCE_SCOPE = "journal";
@@ -211,7 +212,7 @@ export async function cancelDoctorPaymentService(
         });
       }
       return { created, logs };
-    });
+    }, { maxWait: 10000, timeout: DOCTOR_PAYMENT_TX_TIMEOUT_MS });
     reversals = canceled.created;
     restoreLogs = canceled.logs;
   } catch (e) {

@@ -7,6 +7,12 @@ import prisma from "@/lib/prisma"
 export const HIDDEN_SESSION_DOCTOR_SESSION_ID = "hidden-wht"
 
 /**
+ * Time limit for the doctor payment and cancel transactions. Prisma's 5 s default is too short:
+ * a payment writes receipts, a journal and every booking it moves to the hidden session.
+ */
+export const DOCTOR_PAYMENT_TX_TIMEOUT_MS = 30000
+
+/**
  * Doctor payment may move non-WHT bookings onto a hidden session unless
  * DOCTOR_PAYMENT_HIDDEN_SESSION is 0, false, no, or off. Unset keeps the env on.
  * A doctor still has to be turned on, and only when that doctor has a WHT percentage.
@@ -324,44 +330,62 @@ export async function restoreBookingsFromHiddenSession(
   })
   if (bookings.length === 0) return []
 
-  const logs: HiddenSessionMoveLog[] = []
-
+  // One query each for the previous sessions and for numbers already taken there,
+  // so a large payment does not run past the transaction time limit.
   for (const booking of bookings) {
     if (!booking.sessionId || !booking.movedFromSessionId) {
       throw new Error(
         "A booking on the hidden session has no previous session, so this doctor payment cannot be canceled."
       )
     }
-    const previous = await tx.session.findUnique({
-      where: { id: booking.movedFromSessionId },
-      select: {
-        id: true,
-        startTime: true,
-        hidden: true,
-        doctor: { select: { title: true, name: true } },
-      },
-    })
+  }
+  const previousIds = [...new Set(bookings.map((booking) => booking.movedFromSessionId as string))]
+  const previousSessions = await tx.session.findMany({
+    where: { id: { in: previousIds } },
+    select: {
+      id: true,
+      startTime: true,
+      hidden: true,
+      doctor: { select: { title: true, name: true } },
+    },
+  })
+  const previousById = new Map(previousSessions.map((session) => [session.id, session]))
+  const movingIds = bookings.map((booking) => booking.id)
+  const takenRows = await tx.booking.findMany({
+    where: {
+      sessionId: { in: previousIds },
+      appointmentNo: { in: [...new Set(bookings.map((booking) => booking.appointmentNo))] },
+      id: { notIn: movingIds },
+    },
+    select: { sessionId: true, appointmentNo: true },
+  })
+  const taken = new Set(takenRows.map((row) => `${row.sessionId}|${row.appointmentNo}`))
+  const backTo = new Set<string>()
+  for (const booking of bookings) {
+    const previous = previousById.get(booking.movedFromSessionId as string)
     if (!previous || previous.hidden) {
       throw new Error("The previous session is not available, so this doctor payment cannot be canceled.")
     }
-    const taken = await tx.booking.findFirst({
-      where: {
-        sessionId: previous.id,
-        appointmentNo: booking.appointmentNo,
-        id: { not: booking.id },
-      },
-      select: { id: true },
-    })
-    if (taken) {
+    const key = `${previous.id}|${booking.appointmentNo}`
+    if (taken.has(key) || backTo.has(key)) {
       throw new Error(
         `Appointment number ${booking.appointmentNo} is already taken on the previous session, so this doctor payment cannot be canceled.`
       )
     }
+    backTo.add(key)
+  }
 
-    await tx.booking.update({
-      where: { id: booking.id },
+  const idsByPrevious = new Map<string, string[]>()
+  for (const booking of bookings) {
+    const list = idsByPrevious.get(booking.movedFromSessionId as string) ?? []
+    list.push(booking.id)
+    idsByPrevious.set(booking.movedFromSessionId as string, list)
+  }
+  for (const [previousId, ids] of idsByPrevious) {
+    await tx.booking.updateMany({
+      where: { id: { in: ids } },
       data: {
-        sessionId: previous.id,
+        sessionId: previousId,
         appointmentNoTieBreaker: null,
         movedFromSessionId: null,
         movedFromSessionStartTime: null,
@@ -371,7 +395,11 @@ export async function restoreBookingsFromHiddenSession(
         updatedBy: args.userId ?? undefined,
       },
     })
+  }
 
+  const logs: HiddenSessionMoveLog[] = []
+  for (const booking of bookings) {
+    const previous = previousById.get(booking.movedFromSessionId as string)!
     const label = bookingLabel(booking.title, booking.name)
     const hiddenStart = booking.session?.startTime ?? booking.sessionStartTime
     const described = hiddenMoveDescriptions({
@@ -387,7 +415,7 @@ export async function restoreBookingsFromHiddenSession(
     logs.push({
       action: "booking.restored-from-hidden-session",
       bookingId: booking.id,
-      fromSessionId: booking.sessionId,
+      fromSessionId: booking.sessionId as string,
       toSessionId: previous.id,
       appointmentNo: booking.appointmentNo,
       remarks: "Restored from hidden session",
