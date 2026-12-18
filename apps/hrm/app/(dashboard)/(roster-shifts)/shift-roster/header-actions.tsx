@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { format, parseISO, isValid } from 'date-fns';
@@ -23,11 +23,12 @@ import {
   useToast
 } from '@archmage/ui';
 import { usePermissions } from '@/components/hooks/use-permissions';
-import type { LoadRosterParams } from '@/types/roster';
+import type { LoadRosterParams, RosterFilterOptions } from '@/types/roster';
 import DialogSoftWarnAck from '../dialog-soft-warn-ack';
 
 type ShiftRosterHeaderActionsProps = {
   initialFilters: LoadRosterParams;
+  filterOptions: RosterFilterOptions;
   /** The loaded period has been published. */
   periodPublished?: boolean;
   /** At least one staff row is loaded, so a status is meaningful. */
@@ -54,6 +55,14 @@ function formatRangeLabel(fromDate: string, toDate: string): string {
   return `${formatOne(fromDate)} – ${formatOne(toDate)}`;
 }
 
+function optionLabel(
+  options: { id: string; name: string }[],
+  id: string | undefined
+): string | null {
+  if (!id) return null;
+  return options.find((option) => option.id === id)?.name ?? id;
+}
+
 /**
  * Period status. Every allocation saves as a draft the moment it is made, so there is no
  * separate "save" step; this chip says where the loaded period stands instead.
@@ -77,7 +86,7 @@ function PeriodStatus({
       >
         {published ? 'Published' : 'Draft'}
       </Badge>
-      <span className="hidden text-xs text-muted-foreground sm:inline">
+      <span className="hidden text-xs text-muted-foreground lg:inline">
         {published
           ? 'Changes go through Roster Amendments'
           : 'All changes are saved as you make them'}
@@ -86,8 +95,41 @@ function PeriodStatus({
   );
 }
 
+function ScopeChip({
+  label,
+  value,
+  viewOnly = false
+}: {
+  label: string;
+  value: string;
+  /** Grid/view filter only — not part of the Publish scope. */
+  viewOnly?: boolean;
+}) {
+  return (
+    <span
+      title={viewOnly ? 'Grid filter only — not part of the Publish scope' : undefined}
+      className={`inline-flex max-w-full items-center gap-1 rounded-md border px-2 py-1 text-xs text-foreground ${
+        viewOnly
+          ? 'border-dashed border-border bg-background'
+          : 'border-border bg-muted/40'
+      }`}
+    >
+      <span className="shrink-0 font-medium uppercase tracking-wide text-muted-foreground">
+        {label}
+      </span>
+      <span className="truncate font-medium">{value}</span>
+    </span>
+  );
+}
+
+/**
+ * Sticky publish-scope context + Draft / Publish actions.
+ * Publish scope = Period + Dept + Roster. Unit (Organization Unit master) is a
+ * grid/view filter only and does not narrow Publish.
+ */
 export function ShiftRosterHeaderActions({
   initialFilters,
+  filterOptions,
   periodPublished = false,
   hasRoster = false
 }: ShiftRosterHeaderActionsProps) {
@@ -115,10 +157,54 @@ export function ShiftRosterHeaderActions({
     toDate: searchParams.get('toDate') ?? initialFilters.toDate ?? ''
   };
 
+  const designation =
+    searchParams.get('designation') ?? initialFilters.designation;
+  const staffGrade =
+    searchParams.get('staffGrade') ?? initialFilters.staffGrade;
+  const staffSearch = searchParams.get('search') ?? initialFilters.search;
+  const gridFiltered = Boolean(
+    designation?.trim() || staffGrade?.trim() || staffSearch?.trim()
+  );
+
   const rangeLabel = formatRangeLabel(
     currentFilters.fromDate,
     currentFilters.toDate
   );
+
+  const scopeChips = useMemo(() => {
+    const chips: { label: string; value: string; viewOnly?: boolean }[] = [
+      { label: 'Period', value: rangeLabel }
+    ];
+
+    chips.push({
+      label: 'Dept',
+      value:
+        optionLabel(filterOptions.departments, currentFilters.department) ??
+        'All departments'
+    });
+    chips.push({
+      label: 'Roster',
+      value:
+        optionLabel(filterOptions.rosters, currentFilters.roster) ??
+        'All rosters'
+    });
+    chips.push({
+      label: 'Unit (view)',
+      value:
+        optionLabel(filterOptions.units, currentFilters.unit) ?? 'All units',
+      viewOnly: true
+    });
+
+    return chips;
+  }, [
+    rangeLabel,
+    filterOptions.departments,
+    filterOptions.units,
+    filterOptions.rosters,
+    currentFilters.department,
+    currentFilters.unit,
+    currentFilters.roster
+  ]);
 
   const publicHolidayPendingHref = (() => {
     const params = new URLSearchParams();
@@ -238,26 +324,45 @@ export function ShiftRosterHeaderActions({
     router.refresh();
   };
 
-  if (!canEdit) {
-    return (
-      <PeriodStatus published={periodPublished} hasRoster={hasRoster} />
-    );
-  }
-
   return (
     <>
-      <div className="flex flex-wrap items-center justify-end gap-3">
-        <PeriodStatus published={periodPublished} hasRoster={hasRoster} />
-        <Button
-          type="button"
-          size="sm"
-          className="h-9 gap-1.5"
-          disabled={publishIntroLoading}
-          onClick={() => void openPublishFlow()}
-        >
-          <Send className="h-4 w-4" />
-          {publishIntroLoading ? 'Checking…' : 'Publish Roster'}
-        </Button>
+      <div className="sticky top-14 z-30 -mx-4 border-b border-border bg-background/95 px-4 py-2.5 backdrop-blur supports-[backdrop-filter]:bg-background/60 sm:-mx-6 sm:px-6">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {scopeChips.map((chip) => (
+                <ScopeChip
+                  key={chip.label}
+                  label={chip.label}
+                  value={chip.value}
+                  viewOnly={chip.viewOnly}
+                />
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Publish scope: Period + Dept + Roster. Unit is a grid filter only
+              {gridFiltered || currentFilters.unit
+                ? ' — Publish still covers the full period, not just visible rows.'
+                : ' — Publish covers the full period, not just visible rows.'}
+            </p>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-3">
+            <PeriodStatus published={periodPublished} hasRoster={hasRoster} />
+            {canEdit ? (
+              <Button
+                type="button"
+                size="sm"
+                className="h-9 gap-1.5"
+                disabled={publishIntroLoading}
+                onClick={() => void openPublishFlow()}
+              >
+                <Send className="h-4 w-4" />
+                {publishIntroLoading ? 'Checking…' : 'Publish Roster'}
+              </Button>
+            ) : null}
+          </div>
+        </div>
       </div>
 
       <AlertDialog

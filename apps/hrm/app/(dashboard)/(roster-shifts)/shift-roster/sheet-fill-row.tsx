@@ -4,11 +4,12 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { format, parseISO } from 'date-fns';
-import { CalendarPlus, ExternalLink, X } from 'lucide-react';
+import { CalendarMinus, CalendarPlus, ExternalLink, X } from 'lucide-react';
 import {
   Badge,
   Button,
   Combobox,
+  CustomAlertDialog,
   Label,
   Sheet,
   SheetContent,
@@ -20,13 +21,20 @@ import {
   useToast
 } from '@archmage/ui';
 import { usePermissions } from '@/components/hooks/use-permissions';
-import { fillRosterRowAction } from '@/app/actions/roster-actions/shift-roster.actions';
-import { DutyPlaceCascadeFields } from '@/components/roster/duty-place-cascade-fields';
+import {
+  fillRosterRowAction,
+  unfillRosterRowAction
+} from '@/app/actions/roster-actions/shift-roster.actions';
 import { buttonStyles } from '@/lib/utils/common-styles';
-import type { DutyRosterFormOptions, PlannedDutyCell } from '@/types/roster';
+import type {
+  DutyRosterFormOptions,
+  RosterRowAssignment,
+  RosterStaffRow
+} from '@/types/roster';
 import { useShiftRosterUi } from './shift-roster-ui-context';
 
 type SheetFillRowProps = {
+  rows: RosterStaffRow[];
   dayIsos: string[];
   holidayByDay: Record<string, string>;
   formOptions: DutyRosterFormOptions;
@@ -38,7 +46,18 @@ const placeFieldClasses = {
   inputClassName: 'w-full'
 };
 
-type PlannedDay = { dateIso: string; planned: PlannedDutyCell };
+/** One standing assignment's days in the loaded range. */
+type AssignmentSection = {
+  assignment: RosterRowAssignment;
+  /** Planned days this assignment can still write (under the day limit). */
+  fillDays: string[];
+  /** Planned days skipped because the roster day limit is reached. */
+  limitDays: string[];
+  holidaySkipped: number;
+  lockedSkipped: number;
+  /** Days carrying a Shift Roster draft written from this assignment. */
+  draftedDays: string[];
+};
 
 function MetaItem({ label, value }: { label: string; value: string }) {
   return (
@@ -57,10 +76,12 @@ function shortDay(dateIso: string): string {
 
 /**
  * "Allocate days for this row": who the row is stays read-only (change it in Shift
- * Assignment); this sheet only writes draft duties on the row's empty days, from the
- * row's own standing assignments. Same rules as Fill from Assignments, scoped to one staff member.
+ * Assignment). One section per standing assignment: Fill writes that assignment's
+ * planned days as drafts, Unfill removes the drafts it wrote. Same rules as Fill from
+ * Assignments, scoped to one staff member and one assignment.
  */
 export default function SheetFillRow({
+  rows,
   dayIsos,
   holidayByDay,
   formOptions
@@ -69,16 +90,24 @@ export default function SheetFillRow({
   const router = useRouter();
   const { has } = usePermissions();
   const { fillRowTarget, closeFillRow } = useShiftRosterUi();
-  const [saving, setSaving] = useState(false);
+  // Assignment id being filled or unfilled.
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [unfillTarget, setUnfillTarget] = useState<AssignmentSection | null>(
+    null
+  );
   // Optional single duty place for every filled day. Off = the staff member's own department.
   const [useOtherPlace, setUseOtherPlace] = useState(false);
   const [deptId, setDeptId] = useState('');
-  const [zoneId, setZoneId] = useState('');
-  const [roomId, setRoomId] = useState('');
+  const [unitId, setUnitId] = useState('');
   const [supervisorId, setSupervisorId] = useState('');
 
-  const row = fillRowTarget;
+  // The loaded row, so counts follow each Fill / Unfill once the grid refreshes.
+  const row = fillRowTarget
+    ? (rows.find((r) => r.staffId === fillRowTarget.staffId) ?? fillRowTarget)
+    : null;
+  const saving = busyId !== null;
   const canAdd = has('shift-roster', 'add');
+  const canDelete = has('shift-roster', 'delete');
   const rowStaffId = row?.staffId ?? '';
 
   const staffOption = useMemo(
@@ -99,44 +128,58 @@ export default function SheetFillRow({
   useEffect(() => {
     setUseOtherPlace(false);
     setDeptId('');
-    setZoneId('');
-    setRoomId('');
+    setUnitId('');
     setSupervisorId('');
   }, [rowStaffId]);
 
-  const { fillable, holidaySkipped, lockedSkipped } = useMemo(() => {
-    const fillableDays: PlannedDay[] = [];
-    let holiday = 0;
-    let locked = 0;
-    if (!row) {
-      return { fillable: fillableDays, holidaySkipped: 0, lockedSkipped: 0 };
-    }
-    for (const dateIso of dayIsos) {
-      const planned = row.dayContext?.[dateIso]?.planned;
-      if (!planned) continue;
-      if (row.publishedLockByDay?.[dateIso] === true) {
-        locked++;
-        continue;
+  const sections = useMemo<AssignmentSection[]>(() => {
+    if (!row) return [];
+    return (row.assignments ?? []).map((assignment) => {
+      const section: AssignmentSection = {
+        assignment,
+        fillDays: [],
+        limitDays: [],
+        holidaySkipped: 0,
+        lockedSkipped: 0,
+        draftedDays: []
+      };
+      for (const dateIso of dayIsos) {
+        const locked = row.publishedLockByDay?.[dateIso] === true;
+        const drafted = (row.shifts[dateIso] ?? []).some(
+          (shift) =>
+            shift.staffShiftAssignmentId === assignment.id &&
+            shift.editableHere === true
+        );
+        if (drafted && !locked) section.draftedDays.push(dateIso);
+
+        const ctx = row.dayContext?.[dateIso];
+        const planned = ctx?.planned.find(
+          (p) => p.assignmentId === assignment.id
+        );
+        if (!ctx || !planned) continue;
+        if (locked) {
+          section.lockedSkipped++;
+        } else if (
+          // Observes-only shifts do not run on a gazetted holiday.
+          holidayByDay[dateIso] &&
+          planned.holidayMode !== 'works_through'
+        ) {
+          section.holidaySkipped++;
+        } else if (ctx.rosterUsed >= ctx.rosterLimit) {
+          section.limitDays.push(dateIso);
+        } else {
+          section.fillDays.push(dateIso);
+        }
       }
-      // Observes-only shifts do not run on a gazetted holiday.
-      if (holidayByDay[dateIso] && planned.holidayMode !== 'works_through') {
-        holiday++;
-        continue;
-      }
-      fillableDays.push({ dateIso, planned });
-    }
-    return {
-      fillable: fillableDays,
-      holidaySkipped: holiday,
-      lockedSkipped: locked
-    };
+      return section;
+    });
   }, [row, dayIsos, holidayByDay]);
 
   const fromDate = dayIsos[0] ?? '';
   const toDate = dayIsos[dayIsos.length - 1] ?? '';
 
-  const handleFill = async () => {
-    if (!row || !fromDate || !toDate) return;
+  const handleFill = async (section: AssignmentSection) => {
+    if (!row || !fromDate || !toDate || !section.fillDays.length) return;
     if (useOtherPlace && !deptId) {
       toast({
         variant: 'destructive',
@@ -146,31 +189,33 @@ export default function SheetFillRow({
       });
       return;
     }
-    setSaving(true);
+    const { assignment } = section;
+    setBusyId(assignment.id);
     const result = await fillRosterRowAction({
       staffId: row.staffId,
       staffName: row.staffName,
       staffCode: row.staffCode,
       fromDate,
       toDate,
+      assignmentId: assignment.id,
+      dates: section.fillDays,
       ...(useOtherPlace
         ? {
             dutyLocationDepartmentId: deptId,
-            dutyZoneId: zoneId || null,
-            dutyRoomId: roomId || null,
+            dutyUnitId: unitId || null,
             supervisorId: supervisorId || null
           }
         : {})
     });
-    setSaving(false);
+    setBusyId(null);
 
     if (result.isError) {
       toast({
         variant: 'destructive',
-        title: 'Could not fill the row',
+        title: `Could not fill ${assignment.code}`,
         description:
           (result.errors as { message?: string })?.message ??
-          'The row could not be filled.'
+          'The days could not be filled.'
       });
       return;
     }
@@ -180,22 +225,62 @@ export default function SheetFillRow({
     const failed = data?.skippedHardFail ?? 0;
     const onLeave = data?.flaggedOnLeave ?? 0;
     const parts = [
-      `Filled ${created} day(s) for ${row.staffName}`,
+      `Filled ${created} day(s) from ${assignment.code} for ${row.staffName}`,
       onLeave ? `${onLeave} flagged as leave` : '',
       failed
-        ? `${failed} day(s) could not be written (for example a locked or conflicting day)`
+        ? `${failed} day(s) could not be written (for example a time overlap, the day limit or a locked day)`
+        : '',
+      section.limitDays.length
+        ? `${section.limitDays.length} day(s) left out because the day limit is reached`
         : ''
     ].filter(Boolean);
     toast({
       variant: created > 0 ? 'success' : 'destructive',
-      title: created > 0 ? 'Row filled' : 'Nothing was filled',
+      title: created > 0 ? 'Days filled' : 'Nothing was filled',
       description: `${parts.join('; ')}.`
     });
-    closeFillRow();
+    router.refresh();
+  };
+
+  const handleUnfill = async () => {
+    const section = unfillTarget;
+    if (!row || !section || !fromDate || !toDate) return;
+    const { assignment } = section;
+    setBusyId(assignment.id);
+    const result = await unfillRosterRowAction({
+      staffId: row.staffId,
+      staffName: row.staffName,
+      staffCode: row.staffCode,
+      assignmentId: assignment.id,
+      assignmentCode: assignment.code,
+      fromDate,
+      toDate
+    });
+    setBusyId(null);
+    setUnfillTarget(null);
+
+    if (result.isError) {
+      toast({
+        variant: 'destructive',
+        title: `Could not unfill ${assignment.code}`,
+        description:
+          (result.errors as { message?: string })?.message ??
+          'The days could not be unfilled.'
+      });
+      return;
+    }
+    const deleted = result.data?.deletedCount ?? 0;
+    const skipped = result.data?.skippedLockedCount ?? 0;
+    toast({
+      variant: 'success',
+      title: 'Days unfilled',
+      description: `Removed ${deleted} draft duty(ies) from ${assignment.code}${skipped ? `; ${skipped} published or other-module duty(ies) left unchanged` : ''}.`
+    });
     router.refresh();
   };
 
   return (
+    <>
     <Sheet
       open={Boolean(row)}
       onOpenChange={(next) => {
@@ -212,8 +297,8 @@ export default function SheetFillRow({
             Allocate days for this row
           </SheetTitle>
           <SheetDescription>
-            Fill the empty days in the loaded range from this staff member&apos;s
-            standing assignment. Drafts only; nothing is published.
+            Fill or unfill the loaded range one standing assignment at a time.
+            Drafts only; nothing is published.
           </SheetDescription>
         </SheetHeader>
 
@@ -245,49 +330,6 @@ export default function SheetFillRow({
               </p>
             </section>
 
-            <section className="space-y-2">
-              <h3 className="text-sm font-semibold text-foreground">
-                Standing assignments
-              </h3>
-              {row.assignments?.length ? (
-                <ul className="space-y-2">
-                  {row.assignments.map((assignment) => (
-                    <li
-                      key={assignment.id}
-                      className="rounded-md border border-border bg-background px-3 py-2.5"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <p className="text-sm font-medium text-foreground">
-                          {assignment.code} · {assignment.shiftName}
-                          <span className="text-muted-foreground">
-                            {' '}
-                            · {assignment.timeRange}
-                          </span>
-                        </p>
-                        <Badge
-                          variant="secondary"
-                          className="rounded-full px-2 py-0.5 text-[10px] font-medium"
-                        >
-                          {assignment.autoAssign
-                            ? 'Auto Assign on'
-                            : 'Auto Assign off'}
-                        </Badge>
-                      </div>
-                      <p className="mt-1 text-[11px] text-muted-foreground">
-                        {assignment.effectiveFrom} –{' '}
-                        {assignment.effectiveTo ?? 'open'} · weekly off{' '}
-                        {assignment.weeklyOffDay || 'none'}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="rounded-md border border-dashed border-border bg-muted/20 px-3 py-4 text-sm text-muted-foreground">
-                  No active standing assignment covers this range.
-                </p>
-              )}
-            </section>
-
             <section className="space-y-3">
               <h3 className="text-sm font-semibold text-foreground">
                 Dates and duty place
@@ -313,8 +355,8 @@ export default function SheetFillRow({
               </div>
               <p className="text-xs text-muted-foreground">
                 {useOtherPlace
-                  ? `This place applies to all ${fillable.length} day(s) filled. Fix single days afterwards with Replace duty.`
-                  : `The staff member's own department applies to all ${fillable.length} day(s) filled. Fix single days afterwards with Replace duty.`}
+                  ? 'This place applies to every day you fill below. Fix single days afterwards with Replace duty.'
+                  : "The staff member's own department applies to every day you fill below. Fix single days afterwards with Replace duty."}
               </p>
 
               <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5">
@@ -332,7 +374,11 @@ export default function SheetFillRow({
                   onCheckedChange={(checked) => {
                     setUseOtherPlace(checked);
                     if (checked && !deptId) {
-                      setDeptId(staffOption?.workingDepartmentId ?? '');
+                      setDeptId(
+                        staffOption?.rosterDepartmentId ||
+                          staffOption?.workingDepartmentId ||
+                          ''
+                      );
                     }
                   }}
                 />
@@ -354,21 +400,33 @@ export default function SheetFillRow({
                         disabled={saving}
                         triggerClassName="w-full max-w-none font-normal!"
                         popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
-                        onChange={(value) => setDeptId(value)}
+                        onChange={(value) => {
+                          setDeptId(value);
+                          setUnitId('');
+                        }}
                       />
                     </div>
                   </div>
-                  <DutyPlaceCascadeFields
-                    locations={formOptions.locations}
-                    zones={formOptions.zones}
-                    rooms={formOptions.rooms}
-                    dutyZoneId={zoneId}
-                    dutyRoomId={roomId}
-                    disabled={saving}
-                    fieldStyleClasses={placeFieldClasses}
-                    onZoneChange={setZoneId}
-                    onRoomChange={setRoomId}
-                  />
+                  <div className={placeFieldClasses.parentDiv}>
+                    <Label className={placeFieldClasses.labelClassName}>
+                      Unit
+                    </Label>
+                    <div className={placeFieldClasses.inputClassName}>
+                      <Combobox
+                        label="Select unit"
+                        options={(formOptions.units ?? []).filter(
+                          (unit) => !deptId || unit.departmentId === deptId
+                        )}
+                        value={unitId}
+                        defaultValue=""
+                        clearable
+                        disabled={saving || !deptId}
+                        triggerClassName="w-full max-w-none font-normal!"
+                        popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
+                        onChange={(value) => setUnitId(value)}
+                      />
+                    </div>
+                  </div>
                   <div className={placeFieldClasses.parentDiv}>
                     <Label className={placeFieldClasses.labelClassName}>
                       Supervisor
@@ -393,53 +451,162 @@ export default function SheetFillRow({
               ) : null}
             </section>
 
-            <section className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-foreground">
-                  Days to fill
-                </h3>
-                <span className="text-xs text-muted-foreground">
-                  {fillable.length} day(s)
-                </span>
-              </div>
-              {fillable.length ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {fillable.map(({ dateIso, planned }) => (
-                    <span
-                      key={dateIso}
-                      className="rounded-md border border-dashed border-primary/40 bg-primary/5 px-2 py-1 text-[11px] text-primary"
-                      title={`${planned.shiftName} ${planned.timeRange}`}
+            <section className="space-y-3">
+              <h3 className="text-sm font-semibold text-foreground">
+                Standing assignments
+              </h3>
+              {sections.length ? (
+                sections.map((section) => {
+                  const { assignment } = section;
+                  const busy = busyId === assignment.id;
+                  return (
+                    <div
+                      key={assignment.id}
+                      className="space-y-3 rounded-lg border border-border bg-background p-3"
                     >
-                      {shortDay(dateIso)}
-                    </span>
-                  ))}
-                </div>
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-medium text-foreground">
+                            {assignment.code} · {assignment.shiftName}
+                            <span className="text-muted-foreground">
+                              {' '}
+                              · {assignment.timeRange}
+                            </span>
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            {assignment.effectiveFrom} –{' '}
+                            {assignment.effectiveTo ?? 'open'} · weekly off{' '}
+                            {assignment.weeklyOffDay || 'none'}
+                          </p>
+                        </div>
+                        <Badge
+                          variant="secondary"
+                          className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                        >
+                          {assignment.autoAssign
+                            ? 'Auto Assign on'
+                            : 'Auto Assign off'}
+                        </Badge>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <p className="text-xs font-medium text-foreground">
+                          Days to fill ({section.fillDays.length})
+                        </p>
+                        {section.fillDays.length || section.limitDays.length ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {section.fillDays.map((dateIso) => (
+                              <span
+                                key={dateIso}
+                                className="rounded-md border border-dashed border-primary/40 bg-primary/5 px-2 py-1 text-[11px] text-primary"
+                              >
+                                {shortDay(dateIso)}
+                              </span>
+                            ))}
+                            {section.limitDays.map((dateIso) => (
+                              <span
+                                key={dateIso}
+                                className="cursor-not-allowed rounded-md border border-dashed border-border bg-muted/40 px-2 py-1 text-[11px] text-muted-foreground line-through"
+                                title="Day limit reached. Remove a draft to free a slot."
+                              >
+                                {shortDay(dateIso)}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-muted-foreground">
+                            Nothing left to fill from this assignment in the
+                            loaded range.
+                          </p>
+                        )}
+                        <ul className="space-y-0.5 text-[11px] text-muted-foreground">
+                          {section.limitDays.length > 0 ? (
+                            <li>
+                              {section.limitDays.length} day(s) struck through:
+                              day limit reached. Remove a draft to free a slot.
+                            </li>
+                          ) : null}
+                          {section.holidaySkipped > 0 ? (
+                            <li>
+                              {section.holidaySkipped} gazetted holiday(s)
+                              skipped. Public Holiday Shifts owns those days.
+                            </li>
+                          ) : null}
+                          {section.lockedSkipped > 0 ? (
+                            <li>
+                              {section.lockedSkipped} day(s) skipped because the
+                              period is published. Use Roster Amendments.
+                            </li>
+                          ) : null}
+                          {section.draftedDays.length > 0 ? (
+                            <li>
+                              Drafted from this assignment:{' '}
+                              {section.draftedDays.map(shortDay).join(', ')}.
+                            </li>
+                          ) : null}
+                        </ul>
+                      </div>
+
+                      <div className="flex flex-wrap justify-end gap-2">
+                        {canDelete ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className={buttonStyles.delete.warning}
+                            disabled={
+                              saving || section.draftedDays.length === 0
+                            }
+                            onClick={() => setUnfillTarget(section)}
+                          >
+                            <CalendarMinus className="h-3.5 w-3.5" />
+                            {section.draftedDays.length
+                              ? `Unfill ${section.draftedDays.length} day(s)`
+                              : 'Unfill'}
+                          </Button>
+                        ) : null}
+                        {canAdd ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            className={buttonStyles.save}
+                            disabled={saving || section.fillDays.length === 0}
+                            onClick={() => void handleFill(section)}
+                          >
+                            <CalendarPlus className="h-3.5 w-3.5" />
+                            {busy && !unfillTarget
+                              ? 'Filling…'
+                              : section.fillDays.length
+                                ? `Fill ${section.fillDays.length} day(s)`
+                                : 'Nothing to fill'}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })
               ) : (
                 <p className="rounded-md border border-dashed border-border bg-muted/20 px-3 py-4 text-sm text-muted-foreground">
-                  No empty days are planned in this range. Click a day to
-                  allocate a one-off shift.
+                  No active standing assignment covers this range. Click a day
+                  to allocate a one-off shift.
                 </p>
               )}
               <ul className="space-y-1 text-xs text-muted-foreground">
                 <li>
-                  Days that already have a duty are left unchanged. Weekly off
-                  days are skipped.
+                  A day that already has the assignment&apos;s shift is left
+                  unchanged. Weekly off days are skipped.
+                </li>
+                <li>
+                  A day with another shift is filled while it is under the day
+                  limit; overlapping shift times are still refused on save.
                 </li>
                 <li>
                   Approved leave: the duty is still written and flagged as leave.
                 </li>
-                {holidaySkipped > 0 ? (
-                  <li>
-                    {holidaySkipped} gazetted holiday(s) skipped. Public Holiday
-                    Shifts owns those days.
-                  </li>
-                ) : null}
-                {lockedSkipped > 0 ? (
-                  <li>
-                    {lockedSkipped} day(s) skipped because the period is
-                    published. Use Roster Amendments.
-                  </li>
-                ) : null}
+                <li>
+                  Unfill removes only Shift Roster drafts written from that
+                  assignment. Published and other-module duties stay.
+                </li>
               </ul>
             </section>
           </div>
@@ -455,26 +622,30 @@ export default function SheetFillRow({
             onClick={() => closeFillRow()}
           >
             <X className="h-3.5 w-3.5" />
-            Cancel
+            Close
           </Button>
-          {canAdd ? (
-            <Button
-              type="button"
-              size="sm"
-              className={buttonStyles.save}
-              disabled={saving || fillable.length === 0}
-              onClick={() => void handleFill()}
-            >
-              <CalendarPlus className="h-3.5 w-3.5" />
-              {saving
-                ? 'Filling…'
-                : fillable.length
-                  ? `Fill ${fillable.length} day(s)`
-                  : 'Nothing to fill'}
-            </Button>
-          ) : null}
         </SheetFooter>
       </SheetContent>
     </Sheet>
+
+    <CustomAlertDialog
+      open={Boolean(unfillTarget)}
+      handleVisibilityChange={(next: boolean) => {
+        if (!next && !saving) setUnfillTarget(null);
+      }}
+      loading={saving}
+      title="Unfill these days?"
+      description={
+        row && unfillTarget
+          ? `This removes ${unfillTarget.draftedDays.length} draft day(s) written from ${unfillTarget.assignment.code} (${unfillTarget.assignment.shiftName}) for ${row.staffName} in the loaded range. Published, amended and other-module duties are not affected.`
+          : ''
+      }
+      handleContinue={handleUnfill}
+      className={{
+        actionButton: buttonStyles.delete.danger,
+        cancelButton: 'h-9'
+      }}
+    />
+    </>
   );
 }

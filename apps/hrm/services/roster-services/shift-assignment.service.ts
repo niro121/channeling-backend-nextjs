@@ -108,7 +108,6 @@ function sameCivilDay(a: Date, b: Date): boolean {
 async function getStaffSnapshot(staffId: string): Promise<{
   staffCode: string;
   staffName: string;
-  department: string;
   unit: string;
   designation: string;
 } | null> {
@@ -125,7 +124,8 @@ async function getStaffSnapshot(staffId: string): Promise<{
   return {
     staffCode: staff.code ?? '',
     staffName: staff.name ?? '',
-    department: employment?.department?.trim() ?? '',
+    // Department is snapshotted from ManageRoster.departmentId on create/update —
+    // not from staff employment.
     unit: '',
     designation: employment?.staffDesignation?.trim() ?? ''
   };
@@ -176,14 +176,28 @@ type OrgLabelMaps = {
   unitNameById: Map<string, string>;
 };
 
+function assignmentDepartmentId(record: {
+  department?: string | null;
+  manageRoster?: { departmentId?: string | null } | null;
+}): string {
+  return (
+    record.department?.trim() ||
+    record.manageRoster?.departmentId?.trim() ||
+    ''
+  );
+}
+
 async function loadOrgLabelMaps(
   rows: Array<{
     department?: string | null;
     unit?: string | null;
     designation?: string | null;
+    manageRoster?: { departmentId?: string | null } | null;
   }>
 ): Promise<OrgLabelMaps> {
-  const departmentIds = uniqueStrings(rows.map((row) => row.department));
+  const departmentIds = uniqueStrings(
+    rows.map((row) => assignmentDepartmentId(row))
+  );
   const designationIds = uniqueStrings(rows.map((row) => row.designation));
   const unitIds = uniqueStrings(rows.map((row) => row.unit));
 
@@ -233,9 +247,13 @@ function mapAssignmentRecord(
   record: any,
   labels?: OrgLabelMaps
 ): ShiftAssignmentRecord {
-  const departmentId = record.department ?? '';
+  const departmentId = assignmentDepartmentId(record);
   const unitId = record.unit ?? '';
   const designationId = record.designation ?? '';
+  const rosterDepartmentName =
+    typeof record.manageRoster?.department?.name === 'string'
+      ? record.manageRoster.department.name.trim()
+      : '';
 
   return {
     id: record.id,
@@ -246,8 +264,9 @@ function mapAssignmentRecord(
     staffCode: record.staffCode,
     staffName: record.staffName,
     department: labels
-      ? resolveOrgLabel(departmentId, labels.departmentNameById)
-      : departmentId,
+      ? resolveOrgLabel(departmentId, labels.departmentNameById) ||
+        rosterDepartmentName
+      : departmentId || rosterDepartmentName,
     unit: labels ? resolveOrgLabel(unitId, labels.unitNameById) : unitId,
     designation: labels
       ? resolveOrgLabel(designationId, labels.designationNameById)
@@ -273,17 +292,25 @@ function mapAssignmentRecord(
 
 const assignmentInclude = {
   shiftType: { select: { name: true } },
-  manageRoster: { select: { id: true, code: true, name: true } },
+  manageRoster: {
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      departmentId: true,
+      department: { select: { id: true, name: true } }
+    }
+  },
   _count: { select: { rosterAllocations: true } }
 } as const;
 
 async function resolveManageRoster(manageRosterId: string): Promise<
-  | { ok: true; id: string; code: string }
+  | { ok: true; id: string; code: string; departmentId: string }
   | { ok: false; message: string; issues?: Record<string, string[]> }
 > {
   const roster = await prisma.manageRoster.findUnique({
     where: { id: manageRosterId },
-    select: { id: true, code: true }
+    select: { id: true, code: true, departmentId: true }
   });
   if (!roster) {
     return {
@@ -292,7 +319,24 @@ async function resolveManageRoster(manageRosterId: string): Promise<
       issues: { manageRosterId: ['Selected roster group was not found'] }
     };
   }
-  return { ok: true, id: roster.id, code: roster.code.trim().toUpperCase() };
+  const departmentId = roster.departmentId?.trim() ?? '';
+  if (!departmentId) {
+    return {
+      ok: false,
+      message: 'Validation failed',
+      issues: {
+        manageRosterId: [
+          'Selected roster group has no department. Fix it in Manage Rosters first.'
+        ]
+      }
+    };
+  }
+  return {
+    ok: true,
+    id: roster.id,
+    code: roster.code.trim().toUpperCase(),
+    departmentId
+  };
 }
 
 /**
@@ -371,7 +415,15 @@ async function buildAssignmentWhere(
 
   if (params.staffId) where.staffId = params.staffId;
   if (params.shiftTypeId) where.shiftTypeId = params.shiftTypeId;
-  if (params.department) where.department = params.department;
+  if (params.department) {
+    // Match stored snapshot or live Manage Roster department (legacy empty rows).
+    and.push({
+      OR: [
+        { department: params.department },
+        { manageRoster: { is: { departmentId: params.department } } }
+      ]
+    });
+  }
   if (params.unit) where.unit = params.unit;
   if (params.designation) where.designation = params.designation;
 
@@ -875,7 +927,7 @@ async function createAssignmentRecord(
       manageRosterId: manageRoster.id,
       staffCode: staffSnapshot.staffCode,
       staffName: staffSnapshot.staffName,
-      department: staffSnapshot.department,
+      department: manageRoster.departmentId,
       unit: staffSnapshot.unit,
       designation: staffSnapshot.designation,
       rotationPattern,
@@ -1140,7 +1192,6 @@ export async function updateShiftAssignment(
     let snapshot = {
       staffCode: existing.staffCode,
       staffName: existing.staffName,
-      department: existing.department,
       unit: existing.unit,
       designation: existing.designation
     };
@@ -1179,6 +1230,7 @@ export async function updateShiftAssignment(
 
     let nextManageRosterId = existing.manageRosterId ?? '';
     let nextManageRosterCode = '';
+    let nextDepartmentId = '';
     if (data.manageRosterId !== undefined) {
       const manageRoster = await resolveManageRoster(data.manageRosterId);
       if (!manageRoster.ok) {
@@ -1192,6 +1244,7 @@ export async function updateShiftAssignment(
       }
       nextManageRosterId = manageRoster.id;
       nextManageRosterCode = manageRoster.code;
+      nextDepartmentId = manageRoster.departmentId;
     }
     if (!nextManageRosterId) {
       return {
@@ -1202,7 +1255,7 @@ export async function updateShiftAssignment(
         }
       };
     }
-    if (!nextManageRosterCode) {
+    if (!nextManageRosterCode || !nextDepartmentId) {
       const resolved = await resolveManageRoster(nextManageRosterId);
       if (!resolved.ok) {
         return {
@@ -1214,6 +1267,7 @@ export async function updateShiftAssignment(
         };
       }
       nextManageRosterCode = resolved.code;
+      nextDepartmentId = resolved.departmentId;
     }
 
     const membership = await assertStaffBelongsToManageRoster(
@@ -1268,7 +1322,7 @@ export async function updateShiftAssignment(
         manageRosterId: nextManageRosterId,
         staffCode: snapshot.staffCode,
         staffName: snapshot.staffName,
-        department: snapshot.department,
+        department: nextDepartmentId,
         unit: snapshot.unit,
         designation: snapshot.designation,
         ...(data.rotationPattern !== undefined && {

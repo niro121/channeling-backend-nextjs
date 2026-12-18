@@ -429,7 +429,9 @@ export async function deleteHolidayCalendar(id: string): Promise<{
       where: { id },
       select: {
         id: true,
-        _count: { select: { allocations: true } }
+        _count: {
+          select: { allocations: true }
+        }
       }
     });
     if (!existing) {

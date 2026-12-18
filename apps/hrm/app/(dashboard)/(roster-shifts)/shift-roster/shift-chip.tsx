@@ -96,30 +96,48 @@ export function ShiftChip({ shift, onClick, compact }: ShiftChipProps) {
 type PlannedChipProps = {
   planned: PlannedDutyCell;
   onClick?: () => void;
+  /** Shown but not allocatable (e.g. the day limit is reached). */
+  disabled?: boolean;
+  disabledTitle?: string;
 };
 
 /**
  * Ghost chip: a standing Shift Assignment plans this duty, but it is not on the
  * roster yet. Dashed and muted so it never reads as a saved duty.
  */
-export function PlannedChip({ planned, onClick }: PlannedChipProps) {
+export function PlannedChip({
+  planned,
+  onClick,
+  disabled,
+  disabledTitle
+}: PlannedChipProps) {
+  const clickable = Boolean(onClick) && !disabled;
   const body = (
     <>
       <p className="text-xs font-semibold leading-tight">{planned.shiftName}</p>
       <p className="text-[10px] leading-tight opacity-80">{planned.timeRange}</p>
       <p className="mt-1 text-[9px] font-semibold uppercase tracking-wide opacity-80 group-hover:opacity-100">
-        {onClick ? 'Planned · Allocate' : 'Planned'}
+        {clickable ? 'Planned · Allocate' : 'Planned'}
       </p>
     </>
   );
   const base =
     'group min-w-26 rounded-md border border-dashed border-primary/40 bg-primary/5 px-2 py-1.5 text-left text-primary/80';
 
-  if (!onClick) {
+  if (!clickable) {
     return (
       <div
-        className={base}
-        title={`Planned by ${planned.assignmentCode}. Not on the roster yet.`}
+        className={cn(
+          base,
+          disabled &&
+            'cursor-not-allowed border-border bg-muted/40 text-muted-foreground opacity-70'
+        )}
+        aria-disabled={disabled || undefined}
+        title={
+          disabled && disabledTitle
+            ? `Planned by ${planned.assignmentCode}. ${disabledTitle}`
+            : `Planned by ${planned.assignmentCode}. Not on the roster yet.`
+        }
       >
         {body}
       </div>

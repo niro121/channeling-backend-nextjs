@@ -346,7 +346,7 @@ Right-side Sheets (same sticky-header pattern as Shift Types).
 | View Roster | Row eye | Staff header + duties for loaded week/month range; **Close only** |
 | Change History | Row clock | **Cancel only** |
 
-**Live form:** Duty-parity Allocate / Edit — standing/ad-hoc, duty place FKs, Leave + OT, published lock; leave soft-warn preview + Continue on save. Dept / Unit / Designation read-only from staff / assignment. Delete stays list-only (row trash removes **draft** cells in loaded range; published/amended → Amendments).
+**Live form:** Duty-parity Allocate / Edit — standing/ad-hoc, duty place FKs, Leave + OT, published lock; leave soft-warn preview + Continue on save. Department on Shift Assignment is snapshotted from the selected Manage Roster (`departmentId`); Designation stays from staff employment; Unit remains assignment/staff snapshot. Grid falls back to `manageRoster.departmentId` when the assignment department field is empty. Delete stays list-only (row trash removes **draft** cells in loaded range; published/amended → Amendments).
 
 ### 2.6 Sample rows (Phase 0)
 
@@ -526,6 +526,7 @@ Fields: Roster Group* (Manage Rosters FK — context card: name, code, departmen
 |------|-------------------|
 | Roster-first | Select Manage Roster group before staff; staff options = members with `employment.roster` = group **code** |
 | FK | Create always sets `manageRosterId`; update must keep a resolved roster (legacy null rows backfilled via employment code when edited) |
+| Department snapshot | Create / update / bulk store `StaffShiftAssignment.department` = Manage Roster `departmentId` (not staff employment). Shift Roster grid falls back to `manageRoster.departmentId` when the stored field is empty |
 | Overlap | Reject only **same staff + same shift type** with overlapping effective date ranges among `active`/`pending` rows (cross-type allowed; `inactive` ignored — INT-H7) |
 | Day limit | Context card shows `shiftsPerPersonPerDay`; **do not** hard-block standing-rule create — allocate / fill-copy / publish enforced (**INT-R4**) |
 | Leave Application | **Do not** hard-block standing Shift Assignment for leave. Shift Roster allocate and extra duty **hard-block** approved leave; Fill / Copy write a leave-flagged chip. Pending leave is information only. Other duty screens still soft warn + Continue. **Continue ≠ cancel leave** — if staff worked and leave should not count, HR **Cancels** the Leave Application (restores entitlement). Approving or cancelling leave syncs `isLeave` on existing roster cells |
@@ -617,9 +618,9 @@ Field behaviour (locked):
 - **Mode:** **From standing assignment** (default) vs **Ad-hoc duty**. Standing loads covering `StaffShiftAssignment` rows for staff × duty date (fetched whenever staff/date change, even in ad-hoc). **No covering row** → auto-switch to ad-hoc (toast). **Coverage appears** (e.g. date moved into an effective window) → auto-switch back to standing (toast), unless the user manually forced ad-hoc for that staff×date.
 - **Order:** Staff → Duty date (defaults to register filter / today) → Assigned shift (standing) or Shift Type (ad-hoc) → read-only context card → place → supervisor.
 - **Start / End** auto from Shift Type / assignment (disabled).
-- **Duty department***: switch **Use staff working department** (default on). Off → department combobox scoped to staff institution. Persists `dutyLocationDepartmentId` (+ name snapshot).
+- **Duty department***: switch **Use home roster department** (default on). Defaults to Manage Roster department, then employment working department. Off → department combobox scoped to staff institution. Persists `dutyLocationDepartmentId` (+ name snapshot).
 - **Deep-link:** `/duty-roster?dutyDate=&staffId=&allocationId=` (from Night / Overnight edit notes) filters the list and auto-opens Edit when the allocation is present.
-- **Location** (optional UI filter) → **Zone** / **Unit–Room** cascade. Location is not stored on the allocation; only `dutyZoneId` / `dutyRoomId` persist. Zone options narrow by selected Location; picking a Zone auto-fills Location from the zone master.
+- **Unit** (optional) Combobox of published Organization Units for the selected duty department. Persists `dutyUnitId`; cleared when the duty department changes.
 - **Supervisor** staff combobox (excludes duty staff).
 - Persist `allocationSource` (`standing` \| `adhoc`) + optional `staffShiftAssignmentId`.
 - Status follows allocation / period (Draft / Published / Amended). INT-R4 / INT-L2 / weekly-off soft warn still apply on save.
@@ -939,7 +940,7 @@ Field behaviour (locked):
 - Layout: Holiday (full) → Holiday Type | Duty Date → Staff | Shift → remaining fields.
 - Holiday selection auto-fills **Holiday Type** and **Duty Date** (both read-only cards from Holiday Calendar). Server derives allocation date from the holiday; client `dutyDate` is ignored.
 - Shift auto-fills **Worked Hours** (editable). Staff is a **Combobox**. Working Location (institution) is read-only.
-- **Duty place (Duty-parity):** switch **Use staff working department** (default on). Off → **Duty Department** Combobox scoped to staff institution. Optional **Location** → **Zone** / **Unit–Room** cascade (Location UI-only). Persist `dutyLocationDepartmentId` (+ name in `dutyLocation`), `dutyZoneId`, `dutyRoomId`.
+- **Duty place (Duty-parity):** switch **Use home roster department** (default on — Manage Roster dept, else employment). Off → **Duty Department** Combobox scoped to staff institution. Optional **Unit** Combobox (published units of the duty department). Persist `dutyLocationDepartmentId` (+ name in `dutyLocation`), `dutyUnitId`.
 - **Conflict strip:** live preview on staff + holiday date + shift — hard-block same shift type / INT-R4 day limit; info when other duties exist that day. Leave soft warn + Continue via `acknowledgedWarnings`.
 - **Bulk Assign:** requires ≥1 selected register rows; unique `staffIds` from selection; one create per staff via `bulkCreatePublicHolidayShifts`. Soft leave/weekly-off preflight + Continue; hard skip same shift type / day limit; working-dept switch applies per staff (or one shared place when off). Toast created + skipped counts.
 - Filter **Approval Status** uses **Selector** (constant list).

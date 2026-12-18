@@ -209,6 +209,7 @@ export type ShiftAssignmentRecord = RosterAuditFields & {
   manageRosterId: string;
   staffCode: string;
   staffName: string;
+  /** Display name of the Manage Roster department (roster department). */
   department: string;
   unit: string;
   designation: string;
@@ -499,8 +500,8 @@ export type ShiftCell = {
   allocationSource?: 'standing' | 'adhoc' | string;
   staffShiftAssignmentId?: string | null;
   dutyLocationDepartmentId?: string | null;
-  dutyZoneId?: string | null;
-  dutyRoomId?: string | null;
+  /** Organization Unit master (optional duty place). */
+  dutyUnitId?: string | null;
   supervisorId?: string | null;
   createdAt?: string | null;
   updatedAt?: string | null;
@@ -587,7 +588,7 @@ export type ShiftTypeChip = {
 };
 
 /**
- * A duty a standing Shift Assignment plans for an empty day.
+ * A duty a standing Shift Assignment plans for a day whose shift type is not on it yet.
  * Nothing is saved until the row is filled; the grid shows it as a ghost chip.
  */
 export type PlannedDutyCell = {
@@ -621,8 +622,11 @@ export type RosterRowAssignment = {
 
 /** Per staff × day facts the grid needs to decide what a cell offers. */
 export type RosterDayCellContext = {
-  /** Duty a standing assignment plans here (empty days only). */
-  planned?: PlannedDutyCell | null;
+  /**
+   * Duties standing assignments plan here whose shift type is not on the day yet,
+   * in start-time order. Empty when none. The day limit does not remove any.
+   */
+  planned: PlannedDutyCell[];
   /** Standing weekly off day. */
   weeklyOff: boolean;
   /** Gazetted holiday name on this day, if any. */
@@ -773,8 +777,8 @@ export type SaveRosterAllocationDraftPayload = {
   comments?: string | null;
   dutyLocation?: string | null;
   dutyLocationDepartmentId?: string | null;
-  dutyZoneId?: string | null;
-  dutyRoomId?: string | null;
+  /** Organization Unit master id (optional duty place). */
+  dutyUnitId?: string | null;
   supervisorId?: string | null;
   attendance?: DutyAttendance | string | null;
   /** standing = StaffShiftAssignment; adhoc = Shift Type master only. */
@@ -799,8 +803,7 @@ export type DutyRosterRow = RosterAuditFields & {
   endTime: string;
   dutyLocation: string;
   dutyLocationDepartmentId: string | null;
-  dutyZoneId: string | null;
-  dutyRoomId: string | null;
+  dutyUnitId: string | null;
   wardUnit: string;
   department: string;
   roster: string;
@@ -873,22 +876,20 @@ export type DutyRosterStaffOption = RosterFilterOption & {
   wardUnit: string;
   institutionId: string;
   institutionName: string;
+  /** Employment working department (staff HR home). */
   workingDepartmentId: string;
   workingDepartmentName: string;
+  /**
+   * Manage Roster department — preferred default for duty place
+   * (assignment roster, else employment roster master).
+   */
+  rosterDepartmentId: string;
+  rosterDepartmentName: string;
   roster: string;
 };
 
 export type DutyRosterDepartmentOption = RosterFilterOption & {
   institutionId: string;
-};
-
-export type DutyRosterZoneOption = RosterFilterOption & {
-  locationId: string;
-};
-
-export type DutyRosterRoomOption = RosterFilterOption & {
-  zoneId: string;
-  locationId: string;
 };
 
 export type DutyRosterStandingAssignmentOption = RosterFilterOption & {
@@ -898,7 +899,12 @@ export type DutyRosterStandingAssignmentOption = RosterFilterOption & {
   endTime: string;
   rosterCode: string;
   rosterName: string;
+  /** Stored / resolved Manage Roster department id. */
   department: string;
+  /** Display name of the Manage Roster department. */
+  rosterDepartmentName: string;
+  institutionId: string;
+  institutionName: string;
   unit: string;
   designation: string;
   rotationPattern: string;
@@ -908,15 +914,17 @@ export type DutyRosterStandingAssignmentOption = RosterFilterOption & {
   status: string;
 };
 
+export type DutyRosterUnitOption = RosterFilterOption & {
+  departmentId: string;
+};
+
 export type DutyRosterFormOptions = {
   staff: DutyRosterStaffOption[];
   shiftTypes: DutyRosterShiftOption[];
   supervisors: RosterFilterOption[];
   departments: DutyRosterDepartmentOption[];
-  /** Published locations — UI cascade only; not stored on RosterAllocation. */
-  locations: RosterFilterOption[];
-  zones: DutyRosterZoneOption[];
-  rooms: DutyRosterRoomOption[];
+  /** Published Organization Units — optional duty place. */
+  units: DutyRosterUnitOption[];
 };
 
 export type DutyRosterFormValues = {
@@ -931,8 +939,7 @@ export type DutyRosterFormValues = {
   endTime: string;
   useWorkingDepartment: boolean;
   dutyLocationDepartmentId: string;
-  dutyZoneId: string;
-  dutyRoomId: string;
+  dutyUnitId: string;
   supervisorId: string;
   attendance: string;
   comments: string;
@@ -1051,8 +1058,7 @@ export type RosterAmendmentRecord = RosterAuditFields & {
   swapStaffName: string;
   dutyLocation: string;
   dutyLocationDepartmentId: string;
-  dutyZoneId: string;
-  dutyRoomId: string;
+  dutyUnitId: string;
   reason: string;
   remarks: string;
   requestedById: string | null;
@@ -1076,8 +1082,7 @@ export type RosterAmendmentPayload = {
   /** Snapshot name; server may overwrite from department resolve. */
   dutyLocation?: string | null;
   dutyLocationDepartmentId?: string | null;
-  dutyZoneId?: string | null;
-  dutyRoomId?: string | null;
+  dutyUnitId?: string | null;
   reason?: string | null;
   remarks?: string | null;
   requestedById?: string | null;
@@ -1145,10 +1150,8 @@ export type RosterAmendmentFormOptions = {
   statuses: RosterFilterOption[];
   requesters: RosterFilterOption[];
   departments: DutyRosterDepartmentOption[];
-  /** Published locations — UI cascade only; not stored on amendment. */
-  locations: RosterFilterOption[];
-  zones: DutyRosterZoneOption[];
-  rooms: DutyRosterRoomOption[];
+  /** Published Organization Units — optional duty place. */
+  units: DutyRosterUnitOption[];
 };
 
 export type RosterAmendmentHistoryEntry = {
@@ -1175,10 +1178,8 @@ export type RosterAmendmentPublishedDuty = {
   dutyLocation: string;
   dutyLocationDepartmentId: string;
   dutyLocationDepartmentName: string;
-  dutyZoneId: string;
-  dutyZoneName: string;
-  dutyRoomId: string;
-  dutyRoomName: string;
+  dutyUnitId: string;
+  dutyUnitName: string;
   supervisorName: string;
   status: RosterAllocationStatus | string;
 };
@@ -1240,6 +1241,11 @@ export type NightShiftRecord = RosterAuditFields & {
   staffName: string;
   department: string;
   unit: string;
+  /** Duty place FK — edit on Duty Roster. */
+  dutyLocationDepartmentId: string | null;
+  dutyDepartmentName: string;
+  dutyUnitId: string | null;
+  dutyUnitName: string;
   shiftDate: string;
   shiftTypeId: string;
   nightShift: string;
@@ -1319,6 +1325,10 @@ export type NightShiftStaffOption = RosterFilterOption & {
   institutionId: string;
   institutionName: string;
   workingDepartmentName: string;
+  /** Manage Roster department — preferred duty place default. */
+  rosterDepartmentName: string;
+  /** Roster dept, else working dept — shown as default duty place on Add. */
+  preferredDutyDepartmentName: string;
   unit: string;
   roster: string;
 };
@@ -1382,6 +1392,11 @@ export type OvernightShiftRecord = RosterAuditFields & {
   staffName: string;
   department: string;
   unit: string;
+  /** Duty place FK — edit on Duty Roster. */
+  dutyLocationDepartmentId: string | null;
+  dutyDepartmentName: string;
+  dutyUnitId: string | null;
+  dutyUnitName: string;
   shiftTypeId: string;
   overnightShift: string;
   startDate: string;
@@ -1493,6 +1508,10 @@ export type OvernightShiftStaffOption = RosterFilterOption & {
   institutionId: string;
   institutionName: string;
   workingDepartmentName: string;
+  /** Manage Roster department — preferred duty place default. */
+  rosterDepartmentName: string;
+  /** Roster dept, else working dept — shown as default duty place on Add. */
+  preferredDutyDepartmentName: string;
   unit: string;
   roster: string;
 };
@@ -1608,8 +1627,7 @@ export type PublicHolidayShiftRecord = RosterAuditFields & {
   holidayAllowance: number;
   dutyLocation: string;
   dutyLocationDepartmentId: string;
-  dutyZoneId: string;
-  dutyRoomId: string;
+  dutyUnitId: string;
   lieuLeave: boolean;
   sendToPayroll: boolean;
   status: PublicHolidayShiftStatus;
@@ -1653,8 +1671,8 @@ export type PublicHolidayShiftPayload = {
   holidayAllowance?: number | null;
   /** Department ObjectId — server snapshots name into dutyLocation. */
   dutyLocationDepartmentId?: string | null;
-  dutyZoneId?: string | null;
-  dutyRoomId?: string | null;
+  /** Organization Unit master id (optional duty place). */
+  dutyUnitId?: string | null;
   grantLieuLeave: boolean;
   sendToPayroll: boolean;
   status: string;
@@ -1707,10 +1725,8 @@ export type PublicHolidayShiftFormOptions = {
   })[];
   /** Published departments; filter client-side by staff institutionId. */
   departments: (RosterFilterOption & { institutionId: string })[];
-  /** Published locations — UI cascade only; not stored on holiday allocation. */
-  locations: RosterFilterOption[];
-  zones: DutyRosterZoneOption[];
-  rooms: DutyRosterRoomOption[];
+  /** Published Organization Units — optional duty place. */
+  units: DutyRosterUnitOption[];
   payRates: RosterFilterOption[];
   statuses: RosterFilterOption[];
 };
@@ -1784,8 +1800,7 @@ export type AllocateRangeRequest = {
   periodFromDate: string;
   periodToDate: string;
   dutyLocationDepartmentId?: string | null;
-  dutyZoneId?: string | null;
-  dutyRoomId?: string | null;
+  dutyUnitId?: string | null;
   supervisorId?: string | null;
   /** Days to write (yyyy-MM-dd). Used by the save only. */
   dates?: string[];
