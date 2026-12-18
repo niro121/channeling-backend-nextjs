@@ -3,6 +3,7 @@
 import { ColumnDef } from '@tanstack/react-table';
 import NightOtRecordActions from './record-actions';
 import type { NightOtRecord } from '@/types/overtime';
+import { splitShiftLabel } from '@/lib/helpers/overtime/shift-label.helper';
 
 type NightOtColumnsOptions = {
   onEdit?: (record: NightOtRecord) => void;
@@ -26,7 +27,7 @@ export function createNightOtColumns(
       header: 'Staff',
       cell: ({ row }) => (
         <div className="flex min-w-0 flex-col">
-          <span className="font-medium">{row.original.staffName}</span>
+          <span className="font-medium whitespace-nowrap">{row.original.staffName}</span>
           <span className="text-xs text-muted-foreground">
             {row.original.staffCode || '—'}
           </span>
@@ -45,7 +46,20 @@ export function createNightOtColumns(
     {
       accessorKey: 'shiftLabel',
       header: 'Duty',
-      cell: ({ row }) => <span>{row.original.shiftLabel || '—'}</span>
+      cell: ({ row }) => {
+        const { code, detail } = splitShiftLabel(row.original.shiftLabel);
+        if (!code) {
+          return <span className="whitespace-nowrap">{detail || '—'}</span>;
+        }
+        return (
+          <div className="flex flex-col">
+            <span className="whitespace-nowrap font-medium">{code}</span>
+            <span className="whitespace-nowrap text-xs text-muted-foreground">
+              {detail}
+            </span>
+          </div>
+        );
+      }
     },
     {
       accessorKey: 'hours',

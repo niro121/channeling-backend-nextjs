@@ -349,6 +349,7 @@ export default function FormExtraDuty({
                   <Button
                     type="button"
                     variant="outline"
+                    className="h-9 gap-1.5"
                     onClick={() => {
                       formik.resetForm();
                       setDuties([]);
