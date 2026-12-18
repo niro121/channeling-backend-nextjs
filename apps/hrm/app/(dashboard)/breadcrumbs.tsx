@@ -16,6 +16,7 @@ const PATH_NAMES = [
   { path: 'leave-entitlement', name: 'Leave Entitlement' },
   { path: 'leave-management', name: 'Leave Management' },
   { path: 'leave-application', name: 'Leave Application' },
+  { path: 'overtime', name: 'Overtime Guide' },
   { path: 'overtime-requests', name: 'OT Requests' },
   { path: 'overtime-extra-duty', name: 'Extra Duty OT' },
   { path: 'overtime-night', name: 'Night OT' },

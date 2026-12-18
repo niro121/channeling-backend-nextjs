@@ -119,6 +119,7 @@ export const ROUTE_TO_RESOURCE: Record<string, string> = {
   '/leave-entitlement': 'leave-entitlement',
   '/leave-management': 'leave-management',
   '/leave-application': 'leave-application',
+  '/overtime': 'overtime-requests',
   '/overtime-requests': 'overtime-requests',
   '/overtime-extra-duty': 'overtime-requests',
   '/overtime-night': 'overtime-requests',

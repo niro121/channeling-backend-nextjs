@@ -431,7 +431,8 @@ export function DesktopSidebar({ session, className }: { session: Session | null
             </SidebarCollapsible>
           </SidebarGroup>
         )}
-        {(hasAccess('/overtime-extra-duty') ||
+        {(hasAccess('/overtime') ||
+          hasAccess('/overtime-extra-duty') ||
           hasAccess('/overtime-night') ||
           hasAccess('/overtime-overnight') ||
           hasAccess('/overtime-requests')) && (
@@ -439,9 +440,12 @@ export function DesktopSidebar({ session, className }: { session: Session | null
             <SidebarCollapsible
               label="Overtime"
               icon={<Clock className="h-5 w-5" />}
-              paths={["/overtime-requests", "/overtime-extra-duty", "/overtime-night", "/overtime-overnight"]}
+              paths={["/overtime", "/overtime-requests", "/overtime-extra-duty", "/overtime-night", "/overtime-overnight"]}
               allExpanded={allExpanded}
             >
+              {hasAccess("/overtime") && (
+                <NavLink href="/overtime" label="Guide" icon={<BookOpen className="h-5 w-5" />} />
+              )}
               {hasAccess("/overtime-requests") && (
                 <NavLink href="/overtime-requests" label="OT Requests" icon={<Clock className="h-5 w-5" />} />
               )}
