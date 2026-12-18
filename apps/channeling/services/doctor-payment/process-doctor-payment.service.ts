@@ -28,6 +28,7 @@ import {
   moveNonWhtBookingsToHiddenSession,
   shouldMoveBookingsOnDoctorPayment,
   type HiddenSessionMoveLog,
+  DOCTOR_PAYMENT_TX_TIMEOUT_MS,
 } from "@/services/doctor-payment/move-bookings-to-hidden-session";
 
 const JOURNAL_SEQUENCE_SCOPE = "journal";
@@ -341,7 +342,7 @@ export async function processDoctorPaymentService(
       }
 
       return r;
-    });
+    }, { maxWait: 10000, timeout: DOCTOR_PAYMENT_TX_TIMEOUT_MS });
   } catch (e) {
     if (isShiftRequirementError(e)) {
       return {
