@@ -4,7 +4,7 @@ Guidance for building overtime (OT) features in `apps/hrm`.
 Use with `HRM_DEVELOPMENT_GUIDELINES.md` (layered architecture) and `PERMISSION_FLOW.md` (Auth User Group grants).
 Leave is the reference module — see `LEAVE_MANAGER_GUIDE.md`.
 
-**Status:** OT Requests is the approval hub for Extra Duty OT, Night OT, and Overnight OT. Extra Time, Day Off/PH, and Extra Shift Normal no longer accept new rows. Their routes redirect, and the old collections stay for existing rows.
+**Status:** OT Requests is the approval hub for Extra Duty OT, Night OT, and Overnight OT. The old Extra Time, Day Off/PH, Extra Shift Normal, and generic OT request screens, services, and collections have been removed.
 **Build path:** UI first (done), then **Types/Zod → Service → Actions → wire UI**.
 Pages must not call Prisma. No business rules in components.
 
@@ -23,7 +23,7 @@ Pages must not call Prisma. No business rules in components.
 | Roster link | `rosterAllocationId` required on the three review claims. Soft ObjectId (no Prisma `@relation`) |
 | Decision field | `decisionComment` on every claim. Required for reject and cancel |
 | Permissions | Single resource `overtime-requests` |
-| Legacy screens | Extra Time, Day Off/PH, and Extra Shift Normal no longer appear in the overtime menu. Their routes redirect. Create is closed. Old collections and rows stay |
+| Legacy screens | Removed. Their routes return not found and their collections are gone from the schema |
 
 | Screen | Route | Roster source | Hours copied from |
 |--------|-------|----------------|-------------------|
@@ -34,7 +34,7 @@ Pages must not call Prisma. No business rules in components.
 
 Form-number prefixes: Extra Duty `ED`, Night `NT`, Overnight `ON`.
 
-Hub and navigation cutover is in place. Legacy routes redirect: Extra Time and Day Off/PH to OT Requests, Extra Shift Normal to Extra Duty OT. Do not delete the old Prisma models.
+Department reports read OT hours from approved claims in the three registers, filtered by shift date.
 
 ---
 
@@ -42,12 +42,10 @@ Hub and navigation cutover is in place. Legacy routes redirect: Extra Time and D
 
 | Route | Resource key | Role |
 |-------|----------------|------|
-| `/overtime-requests` | `overtime-requests` | OT request register, summary cards, approve / reject |
-| `/overtime-extra-time` | `overtime-requests` | Redirects to OT Requests. Create is closed |
-| `/overtime-day-off-ph-shift` | `overtime-requests` | Redirects to OT Requests. Holiday pay stays on Public Holiday Shifts |
-| `/overtime-extra-shift-normal` | `overtime-requests` | Redirects to Extra Duty OT. Create is closed |
-
-`/overtime-extra-duty`, `/overtime-night`, and `/overtime-overnight` are the live registers.
+| `/overtime-requests` | `overtime-requests` | OT request register, summary cards, approve / reject / cancel |
+| `/overtime-extra-duty` | `overtime-requests` | Extra Duty OT register |
+| `/overtime-night` | `overtime-requests` | Night OT register |
+| `/overtime-overnight` | `overtime-requests` | Overnight OT register |
 
 Sidebar: **Overtime Management → Overtime** in `desktop-sidebar.tsx` (OT Requests, Extra Duty OT, Night OT, Overnight OT).
 
@@ -145,162 +143,52 @@ Enable approve/reject only when `status === 'pending'`.
 | A. Silva | Lab | 11 Aug | 5h | Additional consultation | Rejected |
 | K. Jayasinghe | Ward 3 | 11 Aug | 4h | Sample backlog | Approved |
 
-### 2.5 Additional Extra Time Forms (`/overtime-extra-time`)
+### 2.5 Review registers
 
-Leave Application two-column workspace, plus a **Links** sidebar on `2xl`:
-
-- **`< 2xl`:** Form left (`lg:col-span-4`); Search + Register stacked on the right (`lg:col-span-8`). Links is a horizontal card above the search column.
-- **`2xl`:** Form (`3`) | Search + Register (`7`) | **Links** (`2`)
-
-```
-2xl:
-┌─ Extra Time Form ─┐ ┌─ Search Forms ──────────┐ ┌─ Links ──────┐
-│ form fields       │ │ date / staff / approver │ │ Finger Print │
-│                   │ ├─ Extra Time Register ───┤ │ Print        │
-│                   │ │ CommonDataTable         │ │ Analysis     │
-└───────────────────┘ └─────────────────────────┘ └──────────────┘
-```
-
-Links (Phase 0): Finger Print, Print, Analysis — toast only.
-
-Key files under `app/(dashboard)/(overtime)/overtime-extra-time/`:
-
-| File | Role |
-|------|------|
-| `page.tsx` | Access check, sample filter, compose workspace |
-| `extra-time-workspace.tsx` | 4/8 grid; row edit loads the form |
-| `form-extra-time.tsx` | Extra Time Form (Formik + Yup, no persist) |
-| `filter-section.tsx` | `FilterWrapper` search |
-| `section-extra-time-list.tsx` | Search card + `CommonDataTable` |
-| `section-extra-time-links.tsx` | Links card (Finger Print, Print, Analysis) |
-| `columns.tsx` / `record-actions.tsx` / `view-dialog.tsx` | Register UX |
-| `sample-data.ts` | Mock AET rows and options |
-
-Phase 0: Save / Delete / Process Staff Shift toast only.
-
-### 2.6 Day Off / PH Shift (`/overtime-day-off-ph-shift`)
-
-Same workspace as Extra Time (form | search + register | Links). Field deltas vs Extra Time:
-
-- Type is **DO** or **PH** (no shift combobox; Process Staff Shift sits beside Type)
-- From and To both use `CustomDateTimePartsField` with `showCombined`
-- Approved Date instead of Comment; Delete + Delete Comment match Extra Time
-- Search button label: **Search Shift Date**
-- Sample IDs: `DO-321`, `PH-118`
-
-Key files under `app/(dashboard)/(overtime)/overtime-day-off-ph-shift/`:
-
-| File | Role |
-|------|------|
-| `page.tsx` | Access check, sample filter, compose workspace |
-| `extra-shift-workspace.tsx` | 4/8 grid; row edit loads the form |
-| `form-extra-shift.tsx` | Day Off / PH Shift Form (Formik + Yup, no persist) |
-| `filter-section.tsx` | `FilterWrapper` search |
-| `section-extra-shift-list.tsx` | Search card + `CommonDataTable` |
-| `section-extra-shift-links.tsx` | Links card (Finger Print, Print, Analysis) |
-| `columns.tsx` / `record-actions.tsx` / `view-dialog.tsx` | Register UX |
-| `sample-data.ts` | Mock DO / PH rows and options |
-
-Phase 0: Save / Delete / Process Staff Shift toast only.
-
-### 2.7 Extra Shift Normal (`/overtime-extra-shift-normal`)
-
-Same workspace as Extra Time (form | search + register | Links). Field deltas vs Day Off / PH:
-
-- No Process Staff Shift, Type, or shift combobox
-- Form Number is auto-generated on save (`ES-…`), disabled in the form with a hint
-- From and To both use `CustomDateTimePartsField` with `showCombined`
-- Info guide card explaining extra shift on a normal working day
-- Approved Date + Comment
-- Delete + Delete Comment only when a record is selected
-- Search button label: **Search Shift Date**
-- Sample IDs: `ES-0091`, `ES-0092`
-
-Key files under `app/(dashboard)/(overtime)/overtime-extra-shift-normal/`:
-
-| File | Role |
-|------|------|
-| `page.tsx` | Access check, sample filter, compose workspace |
-| `extra-shift-normal-workspace.tsx` | 4/8 grid; row edit loads the form |
-| `form-extra-shift-normal.tsx` | Extra Shift Form (Formik + Yup, no persist) |
-| `filter-section.tsx` | `FilterWrapper` search |
-| `section-extra-shift-normal-list.tsx` | Search card + `CommonDataTable` |
-| `section-extra-shift-normal-links.tsx` | Links card (Finger Print, Print, Analysis) |
-| `columns.tsx` / `record-actions.tsx` / `view-dialog.tsx` | Register UX |
-| `sample-data.ts` | Mock ES rows and options |
-
-Phase 0: Save / Delete toast only.
+Extra Duty OT, Night OT, and Overnight OT share one workspace: form on the left, search and register on the right.
+**Load duties** calls `processStaffShiftAction` (`overtime-shift.actions.ts`) and lists only the duties whose `reviewKind` matches the register. Hours are shown read-only and copied by the service at save.
 
 ---
 
-## 3. Suggested folders
+## 3. Folders
 
 ```
 app/(dashboard)/(overtime)/overtime-requests/
   page.tsx
   header-actions.tsx
+  filter-section.tsx
   section-ot-summary.tsx
   section-ot-requests.tsx
   columns.tsx
   record-actions.tsx
-  sample-data.ts
 
-app/(dashboard)/(overtime)/overtime-extra-time/
+app/(dashboard)/(overtime)/overtime-extra-duty/   (same layout for overtime-night, overtime-overnight)
   page.tsx
-  extra-time-workspace.tsx
-  form-extra-time.tsx
+  extra-duty-workspace.tsx
+  form-extra-duty.tsx
   filter-section.tsx
-  section-extra-time-list.tsx
+  section-extra-duty-list.tsx
   columns.tsx
   record-actions.tsx
-  view-dialog.tsx
-  sample-data.ts
-
-app/(dashboard)/(overtime)/overtime-day-off-ph-shift/
-  page.tsx
-  extra-shift-workspace.tsx
-  form-extra-shift.tsx
-  filter-section.tsx
-  section-extra-shift-list.tsx
-  columns.tsx
-  record-actions.tsx
-  view-dialog.tsx
-  sample-data.ts
-
-app/(dashboard)/(overtime)/overtime-extra-shift-normal/
-  page.tsx
-  extra-shift-normal-workspace.tsx
-  form-extra-shift-normal.tsx
-  filter-section.tsx
-  section-extra-shift-normal-list.tsx
-  columns.tsx
-  record-actions.tsx
-  view-dialog.tsx
-  sample-data.ts
 
 # Dynamic layers
 types/overtime.ts
-lib/mappers/
-  overtime-extra-time-form.mapper.ts
-  overtime-day-off-ph-form.mapper.ts
-  overtime-extra-shift-normal-form.mapper.ts
-  overtime-request-form.mapper.ts
 services/overtime-services/
   overtime-shared.ts
-  overtime-extra-time.service.ts
-  overtime-day-off-ph.service.ts
-  overtime-extra-shift-normal.service.ts
-  overtime-request.service.ts
+  overtime-process-staff-shift.service.ts
+  overtime-hub.service.ts
+  overtime-extra-duty.service.ts
+  overtime-night.service.ts
+  overtime-overnight.service.ts
 app/actions/overtime-actions/
-  overtime-extra-time.actions.ts
-  overtime-day-off-ph.actions.ts
-  overtime-extra-shift-normal.actions.ts
-  overtime-request.actions.ts
+  overtime-shift.actions.ts
+  overtime-hub.actions.ts
+  overtime-extra-duty.actions.ts
+  overtime-night.actions.ts
+  overtime-overnight.actions.ts
 ```
 
-Do **not** keep a stale `overtime-extra-shift/` folder — the live Day Off route is `overtime-day-off-ph-shift`.
-
-Activity log examples: `overtime-extra-time.visited`, `overtime.extra-time.created`, `overtime.extra-time.deleted`. Entity types match the collection (`OvertimeExtraTime`, `OvertimeRequest`, …).
+Activity log examples: `overtime.extra-duty.created`, `overtime.night.approve`, `overtime.overnight.cancel`. Entity types match the collection (`OvertimeExtraDuty`, `OvertimeNight`, `OvertimeOvernight`).
 
 ---
 
@@ -312,7 +200,7 @@ Checklist (same as leave):
 
 1. `types/user-group.ts` → `{ id: 'overtime-requests', name: 'OT Requests' }`
 2. `lib/permissions.ts` → `ROUTE_TO_RESOURCE['/overtime-requests'] = 'overtime-requests'`
-3. Sidebar `hasAccess` for `/overtime-requests`, `/overtime-extra-time`, `/overtime-day-off-ph-shift`, and `/overtime-extra-shift-normal`
+3. Sidebar `hasAccess` for `/overtime-requests`, `/overtime-extra-duty`, `/overtime-night`, and `/overtime-overnight`
 4. Pages `checkRouteAccess` → `/unauthorized-access`
 5. Mutations: `requirePermission('overtime-requests', action)` (HR-only, same grant as the current forms)
 6. Client buttons: `usePermissions().has('overtime-requests', 'edit')`
@@ -469,9 +357,8 @@ Staff 1──* OvertimeExtraShiftNormal
 - Status: `pending` → `approved` \| `rejected` \| `cancelled`.
 - Do not put Prisma in pages.
 - Do not trust client `status`, `formNumber`, or audit fields on save.
-- Legacy Extra Time / Day Off / Extra Shift hours are derived from `toAt - fromAt` at write time.
 - Roster OT review hours are copied from the roster figure named in `ROSTER_OT_HOURS_SOURCE`. Do not accept a client hour value on those claims.
-- Day Off form numbers use prefix **DO** or **PH** from the selected type. Review claims use `ED`, `NT`, and `ON`.
+- Review claim form numbers use `ED`, `NT`, and `ON`.
 
 ---
 
@@ -494,8 +381,8 @@ Staff 1──* OvertimeExtraShiftNormal
 3. Permission changes need re-login (JWT snapshot).
 4. Approver is **Auth User.id**; resolve names like Staff / Leave.
 5. Do not invent OT cost until a rate rule exists.
-6. Hub approve/reject dispatches by `kind` — do not hard-code Extra Time only.
-7. Do not merge the four screens into one `kind` collection.
+6. Hub approve/reject/cancel dispatches by `kind` — do not hard-code one register.
+7. Do not merge the three registers into one `kind` collection.
 8. Process Staff Shift fills from published/amended `RosterAllocation` only — never invent roster rows.
 
 ---

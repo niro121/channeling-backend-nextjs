@@ -86,9 +86,6 @@ describe('getOvertimeHubItems', () => {
       ['ON-1', 'overnight_ot', 4],
       ['ED-1', 'extra_duty', 8]
     ]);
-    expect(fn('overtimeExtraTime.findMany')).not.toHaveBeenCalled();
-    expect(fn('overtimeDayOffPh.findMany')).not.toHaveBeenCalled();
-    expect(fn('overtimeExtraShiftNormal.findMany')).not.toHaveBeenCalled();
   });
 
   it('loads only the selected source', async () => {

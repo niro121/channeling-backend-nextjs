@@ -1,5 +1,3 @@
-import type { AuthUserSummary } from '@/lib/helpers/resolve-auth-users.helper';
-
 /**
  * Overtime contracts.
  *
@@ -15,9 +13,6 @@ import type { AuthUserSummary } from '@/lib/helpers/resolve-auth-users.helper';
  *   review kinds. Rejected and cancelled claims free the duty.
  * - An extra duty that uses a night or overnight shift type belongs only
  *   to Extra Duty OT.
- *
- * Legacy kinds below stay until the new registers replace Extra Time,
- * Day Off/PH, and Extra Shift Normal. Do not remove them in the contract step.
  */
 
 export const OVERTIME_STATUSES = [
@@ -31,19 +26,6 @@ export type OvertimeStatus = (typeof OVERTIME_STATUSES)[number];
 
 export const OVERTIME_DECISIONS = ['approve', 'reject', 'cancel'] as const;
 export type OvertimeDecision = (typeof OVERTIME_DECISIONS)[number];
-
-/**
- * Live hub kinds. Kept until cutover to the roster OT review registers.
- * New claims use ROSTER_OT_REVIEW_KINDS.
- */
-export const OVERTIME_FORM_KINDS = [
-  'extra_time',
-  'day_off_ph',
-  'extra_shift_normal',
-  'generic_request'
-] as const;
-
-export type OvertimeFormKind = (typeof OVERTIME_FORM_KINDS)[number];
 
 /** Review registers that confirm roster OT hours. */
 export const ROSTER_OT_REVIEW_KINDS = [
@@ -92,30 +74,6 @@ export const ROSTER_OT_HOURS_SOURCE = {
   overnight_ot: 'otHours'
 } as const satisfies Record<RosterOtReviewKind, 'otHours' | 'nightOt'>;
 
-export const EXTRA_TIME_TIME_TYPES = ['outTime', 'inTime'] as const;
-export type ExtraTimeTimeType = (typeof EXTRA_TIME_TIME_TYPES)[number];
-
-/** UI labels for Extra Time `timeType` (stored value stays outTime / inTime). */
-export const EXTRA_TIME_TIME_TYPE_LABELS: Record<ExtraTimeTimeType, string> = {
-  outTime: 'outTime — After shift end',
-  inTime: 'inTime — Before shift start'
-};
-
-export const DAY_OFF_PH_TYPES = ['DO', 'PH'] as const;
-export type DayOffPhType = (typeof DAY_OFF_PH_TYPES)[number];
-
-/** UI labels for Day Off / PH `shiftType` (stored value stays DO / PH). */
-export const DAY_OFF_PH_TYPE_LABELS: Record<DayOffPhType, string> = {
-  DO: 'DO — Day off cover',
-  PH: 'PH — Public holiday cover'
-};
-
-export const OVERTIME_REQUEST_CODE_PREFIX = 'OT';
-export const EXTRA_TIME_CODE_PREFIX = 'AET';
-export const DAY_OFF_CODE_PREFIX = 'DO';
-export const PH_SHIFT_CODE_PREFIX = 'PH';
-export const EXTRA_SHIFT_NORMAL_CODE_PREFIX = 'ES';
-
 export type OvertimeFilterOption = {
   id: string;
   name: string;
@@ -128,8 +86,6 @@ export type OvertimeListFilters = {
   toDate?: string;
   status?: OvertimeStatus | string;
 };
-
-export type ExtraTimeListFilters = OvertimeListFilters;
 
 /** Shared approve / reject / cancel payload for hub workflow (Phase 2+). */
 export type OvertimeDecisionPayload = {
@@ -176,7 +132,7 @@ export type OvertimeProcessStaffShiftResult = {
   holidayId: string | null;
 };
 
-/** Hub row shape (union of form kinds) — Phase 2 UI. */
+/** Hub row shape across the three review registers. */
 export type OvertimeHubItem = {
   id: string;
   kind: RosterOtReviewKind;
@@ -227,68 +183,6 @@ export const OVERTIME_HUB_KIND_FILTER_OPTIONS: OvertimeFilterOption[] =
     id,
     name: ROSTER_OT_REVIEW_KIND_LABELS[id]
   }));
-
-export const OVERTIME_FORM_KIND_LABELS: Record<OvertimeFormKind, string> = {
-  extra_time: 'Extra Time',
-  day_off_ph: 'Day Off / PH',
-  extra_shift_normal: 'Extra Shift',
-  generic_request: 'OT Request'
-};
-
-export type ExtraTimeRecord = {
-  id: string;
-  formNumber: string;
-  staffId: string;
-  staffCode: string;
-  staffName: string;
-  roster: string;
-  rosterAllocationId: string;
-  shiftId: string;
-  shiftTypeId: string;
-  shiftLabel: string;
-  shiftStart: string;
-  shiftEnd: string;
-  timeType: ExtraTimeTimeType;
-  fromAt: string;
-  toAt: string;
-  hours: number;
-  approverId: string;
-  approverName: string;
-  comment: string;
-  decisionComment: string;
-  status: OvertimeStatus | string;
-  createdByName: string;
-  createdByPosition?: string;
-  updatedByName: string;
-  updatedByPosition?: string;
-  createdAt: string;
-  updatedAt: string;
-  createdBy?: string | null;
-  updatedBy?: string | null;
-  createdUser?: AuthUserSummary | null;
-  updatedUser?: AuthUserSummary | null;
-};
-
-export type ExtraTimePayload = {
-  staffId: string;
-  shiftDate: Date;
-  rosterAllocationId?: string | null;
-  shiftId?: string | null;
-  shiftTypeId?: string | null;
-  shiftLabel?: string | null;
-  shiftStart?: string | null;
-  shiftEnd?: string | null;
-  timeType: ExtraTimeTimeType;
-  fromAt: Date;
-  toAt: Date;
-  approverId?: string | null;
-  comment?: string | null;
-};
-
-export type GetExtraTimeParams = ExtraTimeListFilters & {
-  page?: string;
-  limit?: string;
-};
 
 export type ExtraDutyRecord = {
   id: string;
@@ -414,148 +308,4 @@ export type OvernightOtPayload = {
 export type GetOvernightOtParams = OvertimeListFilters & {
   page?: string;
   limit?: string;
-};
-
-export type DayOffPhRecord = {
-  id: string;
-  formNumber: string;
-  staffId: string;
-  staffCode: string;
-  staffName: string;
-  roster: string;
-  rosterAllocationId: string;
-  holidayId: string;
-  shiftType: DayOffPhType | string;
-  shiftStart: string;
-  shiftEnd: string;
-  fromAt: string;
-  toAt: string;
-  hours: number;
-  approverId: string;
-  approverName: string;
-  approvedAt: string | null;
-  approvedDate: string | null;
-  comment: string;
-  decisionComment: string;
-  status: OvertimeStatus | string;
-  createdByName: string;
-  createdByPosition?: string;
-  updatedByName: string;
-  updatedByPosition?: string;
-  createdAt: string;
-  updatedAt: string;
-  createdBy?: string | null;
-  updatedBy?: string | null;
-  createdUser?: AuthUserSummary | null;
-  updatedUser?: AuthUserSummary | null;
-};
-
-export type DayOffPhPayload = {
-  staffId: string;
-  shiftDate: Date;
-  shiftType: DayOffPhType;
-  rosterAllocationId?: string | null;
-  holidayId?: string | null;
-  shiftStart?: string | null;
-  shiftEnd?: string | null;
-  fromAt: Date;
-  toAt: Date;
-  approverId?: string | null;
-  approvedDate?: Date | null;
-  comment?: string | null;
-};
-
-export type GetDayOffPhParams = OvertimeListFilters & {
-  page?: string;
-  limit?: string;
-};
-
-export type ExtraShiftNormalRecord = {
-  id: string;
-  formNumber: string;
-  staffId: string;
-  staffCode: string;
-  staffName: string;
-  roster: string;
-  rosterAllocationId: string;
-  shiftTypeId: string;
-  shiftTypeLabel: string;
-  shiftStart: string;
-  shiftEnd: string;
-  fromAt: string;
-  toAt: string;
-  hours: number;
-  approverId: string;
-  approverName: string;
-  approvedAt: string | null;
-  approvedDate: string | null;
-  comment: string;
-  decisionComment: string;
-  status: OvertimeStatus | string;
-  createdByName: string;
-  createdByPosition?: string;
-  updatedByName: string;
-  updatedByPosition?: string;
-  createdAt: string;
-  updatedAt: string;
-  createdBy?: string | null;
-  updatedBy?: string | null;
-  createdUser?: AuthUserSummary | null;
-  updatedUser?: AuthUserSummary | null;
-};
-
-export type ExtraShiftNormalPayload = {
-  staffId: string;
-  shiftDate: Date;
-  rosterAllocationId?: string | null;
-  shiftTypeId?: string | null;
-  shiftTypeLabel?: string | null;
-  shiftStart?: string | null;
-  shiftEnd?: string | null;
-  fromAt: Date;
-  toAt: Date;
-  approverId?: string | null;
-  approvedDate?: Date | null;
-  comment?: string | null;
-};
-
-export type GetExtraShiftNormalParams = OvertimeListFilters & {
-  page?: string;
-  limit?: string;
-};
-
-export type OvertimeRequestRecord = {
-  id: string;
-  formNumber: string;
-  staffId: string;
-  staffCode: string;
-  staffName: string;
-  department: string;
-  otDate: string;
-  hours: number;
-  reason: string;
-  approverId: string;
-  approverName: string;
-  approvedAt: string | null;
-  decisionComment: string;
-  status: OvertimeStatus | string;
-  createdByName: string;
-  createdByPosition?: string;
-  updatedByName: string;
-  updatedByPosition?: string;
-  createdAt: string;
-  updatedAt: string;
-  createdBy?: string | null;
-  updatedBy?: string | null;
-  createdUser?: AuthUserSummary | null;
-  updatedUser?: AuthUserSummary | null;
-};
-
-export type OvertimeRequestPayload = {
-  staffId: string;
-  otDate: Date;
-  hours: number;
-  reason?: string | null;
-  department?: string | null;
-  approverId?: string | null;
 };

@@ -7,8 +7,6 @@ const {
   assignmentFindMany,
   allocationFindMany,
   amendmentFindMany,
-  overtimeExtraTimeFindMany,
-  overtimeExtraShiftFindMany,
   overtimeExtraDutyFindMany,
   overtimeNightFindMany,
   overtimeOvernightFindMany,
@@ -20,8 +18,6 @@ const {
   assignmentFindMany: vi.fn(),
   allocationFindMany: vi.fn(),
   amendmentFindMany: vi.fn(),
-  overtimeExtraTimeFindMany: vi.fn(),
-  overtimeExtraShiftFindMany: vi.fn(),
   overtimeExtraDutyFindMany: vi.fn(),
   overtimeNightFindMany: vi.fn(),
   overtimeOvernightFindMany: vi.fn(),
@@ -34,8 +30,6 @@ vi.mock('@/lib/prisma', () => ({
     staffShiftAssignment: { findMany: assignmentFindMany },
     rosterAllocation: { findMany: allocationFindMany },
     rosterAmendment: { findMany: amendmentFindMany },
-    overtimeExtraTime: { findMany: overtimeExtraTimeFindMany },
-    overtimeExtraShiftNormal: { findMany: overtimeExtraShiftFindMany },
     overtimeExtraDuty: { findMany: overtimeExtraDutyFindMany },
     overtimeNight: { findMany: overtimeNightFindMany },
     overtimeOvernight: { findMany: overtimeOvernightFindMany },
@@ -70,8 +64,6 @@ describe('shift-type.service module', () => {
     assignmentFindMany.mockReset().mockResolvedValue([]);
     allocationFindMany.mockReset().mockResolvedValue([]);
     amendmentFindMany.mockReset().mockResolvedValue([]);
-    overtimeExtraTimeFindMany.mockReset().mockResolvedValue([]);
-    overtimeExtraShiftFindMany.mockReset().mockResolvedValue([]);
     overtimeExtraDutyFindMany.mockReset().mockResolvedValue([]);
     overtimeNightFindMany.mockReset().mockResolvedValue([]);
     overtimeOvernightFindMany.mockReset().mockResolvedValue([]);

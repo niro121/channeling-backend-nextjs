@@ -430,7 +430,7 @@ export async function deleteHolidayCalendar(id: string): Promise<{
       select: {
         id: true,
         _count: {
-          select: { allocations: true, overtimeDayOffPhs: true }
+          select: { allocations: true }
         }
       }
     });
@@ -444,16 +444,6 @@ export async function deleteHolidayCalendar(id: string): Promise<{
         success: false,
         error: {
           message: `Cannot delete — ${allocationCount} public holiday shift(s) reference this date.`
-        }
-      };
-    }
-
-    const overtimeCount = existing._count.overtimeDayOffPhs;
-    if (overtimeCount > 0) {
-      return {
-        success: false,
-        error: {
-          message: `Cannot delete — ${overtimeCount} Day Off / PH overtime form(s) reference this date.`
         }
       };
     }

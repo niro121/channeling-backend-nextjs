@@ -20,7 +20,7 @@ import {
 import HolidayAwareDatePickerField from '@/components/custom/holiday-aware-date-picker-field';
 import { usePermissions } from '@/components/hooks/use-permissions';
 import { buttonStyles } from '@/lib/utils/common-styles';
-import { processStaffShiftAction } from '@/app/actions/overtime-actions/overtime-extra-time.actions';
+import { processStaffShiftAction } from '@/app/actions/overtime-actions/overtime-shift.actions';
 import {
   createOvernightOtAction,
   deleteOvernightOtAction,

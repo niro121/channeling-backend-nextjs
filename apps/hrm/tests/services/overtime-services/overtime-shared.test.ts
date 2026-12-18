@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  computeOvertimeHours,
   isOvertimePending,
   parseOvertimeDecisionPayload,
   statusForOvertimeDecision
@@ -51,17 +50,5 @@ describe('isOvertimePending', () => {
     expect(isOvertimePending('approved')).toBe(false);
     expect(isOvertimePending('rejected')).toBe(false);
     expect(isOvertimePending('cancelled')).toBe(false);
-  });
-});
-
-describe('computeOvertimeHours', () => {
-  it('supports same-day and overnight spans', () => {
-    const from = new Date('2026-04-08T16:30:00');
-    const to = new Date('2026-04-08T18:00:00');
-    expect(computeOvertimeHours(from, to)).toBe(1.5);
-
-    const overnightFrom = new Date('2026-04-08T22:00:00');
-    const overnightTo = new Date('2026-04-08T02:00:00');
-    expect(computeOvertimeHours(overnightFrom, overnightTo)).toBe(4);
   });
 });

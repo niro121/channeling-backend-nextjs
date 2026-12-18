@@ -155,8 +155,22 @@ async function buildDepartmentReport(
     : [];
   const periodRunIds = periodRuns.map((run) => run.id);
 
-  const [vacancyRows, payrollLines, attendanceDays, leaveApps, otRows] =
-    await Promise.all([
+  const otClaimWhere = {
+    staffId: { in: staffIds },
+    status: 'approved',
+    shiftDate: { gte: fromStart, lte: toEnd }
+  };
+  const otClaimSelect = { staffId: true, hours: true } as const;
+
+  const [
+    vacancyRows,
+    payrollLines,
+    attendanceDays,
+    leaveApps,
+    extraDutyOtRows,
+    nightOtRows,
+    overnightOtRows
+  ] = await Promise.all([
       departmentIds.length
         ? prisma.vacancyRequest.findMany({
             where: {
@@ -196,16 +210,25 @@ async function buildDepartmentReport(
           })
         : Promise.resolve([]),
       staffIds.length
-        ? prisma.overtimeRequest.findMany({
-            where: {
-              staffId: { in: staffIds },
-              status: 'approved',
-              otDate: { gte: fromStart, lte: toEnd }
-            },
-            select: { staffId: true, hours: true }
+        ? prisma.overtimeExtraDuty.findMany({
+            where: otClaimWhere,
+            select: otClaimSelect
+          })
+        : Promise.resolve([]),
+      staffIds.length
+        ? prisma.overtimeNight.findMany({
+            where: otClaimWhere,
+            select: otClaimSelect
+          })
+        : Promise.resolve([]),
+      staffIds.length
+        ? prisma.overtimeOvernight.findMany({
+            where: otClaimWhere,
+            select: otClaimSelect
           })
         : Promise.resolve([])
     ]);
+  const otRows = [...extraDutyOtRows, ...nightOtRows, ...overnightOtRows];
 
   const staffByDept = new Map<
     string,

@@ -166,8 +166,6 @@ async function findShiftTypeIdsInUse(ids: string[]): Promise<Set<string>> {
     allocations,
     amendmentsFrom,
     amendmentsTo,
-    overtimeExtraTimes,
-    overtimeExtraShifts,
     overtimeExtraDuties,
     overtimeNights,
     overtimeOvernights
@@ -191,16 +189,6 @@ async function findShiftTypeIdsInUse(ids: string[]): Promise<Set<string>> {
       where: { amendedShiftTypeId: { in: ids } },
       select: { amendedShiftTypeId: true },
       distinct: ['amendedShiftTypeId']
-    }),
-    prisma.overtimeExtraTime.findMany({
-      where: { shiftTypeId: { in: ids } },
-      select: { shiftTypeId: true },
-      distinct: ['shiftTypeId']
-    }),
-    prisma.overtimeExtraShiftNormal.findMany({
-      where: { shiftTypeId: { in: ids } },
-      select: { shiftTypeId: true },
-      distinct: ['shiftTypeId']
     }),
     prisma.overtimeExtraDuty.findMany({
       where: { shiftTypeId: { in: ids } },
@@ -226,12 +214,6 @@ async function findShiftTypeIdsInUse(ids: string[]): Promise<Set<string>> {
   }
   for (const row of amendmentsTo) {
     if (row.amendedShiftTypeId) used.add(row.amendedShiftTypeId);
-  }
-  for (const row of overtimeExtraTimes) {
-    if (row.shiftTypeId) used.add(row.shiftTypeId);
-  }
-  for (const row of overtimeExtraShifts) {
-    if (row.shiftTypeId) used.add(row.shiftTypeId);
   }
   for (const row of overtimeExtraDuties) {
     if (row.shiftTypeId) used.add(row.shiftTypeId);

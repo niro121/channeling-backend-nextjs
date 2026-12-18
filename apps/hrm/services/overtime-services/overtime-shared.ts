@@ -91,12 +91,6 @@ export function isOvertimePending(status?: string | null): boolean {
   return (status ?? 'pending') === 'pending';
 }
 
-export function computeOvertimeHours(fromAt: Date, toAt: Date): number {
-  let ms = toAt.getTime() - fromAt.getTime();
-  if (ms < 0) ms += 24 * 60 * 60 * 1000;
-  return Math.round((ms / (1000 * 60 * 60)) * 100) / 100;
-}
-
 export function formatOvertimeDateTime(value: Date | string): string {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return '';

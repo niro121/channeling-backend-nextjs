@@ -123,9 +123,6 @@ export const ROUTE_TO_RESOURCE: Record<string, string> = {
   '/overtime-extra-duty': 'overtime-requests',
   '/overtime-night': 'overtime-requests',
   '/overtime-overnight': 'overtime-requests',
-  '/overtime-extra-time': 'overtime-requests',
-  '/overtime-day-off-ph-shift': 'overtime-requests',
-  '/overtime-extra-shift-normal': 'overtime-requests',
   // Ruhunu Organization
   '/departments': 'organizations',
   '/units': 'organizations',
