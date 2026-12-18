@@ -96,8 +96,8 @@ export const REPORT_PRIVILEGES: ReportPrivilege[] = [
   {
     id: "5",
     action: "channel-patient-count-accounting-wise",
-    name: "Channel Patient Count (Accounting Wise)",
-    description: "Channel booking count and accounting-wise fee summary by date range and branch.",
+    name: "Channel Patient Count",
+    description: "Channel booking count and fee summary by date range and branch.",
     route: "/reports/channel-patient-count-accounting-wise",
     category: "Channel",
     rank: 6,
@@ -105,11 +105,21 @@ export const REPORT_PRIVILEGES: ReportPrivilege[] = [
   {
     id: "7",
     action: "channel-income-accounting-wise",
-    name: "Channel Income Report (Accounting Wise)",
+    name: "Channel Income Report (MGT)",
     description: "Income totals grouped by booking channel type (excluding API/PCR).",
     route: "/reports/channel-income-accounting-wise",
     category: "Channel",
     rank: 7,
+  },
+  {
+    id: "7.1",
+    action: "previous-day-wht-amount",
+    name: "Channel Income Report",
+    description:
+      "Session-day channel income by booking type with WHT from doctor payment receipts and Net Total.",
+    route: "/reports/previous-day-wht-amount",
+    category: "Channel",
+    rank: 7.1,
   },
   {
     id: "9",
@@ -195,7 +205,7 @@ export const REPORT_PRIVILEGES: ReportPrivilege[] = [
     action: "withholding-tax",
     name: "Withholding Tax Report",
     description:
-      "Doctor payments with WHT; filter by date & time range, consultant, speciality, branch, and detail or summary.",
+      "APAY doctor payments including WHT and WHT-not-liable (tax 0); filter by date & time range, consultant, speciality, branch, and detail or summary.",
     route: "/reports/withholding-tax",
     category: "Channel",
     rank: 16,

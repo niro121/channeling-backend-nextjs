@@ -15,6 +15,7 @@ declare module "next-auth" {
     id: string;
     userType: number;
     permissions?: Permissions | null;
+    pwa?: boolean;
   }
 }
 
@@ -23,5 +24,7 @@ declare module "next-auth/jwt" {
     id: string;
     userType: number;
     permissions?: Permissions | null;
+    /** Signed in from the installed app: gets the 24-hour session. */
+    pwa?: boolean;
   }
 }

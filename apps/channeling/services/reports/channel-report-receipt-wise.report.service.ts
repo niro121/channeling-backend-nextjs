@@ -118,6 +118,8 @@ export async function getChannelReportReceiptWiseService(
     const receiptNo = query.receiptNo?.trim();
     const scope = query.receiptScope ?? '__all__';
     const methods = mapReceiptCategoryToMethods(query.receiptCategory);
+    const doctorId =
+      query.doctorId && query.doctorId !== '__all__' ? query.doctorId.trim() : undefined;
     const where = {
       createdAt: { gte: dateRange.from, lte: dateRange.to },
       ...(scope === 'channel'
@@ -133,6 +135,10 @@ export async function getChannelReportReceiptWiseService(
               mode: 'insensitive' as const,
             },
           }
+        : {}),
+      // Match Consultant column: receipt.doctor or booking.doctor
+      ...(doctorId
+        ? { OR: [{ doctorId }, { booking: { doctorId } }] }
         : {}),
     };
 

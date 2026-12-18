@@ -218,6 +218,8 @@ model Doctor {
   tinNumber          String?
   /// Percent of bookings paid on a WHT receipt when the payment is not marked full WHT. 0 = no split.
   whtPercentage      Float    @default(0)
+  /// Explicit true moves non-WHT bookings when the env is on and this doctor has a WHT percentage. Missing or false stays off.
+  moveBookingsOnPayment Boolean @default(false)
   nic                String?
   qualification      String
   referralCharge     Float
@@ -381,6 +383,8 @@ model Session {
   createdUser       User?       @relation("UserCreatedSessions", fields: [createdBy], references: [id], onDelete: SetNull)
   updatedUser       User?       @relation("UserUpdatedSessions", fields: [updatedBy], references: [id], onDelete: SetNull)
 
+  @@index([date], map: "Session_date_idx")
+  @@index([locationId, date], map: "Session_locationId_date_idx")
   @@index([doctorId, date, status])
   @@index([migrateSourceId])
 }
@@ -1257,6 +1261,8 @@ model Receipt {
   /// printCount at cancel. Prints at or below this are the live slip, not reprints of the canceled slip.
   printCountAtCancel Int?
 
+  // bookingId leads so appointment-count (and any booking→receipt lookup) is an index read.
+  @@index([bookingId, method], map: "Receipt_bookingId_method_idx")
   // Index for reconciliation receipt lookup: by shift (primary) and by creator+time (legacy)
   @@index([createdBy, createdAt])
   @@index([shiftId])

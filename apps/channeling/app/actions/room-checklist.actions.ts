@@ -8,12 +8,13 @@ import { userTypes } from '@/lib/roles';
 import {
   ChecklistError,
   cancelStay,
+  listStays,
   deleteChecklistTemplate,
   duplicateChecklistTemplate,
   saveChecklistTemplate,
   setChecklistTemplateStatus,
 } from '@/services/room-checklist.service';
-import type { ActionResult, TemplateInput, TemplateRow, TemplateStatus } from '@/types/room-checklist';
+import type { ActionResult, StayStatus, TemplateInput, TemplateRow, TemplateStatus } from '@/types/room-checklist';
 import type { Permissions } from '@/types/user-group';
 
 async function currentUser() {
@@ -140,6 +141,86 @@ export async function cancelStayAction(stayId: string, reason: string): Promise<
     });
     revalidatePath('/room-stays');
     return { success: true, message: 'Check-in cancelled' };
+  } catch (e) {
+    return failure(e);
+  }
+}
+
+// ==== STAYS LIST EXPORT ==== //
+
+/** One stay as exported: room and staff facts only, never the patient's name, BHT, phone or contacts. */
+export type StayExportRow = {
+  roomNumber: string;
+  zoneName: string | null;
+  departmentName: string | null;
+  status: StayStatus;
+  checkedInAt: string;
+  checkedInByName: string | null;
+  checkedOutAt: string | null;
+  checkedOutByName: string | null;
+  hasIssues: boolean;
+  openConcerns: number;
+};
+
+const STAY_EXPORT_LIMIT = 2000;
+const EXPORT_PAGE = 100;
+
+function parseExportDate(v: string | undefined, endOfDay = false): Date | null {
+  if (!v || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const d = new Date(`${v}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}+05:30`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Every stay matching the list's filters (up to STAY_EXPORT_LIMIT), stripped of patient details. */
+export async function exportStaysAction(filters: {
+  status: string;
+  q: string;
+  issuesOnly: boolean;
+  from: string;
+  to: string;
+}): Promise<ActionResult<{ rows: StayExportRow[]; total: number; limited: boolean }>> {
+  try {
+    const u = await currentUser();
+    if (!roomStaysCan(u.permissions, u.isAdmin).export) throw new ChecklistError("You don't have permission to export room stays.");
+
+    const filter = {
+      status: filters.status === 'all' ? null : filters.status,
+      q: filters.q || null,
+      issuesOnly: filters.issuesOnly,
+      from: parseExportDate(filters.from),
+      to: parseExportDate(filters.to, true),
+      pageSize: EXPORT_PAGE,
+    };
+    const rows: StayExportRow[] = [];
+    let total = 0;
+    for (let page = 1; rows.length < STAY_EXPORT_LIMIT; page++) {
+      const res = await listStays({ ...filter, page });
+      total = res.total;
+      for (const s of res.rows) {
+        rows.push({
+          roomNumber: s.roomNumber,
+          zoneName: s.zoneName,
+          departmentName: s.departmentName,
+          status: s.status,
+          checkedInAt: s.checkedInAt,
+          checkedInByName: s.checkedInByName,
+          checkedOutAt: s.checkedOutAt,
+          checkedOutByName: s.checkedOutByName,
+          hasIssues: s.hasIssues,
+          openConcerns: s.openConcerns,
+        });
+      }
+      if (res.rows.length < EXPORT_PAGE) break;
+    }
+    const limited = total > STAY_EXPORT_LIMIT;
+    logActivityNonBlocking({
+      userId: u.userId,
+      action: 'roomStays.exported',
+      entityType: 'RoomStay',
+      importance: 'medium',
+      metadata: { count: Math.min(rows.length, STAY_EXPORT_LIMIT), total, status: filters.status, issuesOnly: filters.issuesOnly },
+    });
+    return { success: true, data: { rows: rows.slice(0, STAY_EXPORT_LIMIT), total, limited } };
   } catch (e) {
     return failure(e);
   }

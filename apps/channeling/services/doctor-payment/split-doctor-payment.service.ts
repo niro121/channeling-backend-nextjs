@@ -3,9 +3,10 @@ import prisma from "@/lib/prisma"
 import { logActivityNonBlocking } from "@/lib/activity-log"
 import { planDoctorPaymentWhtSplit, type WhtSplitBooking } from "@/lib/doctor-payment-wht-split"
 import {
-  isDoctorPaymentHiddenSessionEnabled,
   logHiddenSessionMoves,
   moveNonWhtBookingsToHiddenSession,
+  shouldMoveBookingsOnDoctorPayment,
+  DOCTOR_PAYMENT_TX_TIMEOUT_MS,
 } from "@/services/doctor-payment/move-bookings-to-hidden-session"
 import {
   createReceiptWithoutBooking,
@@ -94,9 +95,9 @@ export type DoctorPaymentSplitDecision =
 /**
  * Tick on: one receipt with WHT on the full amount. Bookings stay where they are.
  * Tick off: split by the doctor's WHT percentage.
- * A percentage of 0, or a share below one whole booking, is one receipt without WHT
- * and every selected booking moves to the hidden session when
- * DOCTOR_PAYMENT_HIDDEN_SESSION is on (the default).
+ * A percentage of 0, or a share below one whole booking, is one receipt without WHT.
+ * Those bookings move only when the env is on, this doctor's switch is explicitly on,
+ * and the doctor's WHT percentage is above 0.
  */
 export async function resolveDoctorPaymentSplit(args: {
   input: ProcessDoctorPaymentInput
@@ -240,6 +241,7 @@ async function executeSplitDoctorPayment(args: {
     remarks: baseRemarks,
     whd: 0,
     whdPercentage: 0,
+    // Non-WHT half keeps PAY serial (APAY is only forced when doctor WHT share is 0).
   }
 
   const journalA = await getNextSequenceNumber(JOURNAL_SEQUENCE_SCOPE, { startFrom: 1 })
@@ -284,7 +286,7 @@ async function executeSplitDoctorPayment(args: {
         },
       })
 
-      const moveLogs = isDoctorPaymentHiddenSessionEnabled()
+      const moveLogs = (await shouldMoveBookingsOnDoctorPayment(input.doctorId, tx))
         ? await moveNonWhtBookingsToHiddenSession(tx, {
             bookingIds: restRows.map((row) => row.id),
             doctorId: input.doctorId,
@@ -293,7 +295,7 @@ async function executeSplitDoctorPayment(args: {
         : []
 
       return { whtReceipt: whtReceipt.receipt, restReceipt: restReceipt.receipt, moveLogs }
-    })
+    }, { maxWait: 10000, timeout: DOCTOR_PAYMENT_TX_TIMEOUT_MS })
 
     logHiddenSessionMoves(input.userId, created.moveLogs)
 

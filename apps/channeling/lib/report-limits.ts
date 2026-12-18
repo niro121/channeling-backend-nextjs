@@ -16,6 +16,7 @@ type ReportLimitKey =
   | 'user_activity'
   | 'channel_patient_count_accounting_wise'
   | 'channel_income_accounting_wise'
+  | 'previous_day_wht_amount'
   | 'agent_wise_appointments'
   | 'channel_discount_report'
   | 'withholding_tax'

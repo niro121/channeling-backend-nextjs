@@ -8,7 +8,10 @@ import {
   getDoctorPaymentReceiptDetail,
   type DoctorPaymentReceiptDetail,
 } from "@/services/doctor-payment/get-doctor-payment-receipt-detail.service"
-import { isDoctorPaymentHiddenSessionEnabled } from "@/services/doctor-payment/move-bookings-to-hidden-session"
+import {
+  isDoctorPaymentHiddenSessionEnabled,
+  shouldMoveBookingsOnDoctorPayment,
+} from "@/services/doctor-payment/move-bookings-to-hidden-session"
 
 const SRI_LANKA_TZ = "Asia/Colombo"
 
@@ -21,7 +24,7 @@ export type PrintDoctorPaymentResult = {
   success: boolean
   data?: DoctorPaymentPrintModel
   slips?: DoctorPaymentPrintModel[]
-  /** True when DOCTOR_PAYMENT_HIDDEN_SESSION is off: print the earlier Consultant Payment slip. */
+  /** True when the move is off for this doctor: print the earlier Consultant Payment slip. */
   legacyTemplate?: boolean
   message?: string
 }
@@ -171,6 +174,16 @@ async function orderedPrintReceiptIds(receiptId: string): Promise<string[] | nul
   return [receipt.id]
 }
 
+/** Earlier slip when the env or this doctor's switch turns the move off. */
+async function useLegacyDoctorPaymentTemplate(receiptId: string): Promise<boolean> {
+  const receipt = await prisma.receipt.findUnique({
+    where: { id: receiptId },
+    select: { doctorId: true },
+  })
+  if (!receipt?.doctorId) return !isDoctorPaymentHiddenSessionEnabled()
+  return !(await shouldMoveBookingsOnDoctorPayment(receipt.doctorId))
+}
+
 /**
  * Preview does not change printCount. The first real print is the original copy.
  */
@@ -223,7 +236,7 @@ export async function previewDoctorPaymentReceiptService(
     success: true,
     data: slips[0],
     slips,
-    legacyTemplate: !isDoctorPaymentHiddenSessionEnabled(),
+    legacyTemplate: await useLegacyDoctorPaymentTemplate(ids[0] ?? receiptId),
   }
 }
 
@@ -290,6 +303,6 @@ export async function printDoctorPaymentReceiptService(
     success: true,
     data: slips[0],
     slips,
-    legacyTemplate: !isDoctorPaymentHiddenSessionEnabled(),
+    legacyTemplate: await useLegacyDoctorPaymentTemplate(ids[0] ?? receiptId),
   }
 }

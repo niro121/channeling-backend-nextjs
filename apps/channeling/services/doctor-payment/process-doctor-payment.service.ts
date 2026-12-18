@@ -24,10 +24,11 @@ import { parseSlipDateInput } from "@/lib/slip-date";
 import { isFutureDoctorPaymentSession } from "@/lib/doctor-payment-session-day";
 import { resolveDoctorPaymentSplit } from "@/services/doctor-payment/split-doctor-payment.service";
 import {
-  isDoctorPaymentHiddenSessionEnabled,
   logHiddenSessionMoves,
   moveNonWhtBookingsToHiddenSession,
+  shouldMoveBookingsOnDoctorPayment,
   type HiddenSessionMoveLog,
+  DOCTOR_PAYMENT_TX_TIMEOUT_MS,
 } from "@/services/doctor-payment/move-bookings-to-hidden-session";
 
 const JOURNAL_SEQUENCE_SCOPE = "journal";
@@ -233,6 +234,14 @@ export async function processDoctorPaymentService(
   const applyWht = splitDecision.applyWht;
   const moveToHiddenBookingIds = splitDecision.moveToHiddenBookingIds ?? [];
 
+  const doctorForSerial = await prisma.doctor.findUnique({
+    where: { id: doctorId },
+    select: { whtPercentage: true },
+  });
+  const doctorWhtShare = Math.max(0, Math.min(100, doctorForSerial?.whtPercentage ?? 0));
+  // WHT slips use APAY. Doctor WHT share 0 (not liable) also uses APAY. Split non-WHT half stays PAY.
+  const useApaySerial = applyWht || doctorWhtShare === 0;
+
   const whtPercentage = getWhtPercentage();
   const whtAmount = applyWht ? (amount * whtPercentage) / 100 : 0;
   const netAmount = amount - whtAmount;
@@ -300,7 +309,7 @@ export async function processDoctorPaymentService(
     whd: Math.round(whtAmount),
     whdPercentage: applyWht ? whtPercentage : 0,
     doctorId,
-    receiptSequenceKind: applyWht ? "wht" : null,
+    receiptSequenceKind: useApaySerial ? "wht" : null,
   };
 
   const journalNumberResult = await getNextSequenceNumber(JOURNAL_SEQUENCE_SCOPE, { startFrom: 1 });
@@ -329,7 +338,10 @@ export async function processDoctorPaymentService(
         },
       });
 
-      if (isDoctorPaymentHiddenSessionEnabled() && moveToHiddenBookingIds.length > 0) {
+      if (
+        moveToHiddenBookingIds.length > 0 &&
+        (await shouldMoveBookingsOnDoctorPayment(doctorId, tx))
+      ) {
         hiddenMoveLogs = await moveNonWhtBookingsToHiddenSession(tx, {
           bookingIds: moveToHiddenBookingIds,
           doctorId,
@@ -338,7 +350,7 @@ export async function processDoctorPaymentService(
       }
 
       return r;
-    });
+    }, { maxWait: 10000, timeout: DOCTOR_PAYMENT_TX_TIMEOUT_MS });
   } catch (e) {
     if (isShiftRequirementError(e)) {
       return {

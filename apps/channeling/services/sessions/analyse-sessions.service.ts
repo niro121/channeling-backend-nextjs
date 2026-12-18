@@ -213,10 +213,12 @@ export async function analyseSessionsService(
         const rangeStart = moment.utc(inputs.fromDate, 'YYYY-MM-DD').startOf('day').toDate();
         const rangeEnd = moment.utc(inputs.toDate, 'YYYY-MM-DD').endOf('day').toDate();
 
+        // Include status 0 (doctor leave / unavailable) so Analyse & Create does not
+        // recreate a slot that already exists but was put on leave.
         const existingSessions = await prisma.session.findMany({
           where: {
             doctorId: inputs.doctorId,
-            status: 1,
+            status: { in: [0, 1] },
             date: { gte: rangeStart, lte: rangeEnd }
           },
           select: { date: true, doctorSessionId: true }
