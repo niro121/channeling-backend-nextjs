@@ -6,6 +6,7 @@ import {
   logHiddenSessionMoves,
   moveNonWhtBookingsToHiddenSession,
   shouldMoveBookingsOnDoctorPayment,
+  DOCTOR_PAYMENT_TX_TIMEOUT_MS,
 } from "@/services/doctor-payment/move-bookings-to-hidden-session"
 import {
   createReceiptWithoutBooking,
@@ -294,7 +295,7 @@ async function executeSplitDoctorPayment(args: {
         : []
 
       return { whtReceipt: whtReceipt.receipt, restReceipt: restReceipt.receipt, moveLogs }
-    })
+    }, { maxWait: 10000, timeout: DOCTOR_PAYMENT_TX_TIMEOUT_MS })
 
     logHiddenSessionMoves(input.userId, created.moveLogs)
 
