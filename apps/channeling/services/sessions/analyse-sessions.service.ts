@@ -213,10 +213,11 @@ export async function analyseSessionsService(
         const rangeStart = moment.utc(inputs.fromDate, 'YYYY-MM-DD').startOf('day').toDate();
         const rangeEnd = moment.utc(inputs.toDate, 'YYYY-MM-DD').endOf('day').toDate();
 
+        // Any status counts as existing: a session put on leave has status 0, and it must
+        // stop Analyse & Create from making a second, active session for the same slot.
         const existingSessions = await prisma.session.findMany({
           where: {
             doctorId: inputs.doctorId,
-            status: 1,
             date: { gte: rangeStart, lte: rangeEnd }
           },
           select: { date: true, doctorSessionId: true }
