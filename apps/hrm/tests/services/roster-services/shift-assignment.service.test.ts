@@ -69,7 +69,11 @@ const existing = {
 function mockUpdatePassThrough(overrides: Partial<typeof existing> = {}) {
   const row = { ...existing, ...overrides };
   fn('staffShiftAssignment.findUnique').mockResolvedValue(row);
-  fn('manageRoster.findUnique').mockResolvedValue({ id: 'mr1', code: 'chn' });
+  fn('manageRoster.findUnique').mockResolvedValue({
+    id: 'mr1',
+    code: 'chn',
+    departmentId: 'dept1'
+  });
   fn('staff.findUnique').mockResolvedValue({
     employmentDetails: { employment: { roster: 'CHN' } }
   });

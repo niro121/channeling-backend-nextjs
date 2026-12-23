@@ -33,7 +33,6 @@ import {
   listAllocatableAssignmentsAction,
   previewAllocateRangeAction
 } from '@/app/actions/roster-actions/shift-roster.actions';
-import { DutyPlaceCascadeFields } from '@/components/roster/duty-place-cascade-fields';
 import { cn } from '@/lib/utils';
 import { buttonStyles } from '@/lib/utils/common-styles';
 import type {
@@ -192,8 +191,7 @@ export default function SheetAllocateShifts({
     })
   );
   const [deptId, setDeptId] = useState('');
-  const [zoneId, setZoneId] = useState('');
-  const [roomId, setRoomId] = useState('');
+  const [unitId, setUnitId] = useState('');
   const [supervisorId, setSupervisorId] = useState('');
 
   const [assignments, setAssignments] = useState<AllocatableAssignment[]>([]);
@@ -222,8 +220,7 @@ export default function SheetAllocateShifts({
       })
     );
     setDeptId('');
-    setZoneId('');
-    setRoomId('');
+    setUnitId('');
     setSupervisorId('');
     setPreview(null);
     setPreviewError('');
@@ -314,13 +311,15 @@ export default function SheetAllocateShifts({
       ? minIso(periodToDate, selectedAssignment.effectiveTo)
       : periodToDate;
 
-  // Standing: the duty department is the roster's own (falls back to the staff member's).
+  // Standing: assignment roster dept; else home Manage Roster / employment.
   const standingDeptId =
     selectedAssignment?.rosterDepartmentId ||
+    staffOption?.rosterDepartmentId ||
     staffOption?.workingDepartmentId ||
     '';
   const standingDeptName =
     selectedAssignment?.rosterDepartmentName ||
+    staffOption?.rosterDepartmentName ||
     staffOption?.workingDepartmentName ||
     selectedAssignment?.department ||
     '';
@@ -345,8 +344,7 @@ export default function SheetAllocateShifts({
       periodFromDate,
       periodToDate,
       dutyLocationDepartmentId: effectiveDeptId || null,
-      dutyZoneId: zoneId || null,
-      dutyRoomId: roomId || null,
+      dutyUnitId: unitId || null,
       supervisorId: supervisorId || null,
       ...(dates ? { dates } : {})
     }),
@@ -360,8 +358,7 @@ export default function SheetAllocateShifts({
       periodFromDate,
       periodToDate,
       effectiveDeptId,
-      zoneId,
-      roomId,
+      unitId,
       supervisorId
     ]
   );
@@ -427,14 +424,12 @@ export default function SheetAllocateShifts({
       })
     );
     setDeptId('');
-    setZoneId('');
-    setRoomId('');
+    setUnitId('');
     setSupervisorId('');
   };
 
   const pickAssignment = (row: AllocatableAssignment | null) => {
-    setZoneId('');
-    setRoomId('');
+    setUnitId('');
     setSupervisorId('');
     if (!row) {
       setAssignmentId('');
@@ -469,8 +464,7 @@ export default function SheetAllocateShifts({
 
   const handleStandingStaffChange = (nextStaffId: string) => {
     setStaffId(nextStaffId);
-    setZoneId('');
-    setRoomId('');
+    setUnitId('');
     setSupervisorId('');
     if (!nextStaffId) {
       setAssignmentId('');
@@ -486,11 +480,12 @@ export default function SheetAllocateShifts({
 
   const handleAdhocStaffChange = (nextStaffId: string) => {
     setStaffId(nextStaffId);
-    setZoneId('');
-    setRoomId('');
+    setUnitId('');
     setSupervisorId('');
     const option = formOptions.staff.find((s) => s.id === nextStaffId);
-    setDeptId(option?.workingDepartmentId ?? '');
+    setDeptId(
+      option?.rosterDepartmentId || option?.workingDepartmentId || ''
+    );
   };
 
   const togglePicked = (day: AllocateRangeDayPreview, checked: boolean) => {
@@ -793,8 +788,8 @@ export default function SheetAllocateShifts({
               {mode === 'standing' ? (
                 <p className="text-xs text-muted-foreground">
                   The department is locked to the roster ({standingDeptName ||
-                    'not set'}). Set a zone, unit or supervisor to apply it to every
-                  day written.
+                    'not set'}). Set a unit or supervisor to apply it to every day
+                  written.
                 </p>
               ) : null}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -812,22 +807,34 @@ export default function SheetAllocateShifts({
                         disabled={saving || !staffId}
                         triggerClassName="w-full max-w-none font-normal!"
                         popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
-                        onChange={(value) => setDeptId(value)}
+                        onChange={(value) => {
+                          setDeptId(value);
+                          setUnitId('');
+                        }}
                       />
                     </div>
                   </div>
                 ) : null}
-                <DutyPlaceCascadeFields
-                  locations={formOptions.locations}
-                  zones={formOptions.zones}
-                  rooms={formOptions.rooms}
-                  dutyZoneId={zoneId}
-                  dutyRoomId={roomId}
-                  disabled={saving}
-                  fieldStyleClasses={fieldClasses}
-                  onZoneChange={setZoneId}
-                  onRoomChange={setRoomId}
-                />
+                <div className={fieldClasses.parentDiv}>
+                  <Label className={fieldClasses.labelClassName}>Unit</Label>
+                  <div className={fieldClasses.inputClassName}>
+                    <Combobox
+                      label="Select unit"
+                      options={(formOptions.units ?? []).filter(
+                        (unit) =>
+                          !effectiveDeptId ||
+                          unit.departmentId === effectiveDeptId
+                      )}
+                      value={unitId}
+                      defaultValue=""
+                      clearable
+                      disabled={saving || !effectiveDeptId}
+                      triggerClassName="w-full max-w-none font-normal!"
+                      popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
+                      onChange={(value) => setUnitId(value)}
+                    />
+                  </div>
+                </div>
                 <div className={fieldClasses.parentDiv}>
                   <Label className={fieldClasses.labelClassName}>
                     Supervisor
