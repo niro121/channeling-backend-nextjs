@@ -1,4 +1,4 @@
-import { BedDouble, ClipboardCheck, DoorOpen, LayoutGrid, ListChecks, Network, Sparkles, UserCircle, type LucideIcon } from 'lucide-react';
+import { BedDouble, ClipboardCheck, DoorOpen, LayoutGrid, ListChecks, Network, Sparkles, Truck, UserCircle, type LucideIcon } from 'lucide-react';
 import type { ManagementFeatures } from '@/lib/management-access';
 import { canUseAi } from '@/lib/ai/constants';
 
@@ -20,7 +20,8 @@ export const NAV_ITEMS: NavItem[] = [
 export const MORE_ITEMS: (NavItem & { visible: (f: ManagementFeatures) => boolean })[] = [
   { href: '/ayu', label: 'Ask Ayu', icon: Sparkles, visible: (f) => canUseAi(f.ai) },
   { href: '/rooms', label: 'Rooms', icon: DoorOpen, visible: (f) => f.roomInventory.view },
-  { href: '/systems', label: 'Systems', icon: Network, visible: () => true }
+  { href: '/systems', label: 'Systems', icon: Network, visible: () => true },
+  { href: '/courier', label: 'Courier', icon: Truck, visible: () => true }
 ];
 
 /** Main sections this user may see. */

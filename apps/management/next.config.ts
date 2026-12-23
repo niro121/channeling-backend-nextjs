@@ -47,6 +47,12 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_BUILD_ID: BUILD_ID,
   },
   generateBuildId: async () => BUILD_ID,
+  async redirects() {
+    return [
+      { source: '/courier/centers', destination: '/centers', permanent: true },
+      { source: '/courier/centers/:path*', destination: '/centers/:path*', permanent: true },
+    ];
+  },
   transpilePackages: ["@archmage/shared", "@archmage/ui", "@archmage/db-auth"],
   serverExternalPackages: ["@prisma/client"],
   outputFileTracingRoot: monorepoRoot,
