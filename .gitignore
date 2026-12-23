@@ -53,3 +53,6 @@ playwright-report/
 # prisma generated
 packages\db-auth\src\generated
 apps\hrm\lib\generated
+
+# courier prisma generated (also covered by apps/management/.gitignore lib/generated)
+# apps/management/lib/generated/courier-prisma-client

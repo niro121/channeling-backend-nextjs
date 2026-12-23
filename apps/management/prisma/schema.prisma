@@ -1,6 +1,6 @@
-// Management domain database (tasks) — auth lives in @archmage/db-auth (AUTH_DATABASE_URL).
-// User ids below are auth/channeling User ids (no cross-DB Prisma relation). Who may do what is
-// decided by channeling's `management-tasks` group privileges, never stored here.
+// Management domain database (tasks + courier) — auth lives in @archmage/db-auth (AUTH_DATABASE_URL).
+// Task user ids are auth/channeling User ids (no cross-DB Prisma relation).
+// Courier User/Driver below are courier-app accounts in this same Mongo DB (MANAGEMENT_DATABASE_URL).
 
 generator client {
   provider      = "prisma-client-js"
@@ -156,3 +156,201 @@ model AssistantChat {
 
   @@index([userId, lastMessageAt])
 }
+
+
+// ---------------------------------------------------------------------------
+// Courier (same MANAGEMENT_DATABASE_URL — separate collections from tasks)
+// ---------------------------------------------------------------------------
+
+enum Role {
+  ADMIN
+  DISPATCHER
+  DRIVER
+}
+
+enum DriverStatus {
+  OFFLINE
+  ONLINE
+  ON_TRIP
+}
+
+enum RideStatus {
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELED
+}
+
+enum RideStopStatus {
+  PENDING
+  COLLECTED
+  SKIPPED
+}
+
+/// Legacy local courier login table (Expo should use Auth DB). Kept for Session / migration only.
+model User {
+  id           String    @id @default(auto()) @map("_id") @db.ObjectId
+  email        String    @unique
+  phone        String?
+  passwordHash String
+  role         Role
+  active       Boolean   @default(true)
+  sessions     Session[]
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model Session {
+  id               String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId           String   @db.ObjectId
+  user             User     @relation(fields: [userId], references: [id])
+  refreshTokenHash String
+  deviceInfo       String?
+  expiresAt        DateTime
+  createdAt        DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Driver {
+  id          String        @id @default(auto()) @map("_id") @db.ObjectId
+  /// Auth DB User.id (AUTH_DATABASE_URL) — plain ID, no cross-DB Prisma relation (like staffId/doctorId).
+  authUserId  String        @unique @db.ObjectId
+  vehicleId   String?       @db.ObjectId
+  vehicle     Vehicle?      @relation(fields: [vehicleId], references: [id])
+  displayName String
+  licenseNo   String?
+  status      DriverStatus  @default(OFFLINE)
+  active      Boolean       @default(true)
+  /// Battery-friendly last known position (no continuous realtime trail).
+  lastSeenAt  DateTime?
+  lastLat     Float?
+  lastLng     Float?
+  shifts      DriverShift[]
+  rides       Ride[]
+  /// Routes this driver may self-start without a dispatcher-assigned ride.
+  allocatedRoutes DriverRoute[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+}
+
+/// Which routes a driver is allowed to start on their own from the Expo app.
+model DriverRoute {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  driverId  String   @db.ObjectId
+  driver    Driver   @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  routeId   String   @db.ObjectId
+  route     Route    @relation(fields: [routeId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([driverId, routeId])
+  @@index([driverId])
+  @@index([routeId])
+}
+
+model Vehicle {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  plateNo   String   @unique
+  label     String?
+  type      String?
+  active    Boolean  @default(true)
+  drivers   Driver[]
+  rides     Ride[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model DriverShift {
+  id        String    @id @default(auto()) @map("_id") @db.ObjectId
+  driverId  String    @db.ObjectId
+  driver    Driver    @relation(fields: [driverId], references: [id])
+  startedAt DateTime
+  endedAt   DateTime?
+  deviceId  String?
+
+  @@index([driverId])
+}
+
+model CollectionCenter {
+  id           String      @id @default(auto()) @map("_id") @db.ObjectId
+  name         String
+  code         String?     @unique
+  address      String?
+  lat          Float
+  lng          Float
+  /// Anti-cheat radius for Collect (meters).
+  radiusMeters Int         @default(50)
+  active       Boolean     @default(true)
+  routeStops   RouteStop[]
+  rideStops    RideStop[]
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+}
+
+model Route {
+  id        String      @id @default(auto()) @map("_id") @db.ObjectId
+  name      String
+  code      String?     @unique
+  active    Boolean     @default(true)
+  stops     RouteStop[]
+  rides     Ride[]
+  drivers   DriverRoute[]
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+}
+
+model RouteStop {
+  id       String           @id @default(auto()) @map("_id") @db.ObjectId
+  routeId  String           @db.ObjectId
+  route    Route            @relation(fields: [routeId], references: [id])
+  centerId String           @db.ObjectId
+  center   CollectionCenter @relation(fields: [centerId], references: [id])
+  sequence Int
+
+  @@unique([routeId, sequence])
+  @@index([routeId])
+  @@index([centerId])
+}
+
+model Ride {
+  id          String     @id @default(auto()) @map("_id") @db.ObjectId
+  routeId     String     @db.ObjectId
+  route       Route      @relation(fields: [routeId], references: [id])
+  driverId    String     @db.ObjectId
+  driver      Driver     @relation(fields: [driverId], references: [id])
+  vehicleId   String?    @db.ObjectId
+  vehicle     Vehicle?   @relation(fields: [vehicleId], references: [id])
+  code        String
+  status      RideStatus @default(ASSIGNED)
+  scheduledAt DateTime?
+  startedAt   DateTime?
+  completedAt DateTime?
+  stops       RideStop[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([driverId, status])
+  @@index([routeId])
+  @@index([status])
+}
+
+model RideStop {
+  id                String           @id @default(auto()) @map("_id") @db.ObjectId
+  rideId            String           @db.ObjectId
+  ride              Ride             @relation(fields: [rideId], references: [id])
+  centerId          String           @db.ObjectId
+  center            CollectionCenter @relation(fields: [centerId], references: [id])
+  sequence          Int
+  status            RideStopStatus   @default(PENDING)
+  collectedAt       DateTime?
+  collectedLat      Float?
+  collectedLng      Float?
+  collectedAccuracy Float?
+  /// Set when driver skips a stop in the Expo app.
+  skippedAt         DateTime?
+
+  @@unique([rideId, sequence])
+  @@index([rideId])
+  @@index([centerId])
+}
+

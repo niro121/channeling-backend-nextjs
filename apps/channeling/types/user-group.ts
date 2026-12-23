@@ -267,6 +267,52 @@ export const RESOURCES: ResourceWithOptionalActions[] = [
       { id: "specialities", name: "Speciality demand" },
     ],
   },
+  {
+    // Management courier drivers (apps/management): CRUD of Driver profiles + who may be
+    // linked as a driver (drive). Configured on Channeling UserGroups (not UserGroup.app).
+    id: "management-courier-drivers",
+    name: "Management Courier Drivers",
+    customActions: [
+      { id: "view", name: "View drivers" },
+      { id: "add", name: "Add drivers" },
+      { id: "edit", name: "Edit drivers" },
+      { id: "delete", name: "Deactivate drivers" },
+      { id: "drive", name: "Eligible to be assigned as a courier driver" },
+    ],
+  },
+  {
+    // Management courier collection centers (apps/management /centers).
+    id: "management-courier-centers",
+    name: "Management Courier Centers",
+    customActions: [
+      { id: "view", name: "View centers" },
+      { id: "add", name: "Add centers" },
+      { id: "edit", name: "Edit centers" },
+      { id: "delete", name: "Deactivate centers" },
+    ],
+  },
+  {
+    // Management courier routes (apps/management /courier/routes).
+    id: "management-courier-routes",
+    name: "Management Courier Routes",
+    customActions: [
+      { id: "view", name: "View routes" },
+      { id: "add", name: "Add routes" },
+      { id: "edit", name: "Edit routes" },
+      { id: "delete", name: "Deactivate routes" },
+    ],
+  },
+  {
+    // Management courier rides (apps/management /courier/rides) — assign / cancel / reassign.
+    id: "management-courier-rides",
+    name: "Management Courier Rides",
+    customActions: [
+      { id: "view", name: "View rides" },
+      { id: "add", name: "Assign rides" },
+      { id: "edit", name: "Edit / reassign rides" },
+      { id: "delete", name: "Cancel rides" },
+    ],
+  },
 ];
 
 /** Extended permission actions specific to Bulk Cashier (use with customActions). */
