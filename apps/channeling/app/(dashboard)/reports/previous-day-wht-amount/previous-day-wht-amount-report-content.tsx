@@ -428,7 +428,7 @@ export default function PreviousDayWhtAmountReportContent({
             <div>
               <CardTitle className="text-xl font-bold">{REPORT_TITLE}</CardTitle>
               <CardDescription className="text-xs mt-0.5">
-                Session-day income by booking channel type. Cancel, refund, and WHT follow the payment day. Net Total includes WHT.
+                Session-day income by booking channel type. Cancel, refund, and WHT follow the receipt day. A WHT cancel subtracts on the cancel receipt day. Net Total includes WHT.
               </CardDescription>
             </div>
             <div className="flex gap-2">
