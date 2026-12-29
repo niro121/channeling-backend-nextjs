@@ -102,8 +102,8 @@ function isWithinRange(date: Date | null | undefined, from: Date, to: Date): boo
 }
 
 /**
- * Previous day WHT amount — same income buckets as accounting-wise (session date only),
- * plus WHT from stored doctor-payment receipt `whd` (active payments only).
+ * Channel Income Report — session-day income buckets, cancel/refund on the transaction day,
+ * plus WHT from doctor-payment receipts paid that day (`whd`, active payments only).
  */
 export async function getPreviousDayWhtAmountService(
   query: PreviousDayWhtAmountQuery
@@ -146,7 +146,12 @@ export async function getPreviousDayWhtAmountService(
     const locationBookingFilter =
       query.locationId && query.locationId !== '__all__' ? { locationId: query.locationId } : {};
 
-    // Session date only (no transaction-date path).
+    /** Active doctor payments whose payment time falls on the report day. */
+    const doctorPaymentInTransactionWindow = {
+      AND: [{ doctorPayment: true }, { doctorPaymentAt: { gte: from, lte: to } }],
+    };
+
+    // Income follows session date. Cancel, refund, and WHT follow the transaction day.
     const bookingWhere = {
       OR: [
         {
@@ -161,6 +166,12 @@ export async function getPreviousDayWhtAmountService(
           AND: [
             ...(Object.keys(locationBookingFilter).length > 0 ? [locationBookingFilter] : []),
             cancelOrRefundInTransactionWindow,
+          ],
+        },
+        {
+          AND: [
+            ...(Object.keys(locationBookingFilter).length > 0 ? [locationBookingFilter] : []),
+            doctorPaymentInTransactionWindow,
           ],
         },
       ],
@@ -195,6 +206,7 @@ export async function getPreviousDayWhtAmountService(
         refundAmountHospitalFee: true,
         refundAmountProfessionalFee: true,
         doctorPayment: true,
+        doctorPaymentAt: true,
         doctorPaymentReceiptId: true,
         session: { select: { date: true } },
       },
@@ -205,7 +217,7 @@ export async function getPreviousDayWhtAmountService(
 
     const rowsByBucket = new Map(BUCKETS.map((b) => [b.key, makeEmptyRow(b.key, b.label)]));
 
-    /** Active doctor-payment receipt ids for session-day bookings (for WHT). */
+    /** Active doctor-payment receipt ids paid on the report day (for WHT). */
     const doctorPaymentReceiptIds = new Set<string>();
 
     for (const b of bookings) {
@@ -235,7 +247,7 @@ export async function getPreviousDayWhtAmountService(
       const proFee = includePro ? Number(b.professionalFee ?? 0) : 0;
       const proDis = includePro ? Number(b.professionsalFeeDiscount ?? 0) : 0;
 
-      // Session date: total channel/discount follow session; cancel/refund follow event time in range.
+      // Session date: total channel/discount follow session; cancel/refund/WHT follow event time in range.
       const countPaid = paidReceiptExists && sessionInRange;
 
       if (countPaid) {
@@ -254,10 +266,12 @@ export async function getPreviousDayWhtAmountService(
 
       row.nettAmount = row.totalChannel - row.discount + row.cancel + row.refund;
 
-      // WHT: only active doctor payments on session-day bookings (canceled payments set doctorPayment false).
+      // WHT: active doctor payments made on the report day, even if the session is another day.
+      // Canceled payments set doctorPayment false, so they drop out of this window.
+      const paymentInTransactionWindow =
+        Boolean(b.doctorPayment) && isWithinRange(b.doctorPaymentAt, from, to);
       if (
-        sessionInRange &&
-        b.doctorPayment &&
+        paymentInTransactionWindow &&
         typeof b.doctorPaymentReceiptId === 'string' &&
         b.doctorPaymentReceiptId.length > 0
       ) {
