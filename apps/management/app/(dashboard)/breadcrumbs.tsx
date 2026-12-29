@@ -11,7 +11,14 @@ const PATH_NAMES: { path: string; name: string }[] = [
   { path: 'check-out', name: 'Check out' },
   { path: 'tasks', name: 'Tasks' },
   { path: 'recurring', name: 'Recurring' },
-  { path: 'ayu', name: 'Ayu' }
+  { path: 'ayu', name: 'Ayu' },
+  { path: 'courier', name: 'Courier' },
+  { path: 'centers', name: 'Centers' },
+  { path: 'routes', name: 'Routes' },
+  { path: 'drivers', name: 'Drivers' },
+  { path: 'rides', name: 'Rides' },
+  { path: 'add', name: 'Add' },
+  { path: 'edit', name: 'Edit' }
 ];
 
 function isDynamicId(segment: string): boolean {
