@@ -150,6 +150,26 @@ export const DoctorColumns: ColumnDef<Doctor>[] = [
     }
   },
   {
+    id: 'availableForChanneling',
+    header: 'Channeling',
+    cell: ({ row }) => {
+      const available = row.original.availableForChanneling !== false;
+      return (
+        <Badge
+          variant={available ? 'default' : 'secondary'}
+          className={
+            available
+              ? 'gap-1 bg-primary/10 text-primary hover:bg-primary/20 border-0'
+              : 'gap-1 bg-muted text-muted-foreground hover:bg-muted'
+          }
+        >
+          {available ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
+          {available ? 'Yes' : 'No'}
+        </Badge>
+      );
+    }
+  },
+  {
     accessorKey: 'status',
     header: 'Published',
     cell: ({ row }) => {

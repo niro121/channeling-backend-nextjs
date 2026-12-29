@@ -220,6 +220,8 @@ model Doctor {
   whtPercentage      Float    @default(0)
   /// Explicit true moves non-WHT bookings when the env is on and this doctor has a WHT percentage. Missing or false stays off.
   moveBookingsOnPayment Boolean @default(false)
+  /// When false, hide this doctor from /channel-booking. Default true. Missing is treated as true.
+  availableForChanneling Boolean @default(true)
   nic                String?
   qualification      String
   referralCharge     Float
