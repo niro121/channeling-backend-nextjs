@@ -19,7 +19,7 @@ export type PreviousDayWhtAmountResult = {
   success: boolean;
   data?: PreviousDayWhtAmountRow[];
   totals?: PreviousDayWhtAmountRow;
-  /** Sum of active doctor-payment receipt `whd` values (unique receipts). */
+  /** Sum of active doctor-payment receipt `whd` values paid on the report day (unique receipts). */
   whtAmount?: number;
   /** totals.nettAmount + whtAmount */
   netTotal?: number;
