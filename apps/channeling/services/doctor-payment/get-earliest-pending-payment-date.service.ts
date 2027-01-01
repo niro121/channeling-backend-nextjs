@@ -38,16 +38,22 @@ export async function getEarliestPendingPaymentDateService(params: {
   const sessionLocationId = normalizeLocationId(params.locationId);
 
   try {
+    // Read the doctor's unpaid bookings first (indexed). Filtering sessions with `bookings: { some }`
+    // makes Prisma join every booking of every session before it filters.
+    const unpaidBookings = await prisma.booking.findMany({
+      where: { doctorId, status: 1, doctorPayment: false, sessionId: { not: null } },
+      select: { sessionId: true },
+    });
+    const sessionIds = [
+      ...new Set(unpaidBookings.map((b) => b.sessionId).filter((id): id is string => Boolean(id))),
+    ];
+    if (sessionIds.length === 0) return { success: true, dateFrom: null };
+
     const session = await prisma.session.findFirst({
       where: {
         doctorId,
         ...(sessionLocationId ? { locationId: sessionLocationId } : {}),
-        bookings: {
-          some: {
-            status: 1,
-            doctorPayment: false,
-          },
-        },
+        id: { in: sessionIds },
       },
       orderBy: { date: 'asc' },
       select: { date: true },
