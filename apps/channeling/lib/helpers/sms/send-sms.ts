@@ -6,6 +6,8 @@ const MOBITEL_SMS_URL = process.env.MOBITEL_SMS_URL
 
 const DEFAULT_FROM = "Ruhunu Hosp"
 const MOBITEL_RESULT_SUCCESS = 200
+/** Well inside Heroku's 30-second limit, so the person sees a message instead of an error page. */
+export const SMS_TIMEOUT_MS = 15_000
 
 export type SendSmsResult = {
   status: boolean
@@ -20,6 +22,8 @@ export type SendSmsOptions = {
   logName?: string
   /** If true, do not write to SmsLog (default: false) */
   skipLog?: boolean
+  /** Saved in SmsLog instead of the message. Needed when the message holds a secret, such as a sign-in code. */
+  logText?: string
 }
 
 /**
@@ -33,7 +37,7 @@ export async function sendSms(
   text: string,
   options: SendSmsOptions = {}
 ): Promise<SendSmsResult> {
-  const { from = DEFAULT_FROM, logName = "SMS", skipLog = false } = options
+  const { from = DEFAULT_FROM, logName = "SMS", skipLog = false, logText = text } = options
   const result: SendSmsResult = {
     status: false,
     error: "",
@@ -61,6 +65,7 @@ export async function sendSms(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(SMS_TIMEOUT_MS),
     })
     const data = (await res.json()) as { resultcode?: number | string }
 
@@ -80,14 +85,19 @@ export async function sendSms(
           name: result.status ? `${logName} Sent` : `${logName} Failed`,
           description: result.status ? "Success" : (result.error ?? "failed"),
           phone,
-          template: text,
+          template: logText,
         },
       })
     }
   } catch (e) {
     result.status = false
     result.error = "SMS EXCEPTION"
-    result.description = e instanceof Error ? e.message : String(e)
+    result.description =
+      e instanceof Error && e.name === "TimeoutError"
+        ? "No answer from the SMS provider in time. It may still have been sent."
+        : e instanceof Error
+          ? e.message
+          : String(e)
     console.error("sendSms error", e)
 
     if (!skipLog) {
@@ -97,7 +107,7 @@ export async function sendSms(
           name: `${logName} Failed`,
           description: result.description ?? "",
           phone,
-          template: text,
+          template: logText,
         },
       })
     }

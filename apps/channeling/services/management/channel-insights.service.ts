@@ -97,32 +97,16 @@ function sessionDateWhere(from: string, to: string) {
 
 // ── Data (one load per range, shared by every module for a minute) ───────────────────────
 
-type BookingRow = Awaited<ReturnType<typeof queryBookings>>[number]
 type SessionRow = Awaited<ReturnType<typeof querySessions>>[number]
+type BookingRow = Awaited<ReturnType<typeof queryBookings>>[number] & { session: SessionRow | null }
 type Dataset = { bookings: BookingRow[]; sessions: SessionRow[] }
-
-function queryBookings(from: string, to: string) {
-  return prisma.booking.findMany({
-    where: { session: { date: sessionDateWhere(from, to) } },
-    select: {
-      status: true,
-      method: true,
-      amount: true,
-      refundAmount: true,
-      createdAt: true,
-      channelRoomAttendance: true,
-      doctorId: true,
-      sessionId: true,
-      session: { select: { date: true, startTime: true } },
-    },
-  })
-}
 
 function querySessions(from: string, to: string) {
   return prisma.session.findMany({
-    where: { date: sessionDateWhere(from, to), status: ACTIVE_SESSION },
+    where: { date: sessionDateWhere(from, to) },
     select: {
       id: true,
+      status: true,
       date: true,
       startTime: true,
       doctorId: true,
@@ -132,6 +116,40 @@ function querySessions(from: string, to: string) {
   })
 }
 
+function queryBookings(sessionIds: string[]) {
+  return prisma.booking.findMany({
+    where: { sessionId: { in: sessionIds } },
+    select: {
+      id: true,
+      status: true,
+      method: true,
+      amount: true,
+      refundAmount: true,
+      createdAt: true,
+      channelRoomAttendance: true,
+      doctorId: true,
+      sessionId: true,
+    },
+  })
+}
+
+/**
+ * Sessions first, then their bookings by sessionId (indexed). Filtering bookings by `session: { date }`
+ * instead makes MongoDB join every booking ever made to its session.
+ */
+async function queryDataset(from: string, to: string): Promise<Dataset> {
+  const sessions = await querySessions(from, to)
+  const byId = new Map(sessions.map((s) => [s.id, s]))
+  const bookings = sessions.length ? await queryBookings([...byId.keys()]) : []
+  // Oldest first, so ties always come out the same way. Not `orderBy`: that makes MongoDB skip the sessionId index.
+  bookings.sort((a, b) => (a.id < b.id ? -1 : 1))
+  return {
+    // Bookings of closed sessions count too; the session figures are for active ones only.
+    bookings: bookings.map((b) => ({ ...b, session: byId.get(b.sessionId ?? "") ?? null })),
+    sessions: sessions.filter((s) => s.status === ACTIVE_SESSION),
+  }
+}
+
 const CACHE_TTL_MS = 60_000
 const cache = new Map<string, { at: number; data: Promise<Dataset> }>()
 
@@ -139,9 +157,7 @@ function loadDataset(from: string, to: string): Promise<Dataset> {
   const key = `${from}|${to}`
   const hit = cache.get(key)
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data
-  const data = Promise.all([queryBookings(from, to), querySessions(from, to)]).then(
-    ([bookings, sessions]) => ({ bookings, sessions })
-  )
+  const data = queryDataset(from, to)
   data.catch(() => cache.delete(key))
   cache.set(key, { at: Date.now(), data })
   if (cache.size > 50) {

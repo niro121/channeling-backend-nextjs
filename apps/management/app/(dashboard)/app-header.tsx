@@ -33,7 +33,7 @@ export function AppHeader() {
     [...NAV_ITEMS, ...MORE_ITEMS].find((item) => isNavActive(pathname, item.href))?.label ?? 'Management';
 
   return (
-    <header className="sticky top-0 z-40 border-b border-border/60 bg-background/95 pt-safe backdrop-blur supports-[backdrop-filter]:bg-background/80">
+    <header className="print:hidden sticky top-0 z-40 border-b border-border/60 bg-background/95 pt-safe backdrop-blur supports-[backdrop-filter]:bg-background/80">
       <div className="flex h-14 items-center gap-4 px-4 sm:px-6">
         {inner ? (
           <>

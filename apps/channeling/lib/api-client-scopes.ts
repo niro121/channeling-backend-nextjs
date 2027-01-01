@@ -7,11 +7,16 @@ export const API_CLIENT_SCOPES = [
     id: "ayu:staff:read",
     label: "Read staff profiles for Ayu (name, contact, status; no NIC/address/HR data)",
   },
+  {
+    id: "studio:login",
+    label: "Ayu Studio desktop app: lets staff sign in with their own account (only the client ID goes in the app, never the secret)",
+  },
 ] as const
 
 export type ApiClientScope = (typeof API_CLIENT_SCOPES)[number]["id"]
 
 export const AYU_STAFF_READ_SCOPE: ApiClientScope = "ayu:staff:read"
+export const STUDIO_LOGIN_SCOPE: ApiClientScope = "studio:login"
 
 const KNOWN = new Set<string>(API_CLIENT_SCOPES.map((s) => s.id))
 

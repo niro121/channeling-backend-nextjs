@@ -266,6 +266,29 @@ export default async function IntegrationGuidePage() {
           </CardContent>
         </Card>
 
+        {/* Step 8: App sign-in */}
+        <Card className="my-6 print:break-inside-avoid">
+          <CardHeader>
+            <CardTitle className="text-lg">Step 8: App sign-in (Ayu Studio)</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <p>
+              Apps where a person signs in with their own hospital account use one sign-in. Ayu Studio uses it now. It
+              doesn&apos;t use the token from Step 2: the app sends only its client ID, never the secret.
+            </p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li><strong>Header:</strong> <code className="rounded bg-muted px-1 py-0.5">X-Client-Id: &lt;client_id&gt;</code></li>
+              <li>
+                <strong>Order:</strong> <code className="rounded bg-muted px-1 py-0.5">POST /api/app-auth/check-login</code> → <code className="rounded bg-muted px-1 py-0.5">/request-2fa-code</code> → <code className="rounded bg-muted px-1 py-0.5">/login</code>, then <code className="rounded bg-muted px-1 py-0.5">/refresh</code> before the access token ends (15 minutes), and <code className="rounded bg-muted px-1 py-0.5">/logout</code>.
+              </li>
+              <li><strong>Then call:</strong> <code className="rounded bg-muted px-1 py-0.5">/api/management/me</code> and <code className="rounded bg-muted px-1 py-0.5">/api/management/insights</code> with <code className="rounded bg-muted px-1 py-0.5">Authorization: Bearer &lt;accessToken&gt;</code>. Collection centres and packages come from the management app with the same token.</li>
+            </ul>
+            <p className="text-muted-foreground">
+              Every address, field, sample answer and error is in <Link href="/admin/api-clients/reference" className="underline print:no-underline">All APIs</Link>. Test it in the <Link href="/admin/api-clients/playground" className="underline print:no-underline">API Playground</Link> (card 8).
+            </p>
+          </CardContent>
+        </Card>
+
         {/* Postman */}
         <Card className="my-6 print:break-inside-avoid">
           <CardHeader>

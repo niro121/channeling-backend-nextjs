@@ -230,6 +230,12 @@ export const RESOURCES: ResourceWithOptionalActions[] = [
     customActions: [{ id: "access", name: "Sign in to Management app" }],
   },
   {
+    // Ayu Studio, the desktop app: who may use it at all, whatever else they may do. Admins always can.
+    id: "ayu-studio",
+    name: "Ayu Studio (desktop app)",
+    customActions: [{ id: "access", name: "Sign in to Ayu Studio" }],
+  },
+  {
     // Management app Task Manager (tasks live in the management DB; who may do what is decided here).
     id: "management-tasks",
     name: "Management App Tasks",
@@ -265,7 +271,26 @@ export const RESOURCES: ResourceWithOptionalActions[] = [
       { id: "booking-behaviour", name: "Booking behaviour" },
       { id: "leakage", name: "Cancellations, no-shows & unpaid" },
       { id: "specialities", name: "Speciality demand" },
+      // Served by apps/management from its own database: its pages, Overview cards and /api/studio/*
+      { id: "collection-centres", name: "Collection centres (Altrumo)" },
+      { id: "wellness", name: "Wellness packages and their sales (Altrumo)" },
+      { id: "kpis", name: "KPIs: weekly hospital figures" },
     ],
+  },
+  {
+    // Management app: health packages read from Altrumo (apps/management /packages).
+    id: "management-packages",
+    name: "Management Packages",
+    customActions: [
+      { id: "view", name: "View packages" },
+      { id: "edit", name: "Edit packages" },
+    ],
+  },
+  {
+    // Management app reports: one switch per report (apps/management/lib/report-privileges.ts).
+    id: "management-reports",
+    name: "Management Reports",
+    customActions: [{ id: "package-sales", name: "Package Day Sales Report" }],
   },
   {
     // Management courier drivers (apps/management): CRUD of Driver profiles + who may be

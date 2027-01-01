@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
-import { Plus, Play } from "lucide-react"
+import { List, Plus, Play } from "lucide-react"
 import { SearchInput } from "@/components/common/search"
 import { CustomDataTable } from "@/components/common/custom-data-table"
 import { ApiClientColumns } from "./columns"
@@ -61,6 +61,12 @@ export default async function AdminApiClientsPage({ searchParams }: SearchParams
           }
           toolbarRight={
             <div className="flex items-center gap-2">
+              <Link href="/admin/api-clients/reference">
+                <Button size="sm" variant="outline" className="gap-1.5 h-9">
+                  <List className="h-4 w-4" />
+                  <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">All APIs</span>
+                </Button>
+              </Link>
               <Link href="/admin/api-clients/playground">
                 <Button size="sm" variant="outline" className="gap-1.5 h-9">
                   <Play className="h-4 w-4" />

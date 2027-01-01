@@ -1,5 +1,7 @@
 'use server';
 
+import { SMS_TIMEOUT_MS } from '@/lib/helpers/sms/send-sms';
+
 export async function sendTestSms(phone: string) {
   try {
     // 1. Basic validation
@@ -43,6 +45,7 @@ export async function sendTestSms(phone: string) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(SMS_TIMEOUT_MS),
     });
 
     const responseData = await response.json();

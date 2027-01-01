@@ -1,8 +1,8 @@
 'use server';
 
 import { getManagementMe } from '@/lib/management-access';
-import { channelingUserJson } from '@/lib/channeling-user-api';
 import { fromColomboLocalInput } from '@/lib/tasks/constants';
+import { listTaskNotifications, markTaskNotificationsRead } from '@/lib/tasks/notifications';
 import { listAssignablePeople, type Person } from '@/lib/tasks/people';
 import {
   addComment,
@@ -161,36 +161,12 @@ export async function deleteRecurringAction(id: string): Promise<ActionResult> {
   return run((actor) => deleteRecurring(actor, id));
 }
 
-/* ── Notifications (stored in channeling, which also pushes them to phones) ── */
+/* ── Notifications ── */
 
 export async function listTaskNotificationsAction(): Promise<ActionResult<{ items: TaskNotificationItem[]; unread: number }>> {
-  return run(async () => {
-    const result = await channelingUserJson<{
-      success: boolean;
-      items?: { id: string; type: string; title: string; message: string | null; referenceId: string | null; readAt: string | null; createdAt: string }[];
-      unread?: number;
-    }>('/api/management/tasks/notifications?limit=30');
-    if (!result.success) throw new TaskError('Could not load notifications.');
-    return {
-      unread: result.unread ?? 0,
-      items: (result.items ?? []).map((n) => ({
-        id: n.id,
-        type: n.type,
-        title: n.title,
-        message: n.message,
-        taskId: n.referenceId,
-        read: n.readAt != null,
-        createdAt: n.createdAt
-      }))
-    };
-  });
+  return run(async () => listTaskNotifications());
 }
 
 export async function markTaskNotificationsReadAction(taskId?: string): Promise<ActionResult> {
-  return run(async () => {
-    await channelingUserJson('/api/management/tasks/notifications', {
-      method: 'POST',
-      body: JSON.stringify(taskId ? { taskId } : {})
-    });
-  });
+  return run(async () => markTaskNotificationsRead(taskId));
 }
