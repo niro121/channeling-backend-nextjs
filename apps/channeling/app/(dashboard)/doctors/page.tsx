@@ -93,7 +93,11 @@ export default async function Page({ searchParams }: SearchParams) {
       name: d.name,
       code: d.code,
       registrationNumber: d.registrationNumber,
-      speciality: d.speciality?.name || '-'
+      speciality: d.speciality?.name || '-',
+      status: d.status === 1 ? 'Active' : 'Inactive',
+      whtEnabled: (d.whtPercentage ?? 0) > 0 ? 'Yes' : 'No',
+      whtShare: `${d.whtPercentage ?? 0}%`,
+      moveBookings: d.moveBookingsOnPayment === true ? 'Yes' : 'No'
     }));
 
     return {
@@ -156,8 +160,26 @@ export default async function Page({ searchParams }: SearchParams) {
               <div className="flex items-center">
                 <ExportWrapper
                   serverData={handleExport}
-                  columns={['Code','Name', 'Speciality','Registration Number']}
-                  keys={['code', 'name', 'speciality', 'registrationNumber' ]}
+                  columns={[
+                    'Code',
+                    'Name',
+                    'Speciality',
+                    'Registration Number',
+                    'Status',
+                    'WHT Enabled',
+                    'WHT Share of Bookings (%)',
+                    'Move Bookings on Payment'
+                  ]}
+                  keys={[
+                    'code',
+                    'name',
+                    'speciality',
+                    'registrationNumber',
+                    'status',
+                    'whtEnabled',
+                    'whtShare',
+                    'moveBookings'
+                  ]}
                   title="Doctors List"
                   fileName="doctors"
                 />
