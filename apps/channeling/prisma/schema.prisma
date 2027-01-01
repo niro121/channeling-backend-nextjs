@@ -1267,6 +1267,8 @@ model Receipt {
   @@index([bookingId, method], map: "Receipt_bookingId_method_idx")
   // Index for reconciliation receipt lookup: by shift (primary) and by creator+time (legacy)
   @@index([createdBy, createdAt])
+  /// Date-only report searches (e.g. Userwise Cashier Detail, All Users).
+  @@index([createdAt])
   @@index([shiftId])
   @@index([doctorId])
   @@index([doctorPaymentGroupId])
