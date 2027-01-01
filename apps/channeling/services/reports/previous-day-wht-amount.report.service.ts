@@ -7,7 +7,7 @@ import {
 } from '@/lib/reports/booking-payment-receipt';
 import { getInclusiveDaySpan, getReportMaxRangeDays, getReportMaxRecords } from '@/lib/report-limits';
 import { parseReportDateTime } from '@/lib/parse-report-datetime';
-import { RECEIPT_PAYMENT_METHOD } from '@/types/receipt';
+import { RECEIPT_METHOD, RECEIPT_PAYMENT_METHOD } from '@/types/receipt';
 import type {
   PreviousDayWhtAmountQuery,
   PreviousDayWhtAmountResult,
@@ -102,8 +102,8 @@ function isWithinRange(date: Date | null | undefined, from: Date, to: Date): boo
 }
 
 /**
- * Previous day WHT amount — same income buckets as accounting-wise (session date only),
- * plus WHT from stored doctor-payment receipt `whd` (active payments only).
+ * Channel Income Report — session-day income buckets, cancel/refund on the transaction day,
+ * plus WHT from doctor-payment receipts that day and WHT cancel receipts that day.
  */
 export async function getPreviousDayWhtAmountService(
   query: PreviousDayWhtAmountQuery
@@ -146,7 +146,7 @@ export async function getPreviousDayWhtAmountService(
     const locationBookingFilter =
       query.locationId && query.locationId !== '__all__' ? { locationId: query.locationId } : {};
 
-    // Session date only (no transaction-date path).
+    // Income follows session date. Cancel and refund follow the transaction day.
     const bookingWhere = {
       OR: [
         {
@@ -194,8 +194,6 @@ export async function getPreviousDayWhtAmountService(
         professionsalFeeDiscount: true,
         refundAmountHospitalFee: true,
         refundAmountProfessionalFee: true,
-        doctorPayment: true,
-        doctorPaymentReceiptId: true,
         session: { select: { date: true } },
       },
     });
@@ -204,9 +202,6 @@ export async function getPreviousDayWhtAmountService(
     const includePro = query.feeMode !== 'hospital_fee_only';
 
     const rowsByBucket = new Map(BUCKETS.map((b) => [b.key, makeEmptyRow(b.key, b.label)]));
-
-    /** Active doctor-payment receipt ids for session-day bookings (for WHT). */
-    const doctorPaymentReceiptIds = new Set<string>();
 
     for (const b of bookings) {
       const bucket = resolveBucket({
@@ -253,34 +248,28 @@ export async function getPreviousDayWhtAmountService(
       }
 
       row.nettAmount = row.totalChannel - row.discount + row.cancel + row.refund;
-
-      // WHT: only active doctor payments on session-day bookings (canceled payments set doctorPayment false).
-      if (
-        sessionInRange &&
-        b.doctorPayment &&
-        typeof b.doctorPaymentReceiptId === 'string' &&
-        b.doctorPaymentReceiptId.length > 0
-      ) {
-        doctorPaymentReceiptIds.add(b.doctorPaymentReceiptId);
-      }
     }
 
+    // WHT follows receipt day, same as booking refunds: payment receipt adds WHT,
+    // later cancel receipt subtracts it. A canceled payment stays on its payment day.
+    const whtReceipts = await prisma.receipt.findMany({
+      where: {
+        createdAt: { gte: from, lte: to },
+        method: { in: [RECEIPT_METHOD.DOCTOR_PAYMENT, RECEIPT_METHOD.DOCTOR_CANCEL] },
+        whd: { gt: 0 },
+        ...(query.locationId && query.locationId !== '__all__' ? { locationId: query.locationId } : {}),
+      },
+      select: {
+        method: true,
+        whd: true,
+      },
+    });
+
     let whtAmount = 0;
-    if (doctorPaymentReceiptIds.size > 0) {
-      const receipts = await prisma.receipt.findMany({
-        where: { id: { in: Array.from(doctorPaymentReceiptIds) } },
-        select: {
-          id: true,
-          whd: true,
-          canceledAt: true,
-          reverseReceiptId: true,
-        },
-      });
-      for (const r of receipts) {
-        const canceled = r.canceledAt != null || r.reverseReceiptId != null;
-        if (canceled) continue;
-        whtAmount += Math.max(0, Number(r.whd ?? 0));
-      }
+    for (const receipt of whtReceipts) {
+      const whd = Math.max(0, Number(receipt.whd ?? 0));
+      if (receipt.method === RECEIPT_METHOD.DOCTOR_CANCEL) whtAmount -= whd;
+      else whtAmount += whd;
     }
 
     const data = BUCKETS.map((b) => rowsByBucket.get(b.key) || makeEmptyRow(b.key, b.label));

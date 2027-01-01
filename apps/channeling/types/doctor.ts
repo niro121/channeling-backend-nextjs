@@ -19,6 +19,8 @@ export type Doctor = {
   whtPercentage?: number;
   /** Explicit true moves bookings on payment. Missing means off. */
   moveBookingsOnPayment?: boolean;
+  /** False hides the doctor from /channel-booking. Missing means available. */
+  availableForChanneling?: boolean;
   nic: string | null;
   qualification: string;
   referralCharge: number;
@@ -58,6 +60,7 @@ export type DoctorFormValues = {
   qualification: string;
   whtPercentage: number;
   moveBookingsOnPayment: boolean;
+  availableForChanneling: boolean;
   referralCharge: number;
   sessionNoPrefix: string;
   status: number; // == 0: unpublish, 1: publish == //
@@ -86,6 +89,7 @@ export type UpdateDoctorPayload = Partial<{
   qualification: string;
   whtPercentage: number;
   moveBookingsOnPayment: boolean;
+  availableForChanneling: boolean;
   referralCharge: number;
   sessionNoPrefix: string;
   status: number; // == 0: unpublish, 1: publish == //

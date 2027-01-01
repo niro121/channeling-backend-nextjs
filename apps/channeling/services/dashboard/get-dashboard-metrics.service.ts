@@ -31,15 +31,15 @@ function sessionDateFilter(ref: Date = new Date()) {
 }
 
 /**
- * Bookings of today's sessions, found by sessionId (indexed). Filtering by `session: { date }` instead
- * makes MongoDB join every booking ever made to its session.
+ * Ids of every session dated today (Colombo). Bookings are then read by sessionId, which is indexed.
+ * Filtering bookings with `session: { date }` makes Prisma join every booking to its session first.
  */
-async function inTodaysSessions() {
+async function todaySessionIds(): Promise<string[]> {
   const sessions = await prisma.session.findMany({
     where: { date: sessionDateFilter() },
     select: { id: true },
   })
-  return { sessionId: { in: sessions.map((s) => s.id) } }
+  return sessions.map((session) => session.id)
 }
 
 /** Today's bookings: unpaid + paid for sessions dated today (Colombo). */
@@ -47,7 +47,7 @@ export async function getDashboardTodayBookingsService(): Promise<DashboardKpiCo
   const count = await prisma.booking.count({
     where: {
       status: { in: [...ACTIVE_BOOKING_STATUSES] },
-      ...(await inTodaysSessions()),
+      sessionId: { in: await todaySessionIds() },
     },
   })
   return { value: count }
@@ -62,7 +62,7 @@ export async function getDashboardTodayRevenueService(): Promise<DashboardRevenu
   const rows = await prisma.booking.findMany({
     where: {
       status: PAID_BOOKING_STATUS,
-      ...(await inTodaysSessions()),
+      sessionId: { in: await todaySessionIds() },
     },
     select: { amount: true, refundAmount: true },
   })
@@ -92,7 +92,7 @@ export async function getDashboardRecentBookingsService(
   const rows = await prisma.booking.findMany({
     where: {
       status: { in: [...ACTIVE_BOOKING_STATUSES] },
-      ...(await inTodaysSessions()),
+      sessionId: { in: await todaySessionIds() },
     },
     orderBy: { createdAt: 'desc' },
     take,
