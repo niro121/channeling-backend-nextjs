@@ -470,7 +470,8 @@ export async function myTaskCounts(actor: TaskActor): Promise<{ open: number; ov
   const where = { assigneeId: actor.userId, status: { in: OPEN_STATUSES } };
   const [open, overdue] = await Promise.all([
     prisma.task.count({ where }),
-    prisma.task.count({ where: { ...where, dueAt: { lt: new Date() } } })
+    // MongoDB also sees "no due date" as earlier than now
+    prisma.task.count({ where: { ...where, dueAt: { not: null, lt: new Date() } } })
   ]);
   return { open, overdue };
 }

@@ -1,73 +1,17 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@archmage/ui';
-import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
+import { Card, CardContent } from '@archmage/ui';
+import { ChangePill, count, ModuleCard, pct, rs } from '@/components/figures/format';
 import { cn } from '@/lib/utils';
 import { getInsight } from '@/lib/insights';
-import type { Change, InsightRange, SessionFillRow } from '@/types/insights';
+import type { InsightRange, SessionFillRow } from '@/types/insights';
 import { BookingHoursChart, RevenueTrendChart } from './insight-charts';
 
 // ── Formatting ───────────────────────────────────────────────────────────────────────────
-
-function rs(value: number): string {
-  return `Rs ${Math.round(value).toLocaleString('en-US')}`;
-}
-
-function pct(value: number | null, digits = 0): string {
-  return value == null ? '—' : `${(value * 100).toFixed(digits)}%`;
-}
 
 function hour12(h: number): string {
   return `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
 }
 
-function count(value: number): string {
-  return value.toLocaleString('en-US');
-}
-
-/** ▲ 12% / ▼ 4% vs the previous period; "New" when there was nothing before. */
-function ChangePill({ value, inverse = false, className }: { value: Change; inverse?: boolean; className?: string }) {
-  if (value == null) {
-    return <span className={cn('text-xs font-medium text-muted-foreground', className)}>New</span>;
-  }
-  const flat = Math.abs(value) < 0.005;
-  const good = inverse ? value < 0 : value > 0;
-  const Icon = flat ? Minus : value > 0 ? ArrowUpRight : ArrowDownRight;
-  return (
-    <span
-      className={cn(
-        'inline-flex items-center gap-0.5 text-xs font-medium tabular-nums',
-        flat ? 'text-muted-foreground' : good ? 'text-primary' : 'text-destructive',
-        className
-      )}
-    >
-      <Icon className="h-3.5 w-3.5" aria-hidden />
-      {flat ? '0%' : `${Math.abs(value * 100).toFixed(0)}%`}
-    </span>
-  );
-}
-
-function ModuleCard({
-  title,
-  description,
-  className,
-  children
-}: {
-  title: string;
-  description?: string;
-  className?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <Card className={cn('min-w-0', className)}>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base">{title}</CardTitle>
-        {description && <CardDescription>{description}</CardDescription>}
-      </CardHeader>
-      <CardContent>{children}</CardContent>
-    </Card>
-  );
-}
-
-function Unavailable({ title, message }: { title: string; message: string }) {
+export function Unavailable({ title, message }: { title: string; message: string }) {
   return (
     <ModuleCard title={title}>
       <p className="text-sm text-muted-foreground">{message}</p>

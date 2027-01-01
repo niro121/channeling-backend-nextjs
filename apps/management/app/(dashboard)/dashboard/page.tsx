@@ -2,7 +2,9 @@ import { Suspense } from 'react';
 import { InstallBanner } from '@/components/pwa/install-banner';
 import { isChannelingUserApiConfigured } from '@/lib/channeling-user-api';
 import { getInsightAccess } from '@/lib/insights';
+import { getManagementFeatures } from '@/lib/management-access';
 import type { InsightModule, InsightRange } from '@/types/insights';
+import { CollectionCentresModule, FocusPackagesModule, WellnessModule } from './altrumo-cards';
 import { DateRangeBar } from './date-range-bar';
 import {
   BookingBehaviourModule,
@@ -39,11 +41,30 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     );
   }
 
-  const access = await getInsightAccess(from, to);
+  const [access, features] = await Promise.all([getInsightAccess(from, to), getManagementFeatures()]);
 
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-4">
       <InstallBanner />
+      {(features.collectionCentres.view || features.wellness.view) && (
+        <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+          {features.collectionCentres.view && (
+            <Suspense fallback={<ModuleSkeleton />}>
+              <CollectionCentresModule />
+            </Suspense>
+          )}
+          {features.wellness.view && (
+            <Suspense fallback={<ModuleSkeleton />}>
+              <WellnessModule />
+            </Suspense>
+          )}
+        </div>
+      )}
+      {features.wellness.view && (
+        <Suspense fallback={null}>
+          <FocusPackagesModule />
+        </Suspense>
+      )}
 
       {!access.success ? (
         <div className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">{access.message}</div>

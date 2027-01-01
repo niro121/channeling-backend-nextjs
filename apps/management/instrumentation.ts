@@ -3,5 +3,7 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     const { startTasksWorker } = await import('./lib/tasks/worker');
     startTasksWorker();
+    const { startCollectionReportsWorker } = await import('./lib/collection-reports/worker');
+    startCollectionReportsWorker();
   }
 }
