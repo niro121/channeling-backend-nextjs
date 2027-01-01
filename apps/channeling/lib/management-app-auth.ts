@@ -22,9 +22,10 @@ function getJwtSecret(): Uint8Array | null {
 
 export type ManagementActor = {
   userId: string
+  name: string
   permissions: Permissions | null
   isAdmin: boolean
-  /** management-app.access in the channeling group (admins always). Enforced in requireManagementActor. */
+  /** May use the app they are calling from: management-app.access, or that app's own switch in lib/app-auth.ts (admins always). Enforced in requireManagementActor. */
   hasAppAccess: boolean
 }
 
@@ -68,6 +69,7 @@ export async function getManagementActor(headers: Headers): Promise<ManagementAc
 
 const ACTOR_SELECT = {
   id: true,
+  name: true,
   status: true,
   userType: true,
   userGroup: { select: { permissions: true } },
@@ -83,13 +85,14 @@ function toActor(user: NonNullable<Awaited<ReturnType<typeof findActorUser>>>): 
   const isAdmin = user.userType === userTypes.admin
   return {
     userId: user.id,
+    name: user.name,
     permissions,
     isAdmin,
     hasAppAccess: isAdmin || hasPermission(permissions, MANAGEMENT_APP_RESOURCE, MANAGEMENT_APP_ACCESS),
   }
 }
 
-/** Same lookup as the token path, by channeling user id (used for push badge counts). */
+/** Same lookup as the token path, by channeling user id (used for push badge counts; apps go through getAppActorByUserId). */
 export async function getActorByUserId(userId: string): Promise<ManagementActor | null> {
   if (!OBJECT_ID.test(userId)) return null
   const user = await findActorUser({ id: userId })

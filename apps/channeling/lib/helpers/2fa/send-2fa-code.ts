@@ -6,7 +6,10 @@ import { twoFaCodeSmsTemplate } from "@/lib/templates/sms/2FA";
  */
 export async function send2faSms(phoneNumber: string, code: string): Promise<{ success: boolean }> {
   const text = twoFaCodeSmsTemplate(code);
-  const result = await sendSms(phoneNumber, text, { logName: "2FA" });
+  const result = await sendSms(phoneNumber, text, {
+    logName: "2FA",
+    logText: "Verification code (not saved)",
+  });
   return { success: result.status };
 }
 
@@ -24,6 +27,6 @@ export async function send2faEmail(email: string, code: string): Promise<{ succe
   //   text: twoFaCodeEmailTemplate(code),
   // });
   // return { success: true };
-  console.log("[2FA Email - unavailable] Would send code to", email, "| Code:", code);
+  console.log("[2FA Email - unavailable] Code not sent");
   return { success: false };
 }

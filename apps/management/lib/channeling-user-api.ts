@@ -1,4 +1,5 @@
 import 'server-only';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { SignJWT } from 'jose';
 import { fetchServerSession } from '@/lib/session';
 
@@ -57,10 +58,19 @@ export async function channelingTokenForAyu(): Promise<string | null> {
   return signUserToken(userId, session.user?.email, config.secret, 300);
 }
 
+/** Set while a request from Ayu Studio is answered: there the person comes from their app sign-in, not a web session. */
+const appUser = new AsyncLocalStorage<{ id: string }>();
+
+/** Runs `work` with this person as the current user of the calls below. Only for someone channeling has just vouched for. */
+export const asAppUser = <T>(user: { id: string }, work: () => Promise<T>): Promise<T> => appUser.run({ id: user.id }, work);
+
 /** Raw fetch to channeling as the current user. Throws 401 when signed out or not configured. */
 export async function channelingUserFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const config = getConfig();
   if (!config) throw new ChannelingUserApiError('Channeling is not connected.', 503);
+
+  const fromApp = appUser.getStore();
+  if (fromApp) return channelingFetchAs(fromApp, path, init);
 
   const session = await fetchServerSession();
   const userId = session?.user?.id;

@@ -354,3 +354,175 @@ model RideStop {
   @@index([centerId])
 }
 
+/// Collection centre figures read from Altrumo (lib/collection-reports). Totals only, no patient data.
+/// One document per day ("2026-12-23") and one per month ("2026-12", the full-month report the days are
+/// audited against), so reading a day again replaces it and can't duplicate it. "sync" is the reader's own state.
+model CollectionCenterReport {
+  id            String                    @id @default(auto()) @map("_id") @db.ObjectId
+  key           String                    @unique
+  /// day | month | sync
+  kind          String
+  /// Last day covered: the day itself, or for a month its last finished day when it was read.
+  until         String?
+  centers       CollectionCenterFigures[]
+  count         Int                       @default(0)
+  hospitalFee   Float                     @default(0)
+  centerFee     Float                     @default(0)
+  net           Float                     @default(0)
+  readAt        DateTime?
+  /// Months only: same | different
+  audit         String?
+  auditedAt     DateTime?
+  differences   String[]
+  /// "sync" only
+  lockUntil     DateTime?
+  nightlyOn     String?
+  loginRefusedAt DateTime?
+  passwordDays  Int?
+  lastError     String?
+
+  @@index([kind, key])
+}
+
+type CollectionCenterFigures {
+  code        String
+  name        String
+  count       Int
+  hospitalFee Float
+  centerFee   Float
+  net         Float
+}
+
+/// Alerts from the nightly checks (lib/alerts), for every section. No patient details.
+model ManagementAlert {
+  id          String      @id @default(auto()) @map("_id") @db.ObjectId
+  /// section:check:subject:since, or "run:<section>" for that section's last run
+  key         String      @unique
+  section     String
+  check       String
+  /// What it is about, such as a centre's code
+  subject     String
+  name        String
+  /// First day, YYYY-MM-DD. For a run: the last day it looked at.
+  since       String
+  /// urgent | normal | long
+  level       String
+  text        String
+  hint        String?
+  perWeek     Float       @default(0)
+  normal      Float       @default(0)
+  weeks       AlertWeek[]
+  /// open | called | known | closed (run for a run)
+  status      String
+  reason      String?
+  note        String?
+  handledById String?
+  handledBy   String?
+  handledAt   DateTime?
+  createdAt   DateTime    @default(now())
+  seenAt      DateTime
+  closedAt    DateTime?
+
+  @@index([section, status])
+}
+
+type AlertWeek {
+  from String
+  net  Float
+}
+
+/// Packages from Altrumo's Package Component Master, plus older names that only appear in its sales. By name,
+/// because the sales report has no package code.
+model HealthPackage {
+  id        String               @id @default(auto()) @map("_id") @db.ObjectId
+  name      String               @unique
+  /// In Altrumo's list now. False for a package that was renamed or removed.
+  listed    Boolean
+  /// Usually one. Altrumo can have the same name under several codes.
+  versions  PackageVersion[]
+  /// Who buys it: company | public, when someone corrected the one lib/packages/groups.ts gives
+  group     String?
+  /// Starred: one the hospital is trying to sell more of. Shown on the dashboards
+  focus     Boolean?
+  readAt    DateTime
+}
+
+type PackageVersion {
+  code     String
+  services PackageComponent[]
+}
+
+type PackageComponent {
+  code String
+  name String
+  dept String
+}
+
+/// Packages sold: one document per day and one per month (the full-month report the days are audited against).
+/// Counted from a report that lists patients; nothing about them is kept.
+model PackageSales {
+  id          String         @id @default(auto()) @map("_id") @db.ObjectId
+  /// "2026-12-23" or "2026-12"
+  key         String         @unique
+  /// day | month
+  kind        String
+  until       String
+  packages    PackageFigures[]
+  sold        Int            @default(0)
+  income      Float          @default(0)
+  listValue   Float          @default(0)
+  readAt      DateTime
+  /// Months only: same | different
+  audit       String?
+  auditedAt   DateTime?
+  differences String[]
+
+  @@index([kind, key])
+}
+
+type PackageFigures {
+  name       String
+  sold       Int
+  /// Sold on credit; the rest were paid in cash
+  credit     Int
+  /// The package price, once per sale
+  income     Float
+  /// The same services at their normal prices
+  listValue  Float
+  /// Sales with another number of services than Altrumo's list
+  incomplete Int
+  /// Cancelled or refunded: not in any other figure
+  cancelled  Int
+  services   PackageServiceFigures[]
+}
+
+type PackageServiceFigures {
+  code   String
+  name   String
+  count  Int
+  amount Float
+}
+
+/// The hospital's weekly KPI figures (lib/kpis), one document per sheet and week. Totals only, no patient data.
+model KpiWeek {
+  id     String     @id @default(auto()) @map("_id") @db.ObjectId
+  /// "channel:2026-12-15", so a week can't be there twice
+  key    String     @unique
+  /// lib/kpis/sheets.ts
+  sheet  String
+  /// First and last day. Weeks start on the 1st, 8th, 15th, 22nd and 29th.
+  from   String
+  to     String
+  /// Only what was filled in: a figure that is missing is not here, and is not zero
+  values KpiValue[]
+  /// The workbook it was read from
+  file   String
+  readAt DateTime
+
+  @@index([sheet, from])
+}
+
+type KpiValue {
+  field String
+  value Float
+}

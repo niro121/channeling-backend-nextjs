@@ -7,50 +7,9 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import Link from "next/link"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Copy, Download, FileText, Key, Loader2, LogIn, Play } from "lucide-react"
-
-type ApiResult = { status: number; body: unknown }
-
-function ApiResponseBlock({ result }: { result: ApiResult | null }) {
-  if (!result) return null
-  return (
-    <div className="space-y-2">
-      <Label>Response ({result.status})</Label>
-      <pre className="max-h-64 overflow-auto rounded-md border bg-muted/50 p-3 text-xs">
-        {JSON.stringify(result.body, null, 2)}
-      </pre>
-    </div>
-  )
-}
-
-function CurlExampleBlock({
-  curl,
-  onCopy,
-}: {
-  curl: string
-  onCopy: (text: string) => void
-}) {
-  return (
-    <div className="border-t pt-4">
-      <div className="mb-1 flex items-center justify-between">
-        <Label className="text-xs">cURL request example</Label>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 text-xs"
-          onClick={() => onCopy(curl)}
-          disabled={!curl}
-        >
-          <Copy className="mr-1 h-3 w-3" />
-          Copy
-        </Button>
-      </div>
-      <pre className="max-h-40 overflow-auto rounded-md border bg-muted/50 p-3 text-xs">
-        {curl || "(Detecting origin…)"}
-      </pre>
-    </div>
-  )
-}
+import { Copy, Download, FileText, Key, List, Loader2, LogIn, Play } from "lucide-react"
+import { ApiResponseBlock, CurlExampleBlock, type ApiResult } from "../api-blocks"
+import { AppSignInCard } from "./app-sign-in-card"
 
 export function PublicApiPlayground() {
   const [baseUrl, setBaseUrl] = useState("")
@@ -551,7 +510,7 @@ export function PublicApiPlayground() {
           className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium hover:bg-accent"
         >
           <Download className="h-4 w-4" />
-          Download Full API Postman collection
+          Download Public API Postman collection
         </a>
         <Link
           href="/admin/api-clients/integration"
@@ -559,6 +518,13 @@ export function PublicApiPlayground() {
         >
           <FileText className="h-4 w-4" />
           Integration guide
+        </Link>
+        <Link
+          href="/admin/api-clients/reference"
+          className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium hover:bg-accent"
+        >
+          <List className="h-4 w-4" />
+          All APIs
         </Link>
       </div>
 
@@ -1370,6 +1336,8 @@ export function PublicApiPlayground() {
           <CurlExampleBlock curl={curlAreas} onCopy={copyCurl} />
         </CardContent>
       </Card>
+
+      <AppSignInCard origin={originForCurl} />
     </div>
   )
 }

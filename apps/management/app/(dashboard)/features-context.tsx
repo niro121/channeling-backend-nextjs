@@ -17,6 +17,10 @@ export function useFeatures(): ManagementFeatures {
     useContext(FeaturesContext) ?? {
       roomInventory: { view: false, assign: false, condition: false },
       roomStays: { view: false, checkIn: false, checkOut: false, contacts: false, override: false },
+      packages: { view: false, edit: false },
+      reports: { packageSales: false },
+      collectionCentres: { view: false },
+      wellness: { view: false },
       tasks: NO_TASK_PERMISSIONS,
       ai: NO_AI_PERMISSIONS
     }

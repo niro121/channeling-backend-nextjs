@@ -17,6 +17,10 @@ const PATH_NAMES: { path: string; name: string }[] = [
   { path: 'routes', name: 'Routes' },
   { path: 'drivers', name: 'Drivers' },
   { path: 'rides', name: 'Rides' },
+  { path: 'collection-centres', name: 'Collection centres' },
+  { path: 'packages', name: 'Packages' },
+  { path: 'reports', name: 'Reports' },
+  { path: 'package-sales', name: 'Package Day Sales' },
   { path: 'add', name: 'Add' },
   { path: 'edit', name: 'Edit' }
 ];

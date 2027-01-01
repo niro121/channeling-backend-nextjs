@@ -40,6 +40,9 @@ model User {
   twoFactorVerified      Boolean   @default(false)
   twoFactorSkipped       Boolean   @default(false) // == Legacy: when true, user can log in without 2FA == //
   mustChangePassword     Boolean   @default(false) // == When true, user must set a new password on first login (admin-created account) == //
+  /// App sign-in (/api/app-auth): wrong tries in a row, and closed until then after too many. See lib/login-attempts.ts
+  appLoginTries          Int?
+  appLoginLockedUntil    DateTime?
   /// Bumped on each successful login; JWT must match or session is invalidated (single active session).
   sessionVersion         Int       @default(0)
 
@@ -831,6 +834,27 @@ model ApiClient {
 
   @@index([isBlocked])
   @@index([actingUserId])
+}
+
+/// One signed-in device of an app that uses /api/app-auth. See lib/app-auth.ts and services/app-auth.service.ts.
+/// Only hashes of the refresh token are stored; the token changes on every refresh.
+model AppSession {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  app          String // which app: an id in LOGIN_APPS, e.g. "studio"
+  userId       String   @db.ObjectId
+  clientId     String // ApiClient.clientId that signed in
+  deviceName   String
+  refreshHash  String
+  passwordMark String   @default("") // made from the password at sign-in: when that changes, in any app, this sign-in ends
+  previousHash String // last replaced token: a late reuse means it was copied, so the session is revoked
+  rotatedAt    DateTime
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime // moves forward on each refresh
+  revoked      Boolean  @default(false)
+  revokedWhy   String   @default("")
+
+  @@index([userId, revoked])
+  @@index([expiresAt])
 }
 
 model Patient {
