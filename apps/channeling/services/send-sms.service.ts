@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { SMS_TIMEOUT_MS } from '@/lib/helpers/sms/send-sms';
 
 interface SendSmsParams {
   phoneNumber: string;
@@ -70,7 +71,8 @@ export const sendSmsService = async ({ phoneNumber, message }: SendSmsParams) =>
         'USER': apiUser,
         'DIGEST': digest
       },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(SMS_TIMEOUT_MS)
     });
 
     const responseData = await response.json();

@@ -1,26 +1,33 @@
 import "server-only"
 import { NextResponse } from "next/server"
-import { canAccessRoute } from "@/lib/permissions"
+import { canAccessRoute, hasPermission } from "@/lib/permissions"
 import { getManagementActor, type ManagementActor } from "@/lib/management-app-auth"
+import { getAppCaller, LOGIN_APPS, noAppAccess } from "@/lib/app-auth"
 
 /**
  * Auth for every /api/management/* route: a valid management user token, the
  * management-app.access privilege (else 403 "no_app_access"), plus the same route gate
- * the web app applies (checkRouteAccess). Business rules stay in the services.
+ * the web app applies (checkRouteAccess). Tokens from the app sign-in (Ayu Studio) work
+ * too, but only on the routes listed for that app in lib/app-auth.ts, and with that app's own access switch. Business rules stay in the services.
  */
 export async function requireManagementActor(
   request: Request,
   /** Web-app route this endpoint mirrors; omit for user-level endpoints (e.g. push settings). */
-  route?: string
+  route?: string,
+  /** Also for people who only have Ayu Studio: the management app's server writes the activity log for them. */
+  { orStudio = false } = {}
 ): Promise<{ actor: ManagementActor } | { response: NextResponse }> {
-  const actor = await getManagementActor(request.headers)
+  const manager = await getManagementActor(request.headers)
+  const caller = manager ? null : await getAppCaller(request)
+  const actor = manager ?? caller?.actor
   if (!actor) {
     return { response: NextResponse.json({ success: false, errorCode: "unauthorized", message: "Unauthorized" }, { status: 401 }) }
   }
-  if (!actor.hasAppAccess) {
+  const { resource, action } = LOGIN_APPS.studio.access
+  if (!actor.hasAppAccess && !(orStudio && hasPermission(actor.permissions, resource, action))) {
     return {
       response: NextResponse.json(
-        { success: false, errorCode: "no_app_access", message: "You don't have access to the Management app." },
+        { success: false, errorCode: "no_app_access", message: caller ? noAppAccess(caller.app) : "You don't have access to the Management app." },
         { status: 403 }
       ),
     }
