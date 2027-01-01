@@ -4,6 +4,7 @@ import type { WithholdingTaxReportQuery, WithholdingTaxReportRow } from '@/types
 import { getInclusiveDaySpan, getReportMaxRangeDays, getReportMaxRecords } from '@/lib/report-limits';
 import { parseReportDateTime } from '@/lib/parse-report-datetime';
 import { WHT_PAYABLE_ACCOUNT_CODE } from '@/services/accounting/account/wht-payable-account.constants';
+import { isWhtDoctorPaymentNumber } from '@/services/channel-booking/helpers/get-receipt-sequence';
 
 const MAX_RANGE_DAYS = getReportMaxRangeDays('withholding_tax', 62);
 const MAX_RECEIPTS_SCAN = getReportMaxRecords('withholding_tax', 50000);
@@ -48,6 +49,23 @@ const doctorIdentitySelect = {
   city: true,
 } as const;
 
+const receiptSelect = {
+  id: true,
+  method: true,
+  receiptNoString: true,
+  createdAt: true,
+  amount: true,
+  paymentLines: { select: { amount: true } },
+  whd: true,
+  whdPercentage: true,
+  remarks: true,
+  reversedReceiptId: true,
+  doctorId: true,
+  doctor: { select: { id: true, ...doctorIdentitySelect } },
+} as const;
+
+type ReceiptRow = Prisma.ReceiptGetPayload<{ select: typeof receiptSelect }>;
+
 function displayOrDash(value: string | null | undefined): string {
   const trimmed = (value ?? '').trim();
   return trimmed || '-';
@@ -91,6 +109,92 @@ type ReceiptReportBucket = {
   specialityId: string | null;
 };
 
+function receiptGrossSigned(receipt: Pick<ReceiptRow, 'method' | 'amount' | 'paymentLines'>, sign: number): number {
+  const lineTotal =
+    receipt.paymentLines.length > 0
+      ? receipt.paymentLines.reduce((sum, pl) => sum + Number(pl.amount ?? 0), 0)
+      : Number(receipt.amount ?? 0);
+  return Math.abs(lineTotal) * sign;
+}
+
+function matchesDoctorFilters(
+  mapped: MappedDoctor,
+  query: WithholdingTaxReportQuery,
+  specialityFilter: string | null
+): boolean {
+  if (query.doctorId && query.doctorId !== '__all__' && mapped.doctorId !== query.doctorId) return false;
+  if (specialityFilter && mapped.specialityId !== specialityFilter) return false;
+  return true;
+}
+
+function toReportRows(
+  detailRows: ReceiptReportBucket[],
+  reportType: 'detail' | 'summary'
+): WithholdingTaxReportRow[] {
+  if (reportType === 'summary') {
+    const grouped = new Map<string, Omit<WithholdingTaxReportRow, 'id' | 'sNo' | 'docDate' | 'docNo' | 'remarks'>>();
+    for (const row of detailRows) {
+      const key = `${row.consultant}::${row.speciality}::${row.taxPercent}`;
+      const current = grouped.get(key);
+      if (current) {
+        current.totalAmt += row.totalAmt;
+        current.holdingTax += row.holdingTax;
+        current.netAmt += row.netAmt;
+      } else {
+        grouped.set(key, {
+          consultant: row.consultant,
+          speciality: row.speciality,
+          tinNumber: row.tinNumber,
+          nic: row.nic,
+          address: row.address,
+          totalAmt: row.totalAmt,
+          taxPercent: row.taxPercent,
+          holdingTax: row.holdingTax,
+          netAmt: row.netAmt,
+        });
+      }
+    }
+
+    return Array.from(grouped.values()).map((g, idx) => ({
+      id: `summary-${idx + 1}`,
+      sNo: idx + 1,
+      docDate: null,
+      docNo: '-',
+      consultant: g.consultant,
+      speciality: g.speciality,
+      tinNumber: g.tinNumber,
+      nic: g.nic,
+      address: g.address,
+      remarks: '-',
+      totalAmt: g.totalAmt,
+      taxPercent: g.taxPercent,
+      holdingTax: g.holdingTax,
+      netAmt: g.netAmt,
+    }));
+  }
+
+  return detailRows.map((row, idx) => ({
+    id: row.receiptId,
+    sNo: idx + 1,
+    docDate: row.createdAt,
+    docNo: row.receiptNoString,
+    consultant: row.consultant,
+    speciality: row.speciality,
+    tinNumber: row.tinNumber,
+    nic: row.nic,
+    address: row.address,
+    remarks: row.remarks,
+    totalAmt: row.totalAmt,
+    taxPercent: row.taxPercent,
+    holdingTax: row.holdingTax,
+    netAmt: row.netAmt,
+  }));
+}
+
+/**
+ * Doctor payments (and cancels) that use the APAY / WHT deduction serial,
+ * including WHT-not-liable payments where holding tax is 0.
+ */
 export async function getWithholdingTaxReportService(
   query: WithholdingTaxReportQuery
 ): Promise<{ success: boolean; data: WithholdingTaxReportRow[]; totalRecords: number; message?: string }> {
@@ -103,7 +207,7 @@ export async function getWithholdingTaxReportService(
         success: false,
         data: [],
         totalRecords: 0,
-        message: 'From and To date/time are required.'
+        message: 'From and To date/time are required.',
       };
     }
     if (from.getTime() > to.getTime()) {
@@ -111,7 +215,7 @@ export async function getWithholdingTaxReportService(
         success: false,
         data: [],
         totalRecords: 0,
-        message: 'From date must be before or equal to To date.'
+        message: 'From date must be before or equal to To date.',
       };
     }
     const daySpan = getInclusiveDaySpan(from, to);
@@ -120,119 +224,151 @@ export async function getWithholdingTaxReportService(
         success: false,
         data: [],
         totalRecords: 0,
-        message: `Date range is too large. Please select ${MAX_RANGE_DAYS} days or less.`
+        message: `Date range is too large. Please select ${MAX_RANGE_DAYS} days or less.`,
+      };
+    }
+
+    const locationFilter =
+      query.locationId && query.locationId !== '__all__' ? query.locationId : null;
+    const specialityFilter =
+      query.specialityId && query.specialityId !== '__all__' ? query.specialityId : null;
+
+    const apayReceiptWhere: Prisma.ReceiptWhereInput = {
+      method: { in: [4, 5] },
+      createdAt: { gte: from, lte: to },
+      ...(locationFilter ? { locationId: locationFilter } : {}),
+      OR: [
+        { receiptNoString: { contains: 'CHANN-DOC-APAY' } },
+        { receiptNoString: { contains: 'CHANN-DOC-WHT' } },
+      ],
+    };
+
+    const apayReceiptCount = await prisma.receipt.count({ where: apayReceiptWhere });
+    if (apayReceiptCount > MAX_RECEIPTS_SCAN) {
+      return {
+        success: false,
+        data: [],
+        totalRecords: 0,
+        message: `Too many records in selected range (${apayReceiptCount}). Please narrow filters/date range.`,
       };
     }
 
     const whtPayableAccount = await prisma.account.findUnique({
       where: { code: WHT_PAYABLE_ACCOUNT_CODE },
-      select: { id: true }
+      select: { id: true },
     });
-    if (!whtPayableAccount) {
-      return { success: true, data: [], totalRecords: 0 };
+
+    const lineWhere: Prisma.JournalLineWhereInput | null = whtPayableAccount
+      ? {
+          accountId: whtPayableAccount.id,
+          journal: {
+            referenceType: 'Receipt',
+            date: { gte: from, lte: to },
+            ...(locationFilter ? { locationId: locationFilter } : {}),
+          },
+        }
+      : null;
+
+    if (lineWhere) {
+      const matchedCount = await prisma.journalLine.count({ where: lineWhere });
+      if (matchedCount > MAX_RECEIPTS_SCAN) {
+        return {
+          success: false,
+          data: [],
+          totalRecords: 0,
+          message: `Too many records in selected range (${matchedCount}). Please narrow filters/date range.`,
+        };
+      }
     }
 
-    const lineWhere: Prisma.JournalLineWhereInput = {
-      accountId: whtPayableAccount.id,
-      journal: {
-        referenceType: 'Receipt',
-        date: { gte: from, lte: to },
-        ...(query.locationId && query.locationId !== '__all__' ? { locationId: query.locationId } : {}),
-      },
-    };
-
-    const matchedCount = await prisma.journalLine.count({ where: lineWhere });
-    if (matchedCount > MAX_RECEIPTS_SCAN) {
-      return {
-        success: false,
-        data: [],
-        totalRecords: 0,
-        message: `Too many records in selected range (${matchedCount}). Please narrow filters/date range.`
-      };
-    }
-
-    const whtLines = await prisma.journalLine.findMany({
-      where: lineWhere,
-      select: {
-        id: true,
-        journalId: true,
-        debitAmount: true,
-        creditAmount: true,
-        journal: {
-          select: {
-            id: true,
-            date: true,
-            referenceId: true,
-            journalLines: {
-              select: {
-                account: {
-                  select: {
-                    doctor: {
-                      select: {
-                        id: true,
-                        ...doctorIdentitySelect,
+    const [apayReceipts, whtLines] = await Promise.all([
+      prisma.receipt.findMany({
+        where: apayReceiptWhere,
+        select: receiptSelect,
+        orderBy: [{ createdAt: 'asc' }, { receiptNoString: 'asc' }],
+      }),
+      lineWhere
+        ? prisma.journalLine.findMany({
+            where: lineWhere,
+            select: {
+              id: true,
+              journalId: true,
+              debitAmount: true,
+              creditAmount: true,
+              journal: {
+                select: {
+                  id: true,
+                  date: true,
+                  referenceId: true,
+                  journalLines: {
+                    select: {
+                      account: {
+                        select: {
+                          doctor: {
+                            select: {
+                              id: true,
+                              ...doctorIdentitySelect,
+                            },
+                          },
+                        },
                       },
                     },
                   },
                 },
               },
             },
-          },
-        },
-      },
-      orderBy: [{ journal: { date: 'asc' } }, { id: 'asc' }],
-    });
+            orderBy: [{ journal: { date: 'asc' } }, { id: 'asc' }],
+          })
+        : Promise.resolve([]),
+    ]);
 
-    if (!whtLines.length) {
-      return { success: true, data: [], totalRecords: 0 };
-    }
-
-    const receiptIds = Array.from(
-      new Set(
-        whtLines
-          .map((l) => l.journal.referenceId)
-          .filter((id): id is string => Boolean(id))
-      )
+    const journalReceiptIds = Array.from(
+      new Set(whtLines.map((l) => l.journal.referenceId).filter((id): id is string => Boolean(id)))
     );
-    if (!receiptIds.length) {
-      return { success: true, data: [], totalRecords: 0 };
+
+    const missingJournalReceiptIds = journalReceiptIds.filter(
+      (id) => !apayReceipts.some((r) => r.id === id)
+    );
+    const extraJournalReceipts =
+      missingJournalReceiptIds.length > 0
+        ? await prisma.receipt.findMany({
+            where: { id: { in: missingJournalReceiptIds }, method: { in: [4, 5] } },
+            select: receiptSelect,
+          })
+        : [];
+
+    const receiptById = new Map<string, ReceiptRow>();
+    for (const r of apayReceipts) {
+      if (isWhtDoctorPaymentNumber(r.receiptNoString)) receiptById.set(r.id, r);
+    }
+    for (const r of extraJournalReceipts) {
+      receiptById.set(r.id, r);
     }
 
-    const receipts = await prisma.receipt.findMany({
-      where: { id: { in: receiptIds }, method: { in: [4, 5] } },
-      select: {
-        id: true,
-        method: true,
-        receiptNoString: true,
-        createdAt: true,
-        amount: true,
-        paymentLines: { select: { amount: true } },
-        whd: true,
-        whdPercentage: true,
-        remarks: true,
-        reversedReceiptId: true,
-      },
-    });
-    const receiptById = new Map(receipts.map((r) => [r.id, r]));
-
-    const bookings = await prisma.booking.findMany({
-      where: {
-        doctorPaymentReceiptId: { in: receiptIds }
-      },
-      select: {
-        doctorPaymentReceiptId: true,
-        doctorId: true,
-        doctor: {
-          select: doctorIdentitySelect
-        }
-      }
-    });
+    const allReceiptIds = Array.from(receiptById.keys());
+    const bookings =
+      allReceiptIds.length > 0
+        ? await prisma.booking.findMany({
+            where: { doctorPaymentReceiptId: { in: allReceiptIds } },
+            select: {
+              doctorPaymentReceiptId: true,
+              doctorId: true,
+              doctor: { select: doctorIdentitySelect },
+            },
+          })
+        : [];
 
     const receiptDoctorMap = new Map<string, MappedDoctor>();
     for (const b of bookings) {
       if (!b.doctorPaymentReceiptId || !b.doctor) continue;
       if (receiptDoctorMap.has(b.doctorPaymentReceiptId)) continue;
       receiptDoctorMap.set(b.doctorPaymentReceiptId, mapDoctorIdentity(b.doctor, b.doctorId));
+    }
+    for (const receipt of receiptById.values()) {
+      if (receiptDoctorMap.has(receipt.id)) continue;
+      if (receipt.doctor) {
+        receiptDoctorMap.set(receipt.id, mapDoctorIdentity(receipt.doctor, receipt.doctorId));
+      }
     }
 
     const journalDoctorMap = new Map<string, MappedDoctor>();
@@ -245,129 +381,100 @@ export async function getWithholdingTaxReportService(
       journalDoctorMap.set(line.journalId, mapDoctorIdentity(doctor, doctor.id));
     }
 
-    const specialityFilter =
-      query.specialityId && query.specialityId !== '__all__' ? query.specialityId : null;
+    const coveredByJournal = new Set<string>();
+    const detailRows: ReceiptReportBucket[] = [];
 
-    const detailRows: ReceiptReportBucket[] = whtLines
-      .map((line): ReceiptReportBucket | null => {
-        const receiptId = line.journal.referenceId;
-        if (!receiptId) return null;
-        const receipt = receiptById.get(receiptId);
-        if (!receipt) return null;
+    for (const line of whtLines) {
+      const receiptId = line.journal.referenceId;
+      if (!receiptId) continue;
+      const receipt = receiptById.get(receiptId);
+      if (!receipt) continue;
 
-        const signedHoldingTax = (Number(line.creditAmount ?? 0) - Number(line.debitAmount ?? 0)) / 100;
-        const sign =
-          signedHoldingTax > 0
-            ? 1
-            : signedHoldingTax < 0
-              ? -1
-              : receipt.method === 5
-                ? -1
-                : 1;
-        const lineTotal =
-          receipt.paymentLines.length > 0
-            ? receipt.paymentLines.reduce((sum, pl) => sum + Number(pl.amount ?? 0), 0)
-            : Number(receipt.amount ?? 0);
-        const totalAmt = Math.abs(lineTotal) * sign;
-        const netAmt = totalAmt - signedHoldingTax;
+      const signedHoldingTax = (Number(line.creditAmount ?? 0) - Number(line.debitAmount ?? 0)) / 100;
+      const sign =
+        signedHoldingTax > 0 ? 1 : signedHoldingTax < 0 ? -1 : receipt.method === 5 ? -1 : 1;
+      const totalAmt = receiptGrossSigned(receipt, sign);
+      const netAmt = totalAmt - signedHoldingTax;
 
-        const mapped =
-          journalDoctorMap.get(line.journalId) ??
-          receiptDoctorMap.get(receipt.id) ??
-          (receipt.reversedReceiptId ? receiptDoctorMap.get(receipt.reversedReceiptId) : undefined);
-        if (!mapped) return null;
+      const mapped =
+        journalDoctorMap.get(line.journalId) ??
+        receiptDoctorMap.get(receipt.id) ??
+        (receipt.reversedReceiptId ? receiptDoctorMap.get(receipt.reversedReceiptId) : undefined);
+      if (!mapped) continue;
+      if (!matchesDoctorFilters(mapped, query, specialityFilter)) continue;
 
-        if (query.doctorId && query.doctorId !== '__all__' && mapped.doctorId !== query.doctorId) return null;
-        if (specialityFilter && mapped.specialityId !== specialityFilter) return null;
+      coveredByJournal.add(receipt.id);
+      detailRows.push({
+        receiptId: receipt.id,
+        receiptNoString: receipt.receiptNoString,
+        createdAt: line.journal.date,
+        remarks: receipt.remarks ?? '-',
+        totalAmt,
+        taxPercent: Number(receipt.whdPercentage ?? 0),
+        holdingTax: signedHoldingTax,
+        netAmt,
+        consultant: mapped.consultant,
+        speciality: mapped.speciality,
+        tinNumber: mapped.tinNumber,
+        nic: mapped.nic,
+        address: mapped.address,
+        doctorId: mapped.doctorId ?? null,
+        specialityId: mapped.specialityId,
+      });
+    }
 
-        return {
-          receiptId: receipt.id,
-          receiptNoString: receipt.receiptNoString,
-          createdAt: line.journal.date,
-          remarks: receipt.remarks ?? '-',
-          totalAmt,
-          taxPercent: Number(receipt.whdPercentage ?? 0),
-          holdingTax: signedHoldingTax,
-          netAmt,
-          consultant: mapped.consultant,
-          speciality: mapped.speciality,
-          tinNumber: mapped.tinNumber,
-          nic: mapped.nic,
-          address: mapped.address,
-          doctorId: mapped.doctorId ?? null,
-          specialityId: mapped.specialityId,
-        };
-      })
-      .filter((r): r is ReceiptReportBucket => r !== null);
+    // APAY / WHT-serial doctor payments with no WHT journal (typically WHT share = 0).
+    for (const receipt of receiptById.values()) {
+      if (coveredByJournal.has(receipt.id)) continue;
+      if (!isWhtDoctorPaymentNumber(receipt.receiptNoString)) continue;
+
+      const sign = receipt.method === 5 ? -1 : 1;
+      const whdAbs = Math.max(0, Number(receipt.whd ?? 0));
+      const signedHoldingTax = whdAbs * sign;
+      const totalAmt = receiptGrossSigned(receipt, sign);
+      const netAmt = totalAmt - signedHoldingTax;
+
+      const mapped =
+        receiptDoctorMap.get(receipt.id) ??
+        (receipt.reversedReceiptId ? receiptDoctorMap.get(receipt.reversedReceiptId) : undefined);
+      if (!mapped) continue;
+      if (!matchesDoctorFilters(mapped, query, specialityFilter)) continue;
+
+      detailRows.push({
+        receiptId: receipt.id,
+        receiptNoString: receipt.receiptNoString,
+        createdAt: receipt.createdAt,
+        remarks: receipt.remarks ?? '-',
+        totalAmt,
+        taxPercent: Number(receipt.whdPercentage ?? 0),
+        holdingTax: signedHoldingTax,
+        netAmt,
+        consultant: mapped.consultant,
+        speciality: mapped.speciality,
+        tinNumber: mapped.tinNumber,
+        nic: mapped.nic,
+        address: mapped.address,
+        doctorId: mapped.doctorId ?? null,
+        specialityId: mapped.specialityId,
+      });
+    }
+
+    detailRows.sort(
+      (a, b) =>
+        a.createdAt.getTime() - b.createdAt.getTime() ||
+        a.receiptNoString.localeCompare(b.receiptNoString) ||
+        a.receiptId.localeCompare(b.receiptId)
+    );
 
     if (!detailRows.length) {
       return { success: true, data: [], totalRecords: 0 };
     }
 
-    let rows: WithholdingTaxReportRow[] = [];
-    if (reportType === 'summary') {
-      const grouped = new Map<string, Omit<WithholdingTaxReportRow, 'id' | 'sNo' | 'docDate' | 'docNo' | 'remarks'>>();
-      for (const row of detailRows) {
-        const key = `${row.consultant}::${row.speciality}::${row.taxPercent}`;
-        const current = grouped.get(key);
-        if (current) {
-          current.totalAmt += row.totalAmt;
-          current.holdingTax += row.holdingTax;
-          current.netAmt += row.netAmt;
-        } else {
-          grouped.set(key, {
-            consultant: row.consultant,
-            speciality: row.speciality,
-            tinNumber: row.tinNumber,
-            nic: row.nic,
-            address: row.address,
-            totalAmt: row.totalAmt,
-            taxPercent: row.taxPercent,
-            holdingTax: row.holdingTax,
-            netAmt: row.netAmt
-          });
-        }
-      }
-
-      rows = Array.from(grouped.values()).map((g, idx) => ({
-        id: `summary-${idx + 1}`,
-        sNo: idx + 1,
-        docDate: null,
-        docNo: '-',
-        consultant: g.consultant,
-        speciality: g.speciality,
-        tinNumber: g.tinNumber,
-        nic: g.nic,
-        address: g.address,
-        remarks: '-',
-        totalAmt: g.totalAmt,
-        taxPercent: g.taxPercent,
-        holdingTax: g.holdingTax,
-        netAmt: g.netAmt
-      }));
-    } else {
-      rows = detailRows.map((row, idx) => ({
-        id: row.receiptId,
-        sNo: idx + 1,
-        docDate: row.createdAt,
-        docNo: row.receiptNoString,
-        consultant: row.consultant,
-        speciality: row.speciality,
-        tinNumber: row.tinNumber,
-        nic: row.nic,
-        address: row.address,
-        remarks: row.remarks,
-        totalAmt: row.totalAmt,
-        taxPercent: row.taxPercent,
-        holdingTax: row.holdingTax,
-        netAmt: row.netAmt
-      }));
-    }
-
+    const rows = toReportRows(detailRows, reportType);
     return {
       success: true,
       data: rows,
-      totalRecords: rows.length
+      totalRecords: rows.length,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to fetch withholding tax report';
@@ -375,7 +482,7 @@ export async function getWithholdingTaxReportService(
       success: false,
       data: [],
       totalRecords: 0,
-      message
+      message,
     };
   }
 }

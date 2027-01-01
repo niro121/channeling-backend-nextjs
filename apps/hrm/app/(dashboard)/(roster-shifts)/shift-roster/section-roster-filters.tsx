@@ -84,10 +84,10 @@ function SectionRosterFiltersInner({
               </div>
               <div className="space-y-2">
                 <Label className="text-xs uppercase text-muted-foreground">
-                  Select Unit / Room
+                  Select Unit
                 </Label>
                 <Combobox
-                  label="Unit / Room"
+                  label="Unit"
                   options={unitOptions}
                   value={values.unit ?? ''}
                   defaultValue=""

@@ -1,13 +1,19 @@
 import { Suspense } from 'react';
 import { CommonDataTable } from '@/components/common/common-data-table';
+import type { OvertimeHubItem } from '@/types/overtime';
 import { overtimeRequestColumns } from './columns';
-import type { OvertimeRequestSample } from './sample-data';
 
 type SectionOtRequestsProps = {
-  items: OvertimeRequestSample[];
+  items: OvertimeHubItem[];
+  totalRecords?: number;
+  page?: string;
 };
 
-export default function SectionOtRequests({ items }: SectionOtRequestsProps) {
+export default function SectionOtRequests({
+  items,
+  totalRecords,
+  page
+}: SectionOtRequestsProps) {
   return (
     <Suspense
       fallback={
@@ -18,11 +24,12 @@ export default function SectionOtRequests({ items }: SectionOtRequestsProps) {
     >
       <CommonDataTable
         heading="OT Requests"
-        subHeading="Overtime requests matching the current view."
+        subHeading="Approved and pending hours from Extra Duty OT, Night OT, and Overnight OT."
         columns={overtimeRequestColumns}
         data={items}
-        rowCount={items.length}
-        showPagination={false}
+        rowCount={totalRecords ?? items.length}
+        page={page}
+        showPagination
       />
     </Suspense>
   );

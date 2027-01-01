@@ -181,28 +181,58 @@ export type StandingPlanCandidate = {
   weeklyOffDay: string | null | undefined;
   rotationPattern: string | null | undefined;
   shiftActive: boolean;
+  id?: string;
+  shiftTypeId?: string;
+  /** "HH:mm-HH:mm"; orders the listed plans by start time. */
+  timeRange?: string;
 };
 
+function plansDay(
+  assignment: StandingPlanCandidate,
+  dayIso: string,
+  civilDay: Date
+): boolean {
+  if ((assignment.rotationPattern ?? 'fixed') !== 'fixed') return false;
+  if (!assignment.shiftActive) return false;
+  if (assignment.effectiveFromIso > dayIso) return false;
+  if (assignment.effectiveToIso && assignment.effectiveToIso < dayIso) {
+    return false;
+  }
+  return !isWeeklyOffOnCivilDay(assignment.weeklyOffDay, civilDay);
+}
+
 /**
- * The standing assignment that plans a duty on an empty day, or null.
+ * Every standing assignment that plans a duty on the day, in start-time order.
  * Mirrors what Fill generates: active Fixed assignment, inside its dates, not the
- * assignment's weekly off, and the shift type still active. When two assignments
- * cover the day the one that started most recently wins.
+ * assignment's weekly off, and the shift type still active. The home roster's
+ * shifts-per-day limit does not hide any of them; the grid disables what is over it.
+ */
+export function listPlannedAssignmentsForDay<T extends StandingPlanCandidate>(input: {
+  dayIso: string;
+  assignments: T[];
+}): T[] {
+  const civilDay = new Date(`${input.dayIso}T00:00:00.000Z`);
+  return input.assignments
+    .filter((assignment) => plansDay(assignment, input.dayIso, civilDay))
+    .sort(
+      (a, b) =>
+        (a.timeRange ?? '').localeCompare(b.timeRange ?? '') ||
+        a.effectiveFromIso.localeCompare(b.effectiveFromIso) ||
+        (a.id ?? '').localeCompare(b.id ?? '')
+    );
+}
+
+/**
+ * One standing assignment that plans the day, or null. When several cover it the
+ * one that started most recently wins. Used where a single label is enough
+ * (the Allocate Shift "planned by" hint); the grid lists them all.
  */
 export function pickPlannedAssignmentForDay<T extends StandingPlanCandidate>(input: {
   dayIso: string;
   assignments: T[];
 }): T | null {
-  const civilDay = new Date(`${input.dayIso}T00:00:00.000Z`);
   let best: T | null = null;
-  for (const assignment of input.assignments) {
-    if ((assignment.rotationPattern ?? 'fixed') !== 'fixed') continue;
-    if (!assignment.shiftActive) continue;
-    if (assignment.effectiveFromIso > input.dayIso) continue;
-    if (assignment.effectiveToIso && assignment.effectiveToIso < input.dayIso) {
-      continue;
-    }
-    if (isWeeklyOffOnCivilDay(assignment.weeklyOffDay, civilDay)) continue;
+  for (const assignment of listPlannedAssignmentsForDay(input)) {
     if (!best || assignment.effectiveFromIso > best.effectiveFromIso) {
       best = assignment;
     }

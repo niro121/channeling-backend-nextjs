@@ -348,8 +348,7 @@ export default function SectionAssignmentRegister({
             columns={[
               'Staff ID',
               'Staff Name',
-              'Department',
-              'Unit',
+              'Roster Department',
               'Designation',
               'Assigned Shift',
               'Effective From',
@@ -364,7 +363,6 @@ export default function SectionAssignmentRegister({
               'staffCode',
               'staffName',
               'department',
-              'unit',
               'designation',
               'assignedShift',
               'effectiveFrom',

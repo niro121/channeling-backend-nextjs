@@ -95,6 +95,7 @@ export default function DoctorForm({
     whtPercentage: doctor?.whtPercentage ?? 0,
     moveBookingsOnPayment:
       doctor?.moveBookingsOnPayment === true && (doctor?.whtPercentage ?? 0) > 0,
+    availableForChanneling: doctor?.availableForChanneling !== false,
     qualification: doctor?.qualification ?? '',
     referralCharge: doctor?.referralCharge ?? 0,
     sessionNoPrefix: doctor?.sessionNoPrefix ?? '',
@@ -133,6 +134,7 @@ export default function DoctorForm({
       .max(100, 'Must be 100 or less')
       .required('This field is mandatory'),
     moveBookingsOnPayment: Yup.boolean().required(),
+    availableForChanneling: Yup.boolean().required(),
     qualification: Yup.string().trim().nullable().optional(),
     referralCharge: Yup.number().min(0, 'Must be 0 or greater').nullable().optional(),
     status: Yup.number()
@@ -535,7 +537,7 @@ export default function DoctorForm({
                     }}
                   />
                   <p className="text-sm text-muted-foreground pt-1">
-                    Off unless you turn it on. It can be turned on only when this doctor has a WHT
+                    Off unless you turn it on. It can be turned on only when this doctor has a
                     percentage. A server setting can still turn the move off for every doctor.
                   </p>
                 </div>
@@ -599,6 +601,26 @@ export default function DoctorForm({
                 ]}
                 styleClasses={styleClasses}
               />
+
+              <div className={styleClasses.parentDiv}>
+                <Label htmlFor="availableForChanneling" className={styleClasses.labelClassName}>
+                  Available for channeling
+                </Label>
+                <div className={styleClasses.inputClassName}>
+                  <CustomSwitch
+                    id="availableForChanneling"
+                    checked={formik.values.availableForChanneling}
+                    onChange={(checked) => {
+                      formik.setFieldValue('availableForChanneling', checked);
+                    }}
+                  />
+                  <p className="text-sm text-muted-foreground pt-1">
+                    On by default. Turn it off for doctors who are only used in DPAY.
+                    Those doctors stay published for DPAY and are left off the channel
+                    booking list.
+                  </p>
+                </div>
+              </div>
 
               <div className="flex flex-col sm:flex-row justify-end gap-3">
                 <Button

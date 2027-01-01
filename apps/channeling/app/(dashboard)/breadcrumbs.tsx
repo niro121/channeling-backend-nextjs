@@ -4,6 +4,7 @@ import React from "react"
 import Link from "next/link"
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb"
 import { usePathname } from "next/navigation"
+import { reportPrivilegeForRoute } from "@/lib/report-privileges"
 
 type Path = {
     path: string
@@ -65,10 +66,13 @@ function isDynamicId(segment: string): boolean {
     return false
 }
 
-/** Format a path segment for display: use mapped name or humanise the segment */
-function formatSegment(segment: string): string {
+/** Format a path segment for display: use mapped name, report privilege name, or humanise the segment */
+function formatSegment(segment: string, href: string): string {
     const mapped = PATH_NAMES.find((item) => item.path === segment)
     if (mapped) return mapped.name
+    // Report pages: use the catalog display name so breadcrumbs stay in sync with renames
+    const report = reportPrivilegeForRoute(href)
+    if (report) return report.name
     // Dynamic id segment (uuid, MongoDB ObjectId, or number): show as "Details"
     if (isDynamicId(segment)) return "Details"
     // Fallback: convert kebab-case to Title Case (e.g. "some-route" -> "Some Route")
@@ -103,12 +107,12 @@ function DashboardBreadcrumb() {
                                 <BreadcrumbItem className="flex flex-nowrap items-center gap-1.5 sm:gap-2">
                                     {isLast || isId ? (
                                         <BreadcrumbPage className={isLast ? "font-semibold text-foreground truncate" : "truncate"}>
-                                            {formatSegment(link)}
+                                            {formatSegment(link, href)}
                                         </BreadcrumbPage>
                                     ) : (
                                         <BreadcrumbLink asChild>
                                             <Link href={href} className="cursor-pointer transition-colors hover:text-foreground truncate">
-                                                {formatSegment(link)}
+                                                {formatSegment(link, href)}
                                             </Link>
                                         </BreadcrumbLink>
                                     )}

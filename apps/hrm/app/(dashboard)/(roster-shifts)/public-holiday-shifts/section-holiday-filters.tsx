@@ -121,6 +121,8 @@ function SectionHolidayFiltersInner({
               />
             </div>
             <CustomDatePickerField
+              fromYear={2000}
+              toYear={new Date().getFullYear() + 5}
               id="fromDate"
               placeholder="From Date"
               value={parseLocalDate(values.fromDate)}
@@ -135,6 +137,8 @@ function SectionHolidayFiltersInner({
               }}
             />
             <CustomDatePickerField
+              fromYear={2000}
+              toYear={new Date().getFullYear() + 5}
               id="toDate"
               placeholder="To Date"
               value={parseLocalDate(values.toDate)}

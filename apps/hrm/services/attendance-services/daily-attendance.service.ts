@@ -747,8 +747,8 @@ async function loadFilterOptions(
     ...optionDays.map((d) => d.department),
     ...staffRows.map((s) => employmentOf(s).department)
   ]);
-  // Room filter: only room-like ids (`unit` / dutyRoomId). Do not include
-  // dutyLocation / AttendanceDay.location — those are often department names/ids.
+  // Unit filter: snapshot `unit` strings from allocations/assignments.
+  // Do not include dutyLocation / AttendanceDay.location — those are often department names/ids.
   const roomLegacy = partitionLegacyFilterValues([
     ...allocRooms.map((u) => u.unit),
     ...assignUnits.map((u) => u.unit)

@@ -13,8 +13,6 @@ import {
   CalendarClock,
   Tags,
   FilePlus2,
-  CalendarOff,
-  CalendarPlus,
   CalendarRange,
   ClipboardList,
   ClipboardCheck,
@@ -33,6 +31,7 @@ import {
   Stethoscope,
   Network,
   Building,
+  Boxes,
   MapPin,
   Layers,
   DoorOpen,
@@ -432,28 +431,32 @@ export function DesktopSidebar({ session, className }: { session: Session | null
             </SidebarCollapsible>
           </SidebarGroup>
         )}
-        {(hasAccess('/overtime-extra-time') ||
-          hasAccess('/overtime-day-off-ph-shift') ||
-          hasAccess('/overtime-extra-shift-normal') ||
+        {(hasAccess('/overtime') ||
+          hasAccess('/overtime-extra-duty') ||
+          hasAccess('/overtime-night') ||
+          hasAccess('/overtime-overnight') ||
           hasAccess('/overtime-requests')) && (
           <SidebarGroup label="Overtime Management">
             <SidebarCollapsible
               label="Overtime"
               icon={<Clock className="h-5 w-5" />}
-              paths={["/overtime-extra-time", "/overtime-day-off-ph-shift", "/overtime-extra-shift-normal", "/overtime-requests"]}
+              paths={["/overtime", "/overtime-requests", "/overtime-extra-duty", "/overtime-night", "/overtime-overnight"]}
               allExpanded={allExpanded}
             >
-              {hasAccess("/overtime-extra-time") && (
-                <NavLink href="/overtime-extra-time" label="Extra Time" icon={<FilePlus2 className="h-5 w-5" />} />
-              )}
-              {hasAccess("/overtime-day-off-ph-shift") && (
-                <NavLink href="/overtime-day-off-ph-shift" label="Day Off / PH Shift" icon={<CalendarOff className="h-5 w-5" />} />
-              )}
-              {hasAccess("/overtime-extra-shift-normal") && (
-                <NavLink href="/overtime-extra-shift-normal" label="Extra Shift Normal" icon={<CalendarPlus className="h-5 w-5" />} />
+              {hasAccess("/overtime") && (
+                <NavLink href="/overtime" label="Guide" icon={<BookOpen className="h-5 w-5" />} />
               )}
               {hasAccess("/overtime-requests") && (
                 <NavLink href="/overtime-requests" label="OT Requests" icon={<Clock className="h-5 w-5" />} />
+              )}
+              {hasAccess("/overtime-extra-duty") && (
+                <NavLink href="/overtime-extra-duty" label="Extra Duty OT" icon={<FilePlus2 className="h-5 w-5" />} />
+              )}
+              {hasAccess("/overtime-night") && (
+                <NavLink href="/overtime-night" label="Night OT" icon={<Moon className="h-5 w-5" />} />
+              )}
+              {hasAccess("/overtime-overnight") && (
+                <NavLink href="/overtime-overnight" label="Overnight OT" icon={<MoonStar className="h-5 w-5" />} />
               )}
             </SidebarCollapsible>
           </SidebarGroup>
@@ -869,6 +872,7 @@ export function DesktopSidebar({ session, className }: { session: Session | null
           </SidebarGroup>
         )}
         {(hasAccess('/departments') ||
+          hasAccess('/units') ||
           hasAccess('/locations') ||
           hasAccess('/zones') ||
           hasAccess('/rooms')) && (
@@ -876,7 +880,13 @@ export function DesktopSidebar({ session, className }: { session: Session | null
             <SidebarCollapsible
               label="Organization"
               icon={<Network className="h-5 w-5" />}
-              paths={['/departments', '/locations', '/zones', '/rooms']}
+              paths={[
+                '/departments',
+                '/units',
+                '/locations',
+                '/zones',
+                '/rooms'
+              ]}
               allExpanded={allExpanded}
             >
               {hasAccess('/departments') && (
@@ -884,6 +894,13 @@ export function DesktopSidebar({ session, className }: { session: Session | null
                   href="/departments"
                   label="Departments"
                   icon={<Building className="h-5 w-5" />}
+                />
+              )}
+              {hasAccess('/units') && (
+                <NavLink
+                  href="/units"
+                  label="Units"
+                  icon={<Boxes className="h-5 w-5" />}
                 />
               )}
               {hasAccess('/locations') && (

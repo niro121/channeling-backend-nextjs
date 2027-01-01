@@ -22,7 +22,6 @@ import {
   useToast
 } from '@archmage/ui';
 import { formatAuditDateTime } from '@/lib/utils/date';
-import { DutyPlaceCascadeFields } from '@/components/roster/duty-place-cascade-fields';
 import { RosterLeaveHint } from '@/components/roster/leave-application-hint';
 import {
   holidayRecordToFormValues,
@@ -76,8 +75,7 @@ function emptyValues(): HolidayFormValues {
     holidayAllowance: '',
     useWorkingDepartment: true,
     dutyLocationDepartmentId: '',
-    dutyZoneId: '',
-    dutyRoomId: '',
+    dutyUnitId: '',
     status: 'pending_approval',
     grantLieuLeave: false,
     sendToPayroll: false,
@@ -129,11 +127,13 @@ function AutoShiftHours({
 function WorkingDepartmentSync({
   staffId,
   useWorkingDepartment,
+  dutyLocationDepartmentId,
   staff,
   setFieldValue
 }: {
   staffId: string;
   useWorkingDepartment: boolean;
+  dutyLocationDepartmentId: string;
   staff: PublicHolidayShiftFormOptions['staff'];
   setFieldValue: FormikProps<HolidayFormValues>['setFieldValue'];
 }) {
@@ -144,11 +144,18 @@ function WorkingDepartmentSync({
     previousKey.current = key;
     if (!staffId || !useWorkingDepartment) return;
     const found = staff.find((row) => row.id === staffId);
-    void setFieldValue(
-      'dutyLocationDepartmentId',
-      found?.departmentId ?? ''
-    );
-  }, [setFieldValue, staff, staffId, useWorkingDepartment]);
+    const nextDepartmentId = found?.departmentId ?? '';
+    void setFieldValue('dutyLocationDepartmentId', nextDepartmentId);
+    if (nextDepartmentId !== dutyLocationDepartmentId) {
+      void setFieldValue('dutyUnitId', '');
+    }
+  }, [
+    dutyLocationDepartmentId,
+    setFieldValue,
+    staff,
+    staffId,
+    useWorkingDepartment
+  ]);
   return null;
 }
 
@@ -243,9 +250,7 @@ export default function SheetHolidayForm({
   const holidayTypes = formOptions?.holidayTypes ?? [];
   const staffList = formOptions?.staff ?? [];
   const departments = formOptions?.departments ?? [];
-  const locations = formOptions?.locations ?? [];
-  const zones = formOptions?.zones ?? [];
-  const rooms = formOptions?.rooms ?? [];
+  const units = formOptions?.units ?? [];
   const payRates = formOptions?.payRates ?? [];
   const statuses = formOptions?.statuses ?? [];
   const isLocked =
@@ -526,6 +531,9 @@ export default function SheetHolidayForm({
                     <WorkingDepartmentSync
                       staffId={formik.values.staffId}
                       useWorkingDepartment={formik.values.useWorkingDepartment}
+                      dutyLocationDepartmentId={
+                        formik.values.dutyLocationDepartmentId
+                      }
                       staff={staffList}
                       setFieldValue={formik.setFieldValue}
                     />
@@ -711,6 +719,7 @@ export default function SheetHolidayForm({
                             'dutyLocationDepartmentId',
                             selectedStaff?.departmentId ?? ''
                           );
+                          void formik.setFieldValue('dutyUnitId', '');
                         }}
                         disabled={
                           isLocked || (showStaff && !formik.values.staffId)
@@ -757,30 +766,48 @@ export default function SheetHolidayForm({
                             }
                             triggerClassName="w-full max-w-none font-normal!"
                             popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
-                            onChange={(value) =>
-                              formik.setFieldValue(
+                            onChange={(value) => {
+                              void formik.setFieldValue(
                                 'dutyLocationDepartmentId',
                                 value
-                              )
-                            }
+                              );
+                              void formik.setFieldValue('dutyUnitId', '');
+                            }}
                           />
                         </div>
                       </div>
-                      <DutyPlaceCascadeFields
-                        locations={locations}
-                        zones={zones}
-                        rooms={rooms}
-                        dutyZoneId={formik.values.dutyZoneId}
-                        dutyRoomId={formik.values.dutyRoomId}
-                        fieldStyleClasses={fieldStyleClasses}
-                        disabled={isLocked}
-                        onZoneChange={(value) => {
-                          void formik.setFieldValue('dutyZoneId', value);
-                        }}
-                        onRoomChange={(value) => {
-                          void formik.setFieldValue('dutyRoomId', value);
-                        }}
-                      />
+                      <div className={fieldStyleClasses.parentDiv}>
+                        <Label className={fieldStyleClasses.labelClassName}>
+                          Unit
+                        </Label>
+                        <div className={fieldStyleClasses.inputClassName}>
+                          <Combobox
+                            label="Select unit"
+                            options={units.filter(
+                              (unit) =>
+                                !formik.values.dutyLocationDepartmentId ||
+                                unit.departmentId ===
+                                  formik.values.dutyLocationDepartmentId
+                            )}
+                            value={formik.values.dutyUnitId}
+                            defaultValue=""
+                            clearable
+                            disabled={
+                              isLocked ||
+                              !formik.values.dutyLocationDepartmentId
+                            }
+                            triggerClassName="w-full max-w-none font-normal!"
+                            popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
+                            onChange={(value) =>
+                              void formik.setFieldValue('dutyUnitId', value)
+                            }
+                          />
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          Published units for the selected duty department
+                          (optional).
+                        </p>
+                      </div>
                       <CustomFormField
                         id="workedHours"
                         type="number"

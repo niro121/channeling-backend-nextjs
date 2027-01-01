@@ -21,7 +21,7 @@ import { assignmentEffectiveToLowerBound } from '@/lib/helpers/attendance/attend
 import { isDutyInsideStandingWindow } from '@/lib/helpers/roster/roster-day-rules';
 import { assertDutyTimeRules } from '@/lib/helpers/roster/roster-duty-time.helper';
 import { getDepartmentOptions } from '@/services/organization-services/department.service';
-import { getRoomOptions } from '@/services/organization-services/room.service';
+import { getUnitOptions } from '@/services/organization-services/unit.service';
 import { getDesignationOptions } from '@/services/hr-admin-services/designation.service';
 import { getStaffGradeOptions } from '@/services/hr-admin-services/staff-grade.service';
 import { saveRosterAllocationDraft } from '@/services/roster-services/shift-roster.service';
@@ -222,8 +222,7 @@ type AllocationWithShift = {
   isLeave: boolean;
   dutyLocation: string;
   dutyLocationDepartmentId: string | null;
-  dutyZoneId: string | null;
-  dutyRoomId: string | null;
+  dutyUnitId: string | null;
   allocationSource: string;
   staffShiftAssignmentId: string | null;
   supervisorId: string | null;
@@ -276,8 +275,7 @@ function mapDutyRow(
     endTime: record.shiftType.endTime,
     dutyLocation: record.dutyLocation,
     dutyLocationDepartmentId: record.dutyLocationDepartmentId,
-    dutyZoneId: record.dutyZoneId,
-    dutyRoomId: record.dutyRoomId,
+    dutyUnitId: record.dutyUnitId,
     wardUnit: record.unit,
     department: record.department,
     roster: record.roster,
@@ -468,8 +466,7 @@ const allocationSelect = {
   isLeave: true,
   dutyLocation: true,
   dutyLocationDepartmentId: true,
-  dutyZoneId: true,
-  dutyRoomId: true,
+  dutyUnitId: true,
   allocationSource: true,
   staffShiftAssignmentId: true,
   supervisorId: true,
@@ -504,7 +501,7 @@ function dutyWhere(
         : { gte: fromUtc, lte: toUtc }
   };
   if (params.department) where.department = params.department;
-  if (params.unit) where.unit = params.unit;
+  if (params.unit) where.dutyUnitId = params.unit;
   if (params.roster) where.roster = params.roster;
   if (params.shiftTypeId) where.shiftTypeId = params.shiftTypeId;
 
@@ -735,7 +732,7 @@ export async function getDutyRosterFilterOptions(): Promise<{
   try {
     const [
       departmentRes,
-      roomRes,
+      unitRes,
       designationRes,
       staffGradeRes,
       allocations,
@@ -743,7 +740,7 @@ export async function getDutyRosterFilterOptions(): Promise<{
       staff
     ] = await Promise.all([
       getDepartmentOptions(),
-      getRoomOptions(),
+      getUnitOptions(),
       getDesignationOptions(),
       getStaffGradeOptions(),
       prisma.rosterAllocation.findMany({
@@ -801,7 +798,7 @@ export async function getDutyRosterFilterOptions(): Promise<{
       success: true,
       data: {
         departments: departmentRes.data ?? [],
-        units: roomRes.data ?? [],
+        units: unitRes.data ?? [],
         rosters: rosterFilterOptions,
         designations: mergeMasterWithLegacy(
           designationRes.data ?? [],
@@ -840,8 +837,13 @@ export async function getDutyRosterFormOptions(): Promise<{
   error?: { message?: string };
 }> {
   try {
-    const [staffRecords, shiftTypes, departments, locations, zones, rooms] =
-      await Promise.all([
+    const [
+      staffRecords,
+      shiftTypes,
+      departments,
+      units,
+      manageRosters
+    ] = await Promise.all([
         prisma.staff.findMany({
           where: { status: 1 },
           orderBy: { name: 'asc' },
@@ -854,7 +856,13 @@ export async function getDutyRosterFormOptions(): Promise<{
             employmentDetails: true,
             shiftAssignments: {
               where: { status: 'active' },
-              select: { unit: true, department: true },
+              select: {
+                unit: true,
+                department: true,
+                manageRoster: {
+                  select: { departmentId: true, code: true, name: true }
+                }
+              },
               take: 1,
               orderBy: { effectiveFrom: 'desc' }
             }
@@ -877,26 +885,13 @@ export async function getDutyRosterFormOptions(): Promise<{
           orderBy: { name: 'asc' },
           select: { id: true, name: true, institution: true }
         }),
-        prisma.location.findMany({
-          where: { status: 1 },
-          orderBy: [{ order: 'asc' }, { name: 'asc' }],
-          select: { id: true, name: true, code: true }
-        }),
-        prisma.zone.findMany({
+        prisma.unit.findMany({
           where: { status: 1 },
           orderBy: { name: 'asc' },
-          select: { id: true, name: true, code: true, locationId: true }
+          select: { id: true, name: true, code: true, departmentId: true }
         }),
-        prisma.room.findMany({
-          where: { status: 1 },
-          orderBy: { number: 'asc' },
-          select: {
-            id: true,
-            number: true,
-            code: true,
-            zoneId: true,
-            locationId: true
-          }
+        prisma.manageRoster.findMany({
+          select: { id: true, code: true, name: true, departmentId: true }
         })
       ]);
 
@@ -905,6 +900,12 @@ export async function getDutyRosterFormOptions(): Promise<{
     );
     const departmentsByNameInstitution = new Map(
       departments.map((d) => [`${d.institution}::${d.name.trim().toLowerCase()}`, d] as const)
+    );
+    const manageRosterByCode = new Map(
+      manageRosters.map((r) => [r.code.trim().toUpperCase(), r] as const)
+    );
+    const manageRosterByName = new Map(
+      manageRosters.map((r) => [r.name.trim().toLowerCase(), r] as const)
     );
 
     const staff: DutyRosterStaffOption[] = staffRecords.map((record) => {
@@ -917,27 +918,51 @@ export async function getDutyRosterFormOptions(): Promise<{
           };
         } | null
       )?.employment;
-      const institutionNum = parseInstitutionId(employment?.institution);
-      const institutionId =
-        institutionNum != null ? String(institutionNum) : '';
+      const employmentInstitutionNum = parseInstitutionId(
+        employment?.institution
+      );
       const rawDept = employment?.department?.trim() || '';
       const byId = rawDept ? departmentById.get(rawDept) : undefined;
       const byName =
-        !byId && rawDept && institutionNum != null
+        !byId && rawDept && employmentInstitutionNum != null
           ? departmentsByNameInstitution.get(
-              `${institutionNum}::${rawDept.toLowerCase()}`
+              `${employmentInstitutionNum}::${rawDept.toLowerCase()}`
             )
           : undefined;
       const workingDept = byId || byName;
-      const assignmentDept = record.shiftAssignments[0]?.department?.trim() || '';
-      const assignmentDeptRow = assignmentDept
-        ? departmentById.get(assignmentDept) ||
-          (institutionNum != null
+
+      const assignment = record.shiftAssignments[0];
+      const employmentRosterKey = employment?.roster?.trim() || '';
+      const employmentManageRoster = employmentRosterKey
+        ? manageRosterByCode.get(employmentRosterKey.toUpperCase()) ||
+          manageRosterByName.get(employmentRosterKey.toLowerCase())
+        : undefined;
+
+      const rosterDeptIdRaw =
+        assignment?.manageRoster?.departmentId?.trim() ||
+        assignment?.department?.trim() ||
+        employmentManageRoster?.departmentId?.trim() ||
+        '';
+      const rosterDeptRow = rosterDeptIdRaw
+        ? departmentById.get(rosterDeptIdRaw) ||
+          (employmentInstitutionNum != null
             ? departmentsByNameInstitution.get(
-                `${institutionNum}::${assignmentDept.toLowerCase()}`
+                `${employmentInstitutionNum}::${rosterDeptIdRaw.toLowerCase()}`
               )
             : undefined)
         : undefined;
+
+      const placeDept = rosterDeptRow || workingDept;
+      const institutionNum =
+        employmentInstitutionNum ??
+        (placeDept != null ? placeDept.institution : null);
+      const institutionId =
+        institutionNum != null ? String(institutionNum) : '';
+      const rosterLabel =
+        assignment?.manageRoster?.code ||
+        employmentManageRoster?.code ||
+        employmentRosterKey ||
+        '';
 
       return {
         id: record.id,
@@ -945,15 +970,20 @@ export async function getDutyRosterFormOptions(): Promise<{
           ? `${record.code} — ${record.name}`
           : (record.name ?? ''),
         staffCode: record.code ?? '',
-        dutyLocation: workingDept?.name || assignmentDept || '',
-        wardUnit: record.shiftAssignments[0]?.unit?.trim() || '',
+        dutyLocation:
+          placeDept?.name ||
+          rosterDeptRow?.name ||
+          workingDept?.name ||
+          '',
+        wardUnit: assignment?.unit?.trim() || '',
         institutionId,
         institutionName:
           institutionNum != null ? getInstitutionName(institutionNum) : '',
-        workingDepartmentId: workingDept?.id || assignmentDeptRow?.id || '',
-        workingDepartmentName:
-          workingDept?.name || assignmentDeptRow?.name || assignmentDept || '',
-        roster: employment?.roster?.trim() || ''
+        workingDepartmentId: workingDept?.id || '',
+        workingDepartmentName: workingDept?.name || '',
+        rosterDepartmentId: rosterDeptRow?.id || '',
+        rosterDepartmentName: rosterDeptRow?.name || '',
+        roster: rosterLabel
       };
     });
 
@@ -977,20 +1007,10 @@ export async function getDutyRosterFormOptions(): Promise<{
           name: d.name,
           institutionId: String(d.institution)
         })),
-        locations: locations.map((loc) => ({
-          id: loc.id,
-          name: loc.code ? `${loc.code} — ${loc.name}` : loc.name
-        })),
-        zones: zones.map((z) => ({
-          id: z.id,
-          name: z.code ? `${z.code} — ${z.name}` : z.name,
-          locationId: z.locationId
-        })),
-        rooms: rooms.map((r) => ({
-          id: r.id,
-          name: r.code ? `${r.number} (${r.code})` : r.number,
-          zoneId: r.zoneId,
-          locationId: r.locationId
+        units: units.map((u) => ({
+          id: u.id,
+          name: u.code ? `${u.code} — ${u.name}` : u.name,
+          departmentId: u.departmentId
         }))
       },
       message: 'Duty roster form options fetched'
@@ -1062,7 +1082,12 @@ export async function getStaffStandingAssignmentsForDuty(
           }
         },
         manageRoster: {
-          select: { code: true, name: true }
+          select: {
+            code: true,
+            name: true,
+            departmentId: true,
+            department: { select: { id: true, name: true, institution: true } }
+          }
         }
       }
     });
@@ -1080,6 +1105,17 @@ export async function getStaffStandingAssignmentsForDuty(
         const shiftLabel = row.shiftType.code
           ? `${row.shiftType.code} — ${row.shiftType.name}`
           : row.shiftType.name;
+        const rosterDept = row.manageRoster?.department;
+        const departmentId =
+          row.department?.trim() ||
+          row.manageRoster?.departmentId?.trim() ||
+          rosterDept?.id ||
+          '';
+        const rosterDepartmentName = rosterDept?.name?.trim() || '';
+        const institutionNum =
+          rosterDept != null && Number.isFinite(rosterDept.institution)
+            ? rosterDept.institution
+            : null;
         return {
           id: row.id,
           name: row.code ? `${row.code} — ${shiftLabel}` : shiftLabel,
@@ -1089,7 +1125,12 @@ export async function getStaffStandingAssignmentsForDuty(
           endTime: row.shiftType.endTime,
           rosterCode: row.manageRoster?.code ?? '',
           rosterName: row.manageRoster?.name ?? '',
-          department: row.department,
+          department: departmentId,
+          rosterDepartmentName,
+          institutionId:
+            institutionNum != null ? String(institutionNum) : '',
+          institutionName:
+            institutionNum != null ? getInstitutionName(institutionNum) : '',
           unit: row.unit,
           designation: row.designation,
           rotationPattern: row.rotationPattern,
@@ -1396,11 +1437,9 @@ export async function saveDutyAllocation(
     if (snapshot) {
       payload = {
         ...payload,
-        // Let saveRosterAllocationDraft snapshot department / room unit from FKs.
+        // Let saveRosterAllocationDraft snapshot department from the duty department FK.
         department: undefined,
-        unit: payload.dutyRoomId?.trim()
-          ? undefined
-          : (payload.unit ?? snapshot.unit),
+        unit: payload.unit ?? snapshot.unit,
         roster: payload.roster ?? snapshot.roster
       };
     }

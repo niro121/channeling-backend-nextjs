@@ -483,6 +483,8 @@ export default function SheetDutyReplaceForm({
                     </div>
 
                     <CustomDatePickerField
+                      fromYear={2000}
+                      toYear={new Date().getFullYear() + 5}
                       id="replaceDutyDate"
                       placeholder="Duty Date"
                       value={formik.values.dutyDate}

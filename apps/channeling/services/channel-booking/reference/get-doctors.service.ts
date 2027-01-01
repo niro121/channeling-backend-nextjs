@@ -14,7 +14,8 @@ export type ChannelBookingDoctorOption = {
 
 /**
  * Get all doctors for channel-booking (e.g. doctor selection dropdown).
- * Returns published doctors only (status === 1), minimal fields. No pagination; intended for in-memory filter in UI.
+ * Returns published doctors that are available for channeling. Missing
+ * availableForChanneling is treated as available. No pagination; intended for in-memory filter in UI.
  */
 export async function getDoctorsForChannelBookingService(): Promise<{
   success: boolean
@@ -31,6 +32,7 @@ export async function getDoctorsForChannelBookingService(): Promise<{
         title: true,
         name: true,
         specialityId: true,
+        availableForChanneling: true,
       },
     })
 
@@ -54,7 +56,7 @@ export async function getDoctorsForChannelBookingService(): Promise<{
     }
 
     const data: ChannelBookingDoctorOption[] = records
-      .filter((r) => r.id)
+      .filter((r) => r.id && r.availableForChanneling !== false)
       .map((r) => ({
         id: r.id,
         title: r.title,

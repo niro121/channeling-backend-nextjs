@@ -39,10 +39,10 @@ export function isWhtDoctorPaymentNumber(receiptNoString: string | null | undefi
  * Location-based receipt sequence and string format (matches old system).
  * method 1 → paymentreceipts, shortcode + 'CHANN/' + pad(8)
  * method 0 → refundreceipts, shortcode + 'CHANN-REF/' + pad(8)
- * method 4 → doctorpaymentreceipts, shortcode + 'CHANN-DOC-PAY/' + pad(8)
- * method 4 WHT slice → doctorpaymentwhtreceipts, shortcode + 'CHANN-DOC-APAY/' + pad(8)
+ * method 4 → doctorpaymentreceipts, shortcode + 'CHANN-DOC-PAY/' + pad(8) (non-WHT half of a split)
+ * method 4 WHT / doctor WHT share 0 → doctorpaymentwhtreceipts, shortcode + 'CHANN-DOC-APAY/' + pad(8)
  * method 5 → doctorpaymentcancelreceipts, shortcode + 'CHANN-DOC-REF/' + pad(8)
- * method 5 WHT slice → doctorpaymentwhtcancelreceipts, shortcode + 'CHANN-DOC-APAY-REF/' + pad(8)
+ * method 5 APAY cancel → doctorpaymentwhtcancelreceipts, shortcode + 'CHANN-DOC-APAY-REF/' + pad(8)
  * method 2 → legerdebits (agency debit note), shortcode + 'CHANN-AGN-DN/' + pad(5)
  * method 3 → legercredits (agency credit note), shortcode + 'CHANN-AGN-CN/' + pad(5)
  * method 6 → legerdeposit (agency deposit), shortcode + 'CHANN-AGN-DP/' + pad(5)

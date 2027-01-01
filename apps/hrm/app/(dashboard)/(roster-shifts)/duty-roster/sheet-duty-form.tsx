@@ -30,7 +30,6 @@ import {
   dutyRosterRowToFormValues,
   emptyDutyFormValues
 } from '@/lib/mappers/duty-roster-form.mapper';
-import { DutyPlaceCascadeFields } from '@/components/roster/duty-place-cascade-fields';
 import { RosterLeaveHint } from '@/components/roster/leave-application-hint';
 import {
   getDutyConflictPreviewAction,
@@ -44,6 +43,7 @@ import {
   type DutyRosterFormOptions,
   type DutyRosterFormValues,
   type DutyRosterRow,
+  type DutyRosterStaffOption,
   type DutyRosterStandingAssignmentOption
 } from '@/types/roster';
 import type { DutyRosterFormSheetMode } from './duty-roster-ui-context';
@@ -58,6 +58,16 @@ type SheetDutyFormProps = {
   formOptions: DutyRosterFormOptions;
   onOpenChange: (open: boolean) => void;
 };
+
+/** Prefer Manage Roster department; fall back to employment working department. */
+function defaultDutyDepartmentId(
+  staff?: Pick<
+    DutyRosterStaffOption,
+    'rosterDepartmentId' | 'workingDepartmentId'
+  > | null
+): string {
+  return staff?.rosterDepartmentId || staff?.workingDepartmentId || '';
+}
 
 const fieldStyleClasses = {
   parentDiv: 'grid grid-cols-1 gap-1.5 items-start',
@@ -246,11 +256,13 @@ function StandingAssignmentLoader({
 function WorkingDepartmentSync({
   staffId,
   useWorkingDepartment,
+  dutyLocationDepartmentId,
   staff,
   setFieldValue
 }: {
   staffId: string;
   useWorkingDepartment: boolean;
+  dutyLocationDepartmentId: string;
   staff: DutyRosterFormOptions['staff'];
   setFieldValue: FormikProps<DutyRosterFormValues>['setFieldValue'];
 }) {
@@ -261,11 +273,18 @@ function WorkingDepartmentSync({
     previousKey.current = key;
     if (!staffId || !useWorkingDepartment) return;
     const found = staff.find((row) => row.id === staffId);
-    void setFieldValue(
-      'dutyLocationDepartmentId',
-      found?.workingDepartmentId ?? ''
-    );
-  }, [setFieldValue, staff, staffId, useWorkingDepartment]);
+    const nextDepartmentId = defaultDutyDepartmentId(found);
+    void setFieldValue('dutyLocationDepartmentId', nextDepartmentId);
+    if (nextDepartmentId !== dutyLocationDepartmentId) {
+      void setFieldValue('dutyUnitId', '');
+    }
+  }, [
+    dutyLocationDepartmentId,
+    setFieldValue,
+    staff,
+    staffId,
+    useWorkingDepartment
+  ]);
   return null;
 }
 
@@ -337,6 +356,16 @@ function ContextCard({
           Working dept:{' '}
           <span className="text-foreground">
             {staff.workingDepartmentName || '—'}
+          </span>
+        </p>
+        <p>
+          Roster dept:{' '}
+          <span className="text-foreground">
+            {useStanding
+              ? standing?.rosterDepartmentName ||
+                staff.rosterDepartmentName ||
+                '—'
+              : staff.rosterDepartmentName || '—'}
           </span>
         </p>
         <p>
@@ -843,6 +872,9 @@ export default function SheetDutyForm({
                     <WorkingDepartmentSync
                       staffId={formik.values.staffId}
                       useWorkingDepartment={formik.values.useWorkingDepartment}
+                      dutyLocationDepartmentId={
+                        formik.values.dutyLocationDepartmentId
+                      }
                       staff={formOptions.staff}
                       setFieldValue={formik.setFieldValue}
                     />
@@ -965,6 +997,8 @@ export default function SheetDutyForm({
                       ) : null}
 
                       <CustomDatePickerField
+                        fromYear={2000}
+                        toYear={new Date().getFullYear() + 5}
                         id="dutyFormDate"
                         placeholder="Duty Date"
                         value={formik.values.dutyDate}
@@ -1192,11 +1226,12 @@ export default function SheetDutyForm({
                         <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5">
                           <div>
                             <p className="text-sm font-semibold text-foreground">
-                              Use staff working department
+                              Use home roster department
                             </p>
                             <p className="text-xs text-muted-foreground">
-                              Turn off to pick another department at the same
-                              institution.
+                              Defaults to the Manage Roster department, then
+                              employment department. Turn off to pick another
+                              department at the same institution.
                             </p>
                           </div>
                           <Switch
@@ -1209,8 +1244,9 @@ export default function SheetDutyForm({
                               if (!checked) return;
                               void formik.setFieldValue(
                                 'dutyLocationDepartmentId',
-                                selectedStaff?.workingDepartmentId ?? ''
+                                defaultDutyDepartmentId(selectedStaff)
                               );
+                              void formik.setFieldValue('dutyUnitId', '');
                             }}
                             disabled={isLocked || !formik.values.staffId}
                           />
@@ -1236,12 +1272,13 @@ export default function SheetDutyForm({
                             id="dutyLocationDepartmentId"
                             placeholder="Duty Department"
                             value={formik.values.dutyLocationDepartmentId}
-                            onChange={(value) =>
-                              formik.setFieldValue(
+                            onChange={(value) => {
+                              void formik.setFieldValue(
                                 'dutyLocationDepartmentId',
                                 value
-                              )
-                            }
+                              );
+                              void formik.setFieldValue('dutyUnitId', '');
+                            }}
                             required
                             disabled={
                               isLocked || formik.values.useWorkingDepartment
@@ -1250,21 +1287,40 @@ export default function SheetDutyForm({
                             styleClasses={fieldStyleClasses}
                           />
 
-                          <DutyPlaceCascadeFields
-                            locations={formOptions.locations}
-                            zones={formOptions.zones}
-                            rooms={formOptions.rooms}
-                            dutyZoneId={formik.values.dutyZoneId}
-                            dutyRoomId={formik.values.dutyRoomId}
-                            disabled={isLocked}
-                            fieldStyleClasses={fieldStyleClasses}
-                            onZoneChange={(value) => {
-                              void formik.setFieldValue('dutyZoneId', value);
-                            }}
-                            onRoomChange={(value) => {
-                              void formik.setFieldValue('dutyRoomId', value);
-                            }}
-                          />
+                          <div className={fieldStyleClasses.parentDiv}>
+                            <Label
+                              className={fieldStyleClasses.labelClassName}
+                            >
+                              Unit
+                            </Label>
+                            <div className={fieldStyleClasses.inputClassName}>
+                              <Combobox
+                                label="Select unit"
+                                options={(formOptions.units ?? []).filter(
+                                  (unit) =>
+                                    !formik.values.dutyLocationDepartmentId ||
+                                    unit.departmentId ===
+                                      formik.values.dutyLocationDepartmentId
+                                )}
+                                value={formik.values.dutyUnitId}
+                                defaultValue=""
+                                clearable
+                                disabled={
+                                  isLocked ||
+                                  !formik.values.dutyLocationDepartmentId
+                                }
+                                triggerClassName="w-full max-w-none font-normal!"
+                                popoverClassName="w-[var(--radix-popover-trigger-width)] min-w-60"
+                                onChange={(value) =>
+                                  void formik.setFieldValue('dutyUnitId', value)
+                                }
+                              />
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                              Published units for the selected duty department
+                              (optional).
+                            </p>
+                          </div>
 
                           <div className={fieldStyleClasses.parentDiv}>
                             <Label

@@ -13,8 +13,8 @@ import { cn } from '@/lib/utils';
 
 const QUICK_LINKS = [
   { href: '/leave-application', label: 'Leave', icon: Plane },
-  { href: '/overtime-extra-time', label: 'Extra Time', icon: Clock3 },
-  { href: '/overtime-extra-shift-normal', label: 'Extra Shift', icon: Table2 },
+  { href: '/overtime-requests', label: 'OT Requests', icon: Clock3 },
+  { href: '/overtime-extra-duty', label: 'Extra Duty OT', icon: Table2 },
   { href: '/holiday-calendar', label: 'Holiday', icon: PartyPopper },
   { href: '/duty-roster', label: 'Roster', icon: CalendarDays }
 ] as const;

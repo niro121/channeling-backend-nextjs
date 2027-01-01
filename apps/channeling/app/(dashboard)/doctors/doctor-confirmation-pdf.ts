@@ -61,6 +61,10 @@ function confirmationFields(doctor: Doctor): Field[] {
     { label: "Session no. prefix", value: dash(doctor.sessionNoPrefix) },
     { label: "List order no.", value: dash(doctor.order) },
     { label: "Status", value: doctor.status === 1 ? "Publish" : "Unpublish" },
+    {
+      label: "Available for channeling",
+      value: doctor.availableForChanneling === false ? "No" : "Yes",
+    },
     { label: "Linked account", value: linkedAccount(doctor) },
     {
       label: "Current balance",

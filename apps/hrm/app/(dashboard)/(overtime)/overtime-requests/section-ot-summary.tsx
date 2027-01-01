@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Clock } from 'lucide-react';
 import { Card, CardContent } from '@archmage/ui';
-import type { OvertimeSummarySample } from './sample-data';
+import type { OvertimeHubSummary } from '@/types/overtime';
 
 type SummaryCard = {
   label: string;
@@ -10,7 +10,7 @@ type SummaryCard = {
 };
 
 type SectionOtSummaryProps = {
-  summary: OvertimeSummarySample;
+  summary: OvertimeHubSummary;
   approvedMonthLabel: string;
 };
 
@@ -38,7 +38,7 @@ export default function SectionOtSummary({
     },
     {
       label: 'OT Cost',
-      value: summary.costLabel
+      value: summary.costLabel || '—'
     }
   ];
 

@@ -32,6 +32,8 @@ import {
 import type { ReportPrintSummaryItem } from '@/components/common/report-print';
 import { ReportEmptyStateCard } from '@/components/common/report-empty-state';
 
+const REPORT_TITLE = 'Channel Patient Count';
+
 function defaultDateTimeRange() {
   const now = new Date();
   const y = now.getFullYear();
@@ -366,10 +368,10 @@ export default function ChannelPatientCountAccountingWiseReportContent({
     }
 
     await downloadBrandedReportPdf({
-      reportName: 'Channel Patient Count (Accounting Wise)',
+      reportName: REPORT_TITLE,
       summaryItems: toBrandedPdfSummaryItems(buildSummaryItems(reportMeta)),
       generatedAt: reportMeta.generatedAt,
-      fileName: `${formatExportFileName('channel-patient-count-accounting-wise')}.pdf`,
+      fileName: `${formatExportFileName('channel-patient-count')}.pdf`,
       orientation: 'portrait',
       compactTable: true,
       sections: buildBrandedExportSections('display').map(({ title, columns, body }) => ({
@@ -390,11 +392,11 @@ export default function ChannelPatientCountAccountingWiseReportContent({
     setLoadingExcel(true);
     try {
       await downloadBrandedReportExcel({
-        reportName: 'Channel Patient Count (Accounting Wise)',
+        reportName: REPORT_TITLE,
         summaryItems: toBrandedPdfSummaryItems(buildSummaryItems(reportMeta)),
         generatedAt: reportMeta.generatedAt,
-        fileName: `${formatExportFileName('channel-patient-count-accounting-wise')}.xlsx`,
-        sheetName: 'Patient Count',
+        fileName: `${formatExportFileName('channel-patient-count')}.xlsx`,
+        sheetName: REPORT_TITLE,
         orientation: 'portrait',
         compactTable: true,
         sections: buildBrandedExportSections('excel'),
@@ -576,7 +578,7 @@ export default function ChannelPatientCountAccountingWiseReportContent({
         <CardHeader className="pb-2 print:hidden">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
             <div>
-              <CardTitle className="text-xl font-bold">Channel Patient Count (Accounting Wise)</CardTitle>
+              <CardTitle className="text-xl font-bold">{REPORT_TITLE}</CardTitle>
               <CardDescription className="text-xs mt-0.5">
                 Booking counts and fee totals grouped by booking channel type.
               </CardDescription>
@@ -669,7 +671,7 @@ export default function ChannelPatientCountAccountingWiseReportContent({
             </div>
           ) : (
             <ReportPrintLayout
-              reportName="Channel Patient Count (Accounting Wise)"
+              reportName={REPORT_TITLE}
               pageSize="A4 portrait"
               pageMargins="7mm 5mm 18mm"
               generatedAt={reportMeta.generatedAt}

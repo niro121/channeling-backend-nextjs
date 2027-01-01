@@ -125,7 +125,7 @@ export const SIDEBAR_GROUPS: SidebarNavGroup[] = [
       { href: "/receipt-manager", label: "Receipt Manager", icon: Receipt },
       { href: "/reconciliation", label: "Reconciliation", icon: CheckSquare },
       { href: "/approvals", label: "Approval Center", icon: CheckSquare },
-      { href: "/doctor-payments", label: "Doctor Payments", icon: DollarSign },
+      { href: "/doctor-payments/make", label: "Doctor Payments", icon: DollarSign },
       { href: "/admin/receipt-templates", label: "Receipt templates", icon: FileText },
       { href: "/my-till", label: "My Till", icon: Wallet },
       { href: "/bulk-cashier", label: "Bulk Cashier", icon: Banknote },

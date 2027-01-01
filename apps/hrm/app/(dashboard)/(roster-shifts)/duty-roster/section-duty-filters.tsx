@@ -211,6 +211,8 @@ function SectionDutyFiltersInner({
                     Select Date
                   </Label>
                   <CustomDatePickerField
+                    fromYear={2000}
+                    toYear={new Date().getFullYear() + 5}
                     id="dutyFilterDate"
                     placeholder=""
                     value={parseLocalDate(values.dutyDate)}

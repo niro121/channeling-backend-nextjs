@@ -170,10 +170,9 @@ model Staff {
   leaveEntitlements LeaveEntitlement[]
   leaveApplications LeaveApplication[]
   lieuLeaveGrants LieuLeaveGrant[]
-  overtimeRequests OvertimeRequest[]
-  overtimeExtraTimes OvertimeExtraTime[]
-  overtimeDayOffPhs OvertimeDayOffPh[]
-  overtimeExtraShiftNormals OvertimeExtraShiftNormal[]
+  overtimeExtraDuties OvertimeExtraDuty[]
+  overtimeNights OvertimeNight[]
+  overtimeOvernights OvertimeOvernight[]
   shiftAssignments StaffShiftAssignment[]
   rosterAllocations RosterAllocation[]
   rosterAmendments RosterAmendment[]
@@ -345,62 +344,46 @@ model LeaveApplication {
 
 /* ---------------------------------
 OVERTIME
+Payable claims (approved forms) — not roster planning.
+Roster OT review claims copy hours from the roster row:
+  OvertimeExtraDuty   ← RosterAllocation.otHours when allocationSource = extra
+  OvertimeNight       ← RosterAllocation.nightOt
+  OvertimeOvernight   ← RosterAllocation.otHours on an overnight shift
+Allowances and sendToPayroll stay on Night, Overnight, and Public Holiday Shifts.
+rosterAllocationId is a soft link (no Prisma relation).
+One pending or approved review claim per allocation is a service rule, not @@unique.
+shiftTypeId uses Prisma relations + Restrict (stable masters).
 --------------------------------- */
 
-model OvertimeRequest {
-  id           String    @id @default(auto()) @map("_id") @db.ObjectId
-  formNumber   String    @unique
-  staffId      String    @db.ObjectId
+/// Extra Duty OT. Hours are copied from RosterAllocation.otHours.
+model OvertimeExtraDuty {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  formNumber   String   @unique
+  staffId      String   @db.ObjectId
   staffCode    String
   staffName    String
-  department   String    @default("")
-  otDate       DateTime
-  hours        Float
-  reason       String    @default("")
-  /// Auth User.id of the approver (no cross-DB Prisma relation).
-  approverId   String?   @db.ObjectId
-  approverName String?
-  approvedAt   DateTime?
-  status       String    @default("pending") // pending | approved | rejected | cancelled
-
-  staff Staff @relation(fields: [staffId], references: [id])
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  createdBy String?  @db.ObjectId // Auth User.id
-  updatedBy String?  @db.ObjectId // Auth User.id
-
-  @@index([staffId])
-  @@index([status])
-  @@index([otDate])
-  @@index([approverId])
-  @@index([createdAt(sort: Desc)])
-}
-
-model OvertimeExtraTime {
-  id           String    @id @default(auto()) @map("_id") @db.ObjectId
-  formNumber   String    @unique
-  staffId      String    @db.ObjectId
-  staffCode    String
-  staffName    String
-  roster       String    @default("")
+  roster       String   @default("")
+  department   String   @default("")
   shiftDate    DateTime
-  shiftId      String    @default("")
-  shiftLabel   String    @default("")
-  shiftStart   String    @default("")
-  shiftEnd     String    @default("")
-  timeType     String    @default("outTime") // inTime | outTime
-  fromAt       DateTime
-  toAt         DateTime
-  hours        Float     @default(0)
+  /// Soft link to RosterAllocation.id. Required. No Prisma relation.
+  rosterAllocationId String @db.ObjectId
+  shiftTypeId  String?  @db.ObjectId
+  shiftLabel   String   @default("")
+  shiftStart   String   @default("")
+  shiftEnd     String   @default("")
+  /// Copied from the roster extra-duty otHours. Not accepted from the client.
+  hours        Float    @default(0)
   /// Auth User.id of the approver (no cross-DB Prisma relation).
-  approverId   String?   @db.ObjectId
+  approverId   String?  @db.ObjectId
   approverName String?
   approvedAt   DateTime?
-  status       String    @default("pending") // pending | approved | rejected | cancelled
+  status       String   @default("pending") // pending | approved | rejected | cancelled
   comment      String?
+  /// Approve note or reject/cancel reason (hub workflow).
+  decisionComment String?
 
   staff Staff @relation(fields: [staffId], references: [id])
+  shiftType ShiftType? @relation(fields: [shiftTypeId], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -409,69 +392,42 @@ model OvertimeExtraTime {
 
   @@index([staffId])
   @@index([status])
-  @@index([fromAt])
   @@index([approverId])
+  @@index([staffId, shiftDate])
+  @@index([rosterAllocationId])
+  @@index([shiftTypeId])
   @@index([createdAt(sort: Desc)])
 }
 
-model OvertimeDayOffPh {
-  id           String    @id @default(auto()) @map("_id") @db.ObjectId
-  formNumber   String    @unique
-  staffId      String    @db.ObjectId
+/// Night OT. Hours are copied from RosterAllocation.nightOt.
+model OvertimeNight {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  formNumber   String   @unique
+  staffId      String   @db.ObjectId
   staffCode    String
   staffName    String
-  roster       String    @default("")
-  shiftType    String // DO | PH
+  roster       String   @default("")
+  department   String   @default("")
   shiftDate    DateTime
-  shiftStart   String    @default("")
-  shiftEnd     String    @default("")
-  fromAt       DateTime
-  toAt         DateTime
-  hours        Float     @default(0)
+  /// Soft link to RosterAllocation.id. Required. No Prisma relation.
+  rosterAllocationId String @db.ObjectId
+  shiftTypeId  String?  @db.ObjectId
+  shiftLabel   String   @default("")
+  shiftStart   String   @default("")
+  shiftEnd     String   @default("")
+  /// Copied from the roster nightOt. Not accepted from the client.
+  hours        Float    @default(0)
   /// Auth User.id of the approver (no cross-DB Prisma relation).
-  approverId   String?   @db.ObjectId
+  approverId   String?  @db.ObjectId
   approverName String?
   approvedAt   DateTime?
-  approvedDate DateTime?
-  status       String    @default("pending") // pending | approved | rejected | cancelled
-
-  staff Staff @relation(fields: [staffId], references: [id])
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  createdBy String?  @db.ObjectId // Auth User.id
-  updatedBy String?  @db.ObjectId // Auth User.id
-
-  @@index([staffId])
-  @@index([status])
-  @@index([shiftType])
-  @@index([fromAt])
-  @@index([approverId])
-  @@index([createdAt(sort: Desc)])
-}
-
-model OvertimeExtraShiftNormal {
-  id           String    @id @default(auto()) @map("_id") @db.ObjectId
-  formNumber   String    @unique
-  staffId      String    @db.ObjectId
-  staffCode    String
-  staffName    String
-  roster       String    @default("")
-  shiftDate    DateTime
-  shiftStart   String    @default("")
-  shiftEnd     String    @default("")
-  fromAt       DateTime
-  toAt         DateTime
-  hours        Float     @default(0)
-  /// Auth User.id of the approver (no cross-DB Prisma relation).
-  approverId   String?   @db.ObjectId
-  approverName String?
-  approvedAt   DateTime?
-  approvedDate DateTime?
-  status       String    @default("pending") // pending | approved | rejected | cancelled
+  status       String   @default("pending") // pending | approved | rejected | cancelled
   comment      String?
+  /// Approve note or reject/cancel reason (hub workflow).
+  decisionComment String?
 
   staff Staff @relation(fields: [staffId], references: [id])
+  shiftType ShiftType? @relation(fields: [shiftTypeId], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -480,8 +436,54 @@ model OvertimeExtraShiftNormal {
 
   @@index([staffId])
   @@index([status])
-  @@index([fromAt])
   @@index([approverId])
+  @@index([staffId, shiftDate])
+  @@index([rosterAllocationId])
+  @@index([shiftTypeId])
+  @@index([createdAt(sort: Desc)])
+}
+
+/// Overnight OT. Hours are copied from RosterAllocation.otHours on an overnight shift.
+model OvertimeOvernight {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  formNumber   String   @unique
+  staffId      String   @db.ObjectId
+  staffCode    String
+  staffName    String
+  roster       String   @default("")
+  department   String   @default("")
+  shiftDate    DateTime
+  /// Soft link to RosterAllocation.id. Required. No Prisma relation.
+  rosterAllocationId String @db.ObjectId
+  shiftTypeId  String?  @db.ObjectId
+  shiftLabel   String   @default("")
+  shiftStart   String   @default("")
+  shiftEnd     String   @default("")
+  /// Copied from the roster overnight otHours. Not accepted from the client.
+  hours        Float    @default(0)
+  /// Auth User.id of the approver (no cross-DB Prisma relation).
+  approverId   String?  @db.ObjectId
+  approverName String?
+  approvedAt   DateTime?
+  status       String   @default("pending") // pending | approved | rejected | cancelled
+  comment      String?
+  /// Approve note or reject/cancel reason (hub workflow).
+  decisionComment String?
+
+  staff Staff @relation(fields: [staffId], references: [id])
+  shiftType ShiftType? @relation(fields: [shiftTypeId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId // Auth User.id
+  updatedBy String?  @db.ObjectId // Auth User.id
+
+  @@index([staffId])
+  @@index([status])
+  @@index([approverId])
+  @@index([staffId, shiftDate])
+  @@index([rosterAllocationId])
+  @@index([shiftTypeId])
   @@index([createdAt(sort: Desc)])
 }
 
@@ -515,6 +517,9 @@ model ShiftType {
   allocations          RosterAllocation[]
   amendmentOriginals   RosterAmendment[]      @relation("AmendmentOriginalShift")
   amendmentAmendments  RosterAmendment[]      @relation("AmendmentAmendedShift")
+  overtimeExtraDuties         OvertimeExtraDuty[]
+  overtimeNights              OvertimeNight[]
+  overtimeOvernights          OvertimeOvernight[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -620,10 +625,8 @@ model RosterAllocation {
   dutyLocation    String  @default("")
   /// Optional FK for duty place (holiday / duty modules). Display name stays in dutyLocation.
   dutyLocationDepartmentId String? @db.ObjectId
-  /// Optional facility zone for duty place.
-  dutyZoneId String? @db.ObjectId
-  /// Optional facility room / unit for duty place.
-  dutyRoomId String? @db.ObjectId
+  /// Optional Organization Unit master for duty place.
+  dutyUnitId String? @db.ObjectId
   /// Snapshot of supervising staff (no Staff relation required).
   supervisorId    String? @db.ObjectId
   supervisorName  String  @default("")
@@ -662,10 +665,8 @@ model RosterAllocation {
   holiday     HolidayCalendar?  @relation(fields: [holidayId], references: [id], onDelete: Restrict)
   /// Place delete guard: paired with assertDepartmentDeletable (service UX).
   dutyLocationDepartment Department? @relation(fields: [dutyLocationDepartmentId], references: [id], onDelete: Restrict)
-  /// Place delete guard: paired with assertZoneDeletable (service UX).
-  dutyZone    Zone?             @relation(fields: [dutyZoneId], references: [id], onDelete: Restrict)
-  /// Place delete guard: paired with assertRoomDeletable (service UX).
-  dutyRoom    Room?             @relation(fields: [dutyRoomId], references: [id], onDelete: Restrict)
+  /// Place delete guard: paired with assertUnitDeletable (service UX).
+  dutyUnit    Unit?             @relation(fields: [dutyUnitId], references: [id], onDelete: Restrict)
   /// Standing-assignment delete guard: paired with assertShiftAssignmentDeletable (service UX).
   staffShiftAssignment StaffShiftAssignment? @relation(fields: [staffShiftAssignmentId], references: [id], onDelete: Restrict)
 
@@ -681,8 +682,7 @@ model RosterAllocation {
   @@index([shiftTypeId])
   @@index([holidayId])
   @@index([dutyLocationDepartmentId])
-  @@index([dutyZoneId])
-  @@index([dutyRoomId])
+  @@index([dutyUnitId])
   @@index([staffShiftAssignmentId])
   @@index([allocationSource])
   @@index([date])
@@ -709,8 +709,8 @@ model RosterAmendment {
   /// Display snapshot; FKs below are source of truth for location_change.
   dutyLocation         String    @default("")
   dutyLocationDepartmentId String? @db.ObjectId
-  dutyZoneId           String?   @db.ObjectId
-  dutyRoomId           String?   @db.ObjectId
+  /// Optional Organization Unit master for location_change.
+  dutyUnitId           String?   @db.ObjectId
   reason               String    @default("")
   remarks              String    @default("")
   requestedById        String?   @db.ObjectId
@@ -725,10 +725,8 @@ model RosterAmendment {
   amendedShiftType   ShiftType? @relation("AmendmentAmendedShift", fields: [amendedShiftTypeId], references: [id], onDelete: Restrict)
   /// Place delete guard: paired with assertDepartmentDeletable (service UX).
   dutyLocationDepartment Department? @relation(fields: [dutyLocationDepartmentId], references: [id], onDelete: Restrict)
-  /// Place delete guard: paired with assertZoneDeletable (service UX).
-  dutyZone           Zone?      @relation(fields: [dutyZoneId], references: [id], onDelete: Restrict)
-  /// Place delete guard: paired with assertRoomDeletable (service UX).
-  dutyRoom           Room?      @relation(fields: [dutyRoomId], references: [id], onDelete: Restrict)
+  /// Place delete guard: paired with assertUnitDeletable (service UX).
+  dutyUnit           Unit?      @relation(fields: [dutyUnitId], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -741,8 +739,7 @@ model RosterAmendment {
   @@index([amendmentType])
   @@index([createdAt(sort: Desc)])
   @@index([dutyLocationDepartmentId])
-  @@index([dutyZoneId])
-  @@index([dutyRoomId])
+  @@index([dutyUnitId])
 }
 
 /* ---------------------------------
@@ -757,7 +754,7 @@ model HolidayCalendar {
   typeId String // poya | mercantile | public
   date   DateTime
 
-  allocations RosterAllocation[]
+  allocations      RosterAllocation[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1319,6 +1316,7 @@ model Department {
   manageRosters   ManageRoster[]
   rosterAllocations RosterAllocation[]
   rosterAmendments RosterAmendment[]
+  units           Unit[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1329,6 +1327,32 @@ model Department {
   @@index([migrateSourceId])
   @@index([status])
   @@index([institution])
+  @@index([name])
+}
+
+model Unit {
+  id           String @id @default(auto()) @map("_id") @db.ObjectId
+  name         String
+  /** HRM-only auto code e.g. UN-1 */
+  code         String @unique
+  description  String @default("")
+  departmentId String @db.ObjectId
+  /** 0 = unpublish, 1 = publish */
+  status       Int    @default(1)
+
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  /// Place delete guard: paired with assertUnitDeletable (service UX).
+  rosterAllocations RosterAllocation[]
+  rosterAmendments RosterAmendment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?  @db.ObjectId
+  updatedBy String?  @db.ObjectId
+
+  @@unique([name, departmentId])
+  @@index([status])
+  @@index([departmentId])
   @@index([name])
 }
 
@@ -1344,9 +1368,6 @@ model Zone {
   migrateSourceId String? // Channeling Zone.id
 
   location Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
-
-  rosterAllocations RosterAllocation[]
-  rosterAmendments RosterAmendment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1376,9 +1397,6 @@ model Room {
   migrateSourceId String? // Channeling Room.id
 
   location Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
-
-  rosterAllocations RosterAllocation[]
-  rosterAmendments RosterAmendment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

@@ -91,7 +91,7 @@ export default function SheetRosterStaffView({
 
   const plannedDays = useMemo(() => {
     if (!record?.dayContext) return [] as string[];
-    return rangeDays.filter((d) => record.dayContext?.[d]?.planned);
+    return rangeDays.filter((d) => record.dayContext?.[d]?.planned.length);
   }, [rangeDays, record]);
 
   const statusCounts = useMemo(() => {

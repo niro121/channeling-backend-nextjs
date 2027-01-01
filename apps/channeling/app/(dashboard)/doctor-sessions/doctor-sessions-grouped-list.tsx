@@ -95,7 +95,7 @@ function DoctorSessionRow({
           className={
             row.status === 1
               ? 'gap-1 bg-primary/10 text-primary hover:bg-primary/20 border-0'
-              : 'gap-1 bg-muted text-muted-foreground hover:bg-muted'
+              : 'gap-1 bg-destructive/10 text-destructive hover:bg-destructive/20 border-0'
           }
         >
           {row.status === 1 ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}

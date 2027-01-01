@@ -201,6 +201,7 @@ From `lib/permissions.ts` / `RESOURCES` (keep these in sync when editing).
 | `/staff` | `staff` | *(mapped; ensure Auth group has staff if used)* |
 | `/employees` | `employees` | Employees |
 | `/departments` | `organizations` | Departments under Organization *(shared org permission)* |
+| `/units` | `organizations` | Units under Organization *(shared org permission)* |
 | `/locations` | `organizations` | Locations under Organization *(shared org permission)* |
 | `/zones` | `organizations` | Zones under Organization *(shared org permission)* |
 | `/rooms` | `organizations` | Rooms under Organization *(shared org permission)* |
@@ -222,9 +223,9 @@ From `lib/permissions.ts` / `RESOURCES` (keep these in sync when editing).
 | `/leave-management` | `leave-management` | Leave Management |
 | `/leave-application` | `leave-application` | Leave Application |
 | `/overtime-requests` | `overtime-requests` | OT Requests |
-| `/overtime-extra-time` | `overtime-requests` | OT Requests (same grant) |
-| `/overtime-day-off-ph-shift` | `overtime-requests` | OT Requests (same grant) |
-| `/overtime-extra-shift-normal` | `overtime-requests` | OT Requests (same grant) |
+| `/overtime-extra-duty` | `overtime-requests` | OT Requests (same grant) |
+| `/overtime-night` | `overtime-requests` | OT Requests (same grant) |
+| `/overtime-overnight` | `overtime-requests` | OT Requests (same grant) |
 | `/attendance` | `attendance` | Staff Attendance — **Guide** hub (`view`) |
 | `/rfid-attendance` | `attendance` | Staff Attendance (same grant) |
 | `/attendance-daily` | `attendance` | Staff Attendance (same grant) |

@@ -40,8 +40,8 @@ import {
   isDutyInsideStandingWindow,
   isShiftRosterDutyEditable,
   isWeeklyOffOnCivilDay,
-  pickHomeRosterCode,
-  pickPlannedAssignmentForDay
+  listPlannedAssignmentsForDay,
+  pickHomeRosterCode
 } from '@/lib/helpers/roster/roster-day-rules';
 import {
   assertWeeklyOffSoftWarn,
@@ -63,7 +63,7 @@ import {
 } from '@/lib/helpers/roster/shift-time-overlap.helper';
 import { generateRecordCode } from '@/lib/conventions/record-code-generator';
 import { getDepartmentOptions } from '@/services/organization-services/department.service';
-import { getRoomOptions } from '@/services/organization-services/room.service';
+import { getUnitOptions } from '@/services/organization-services/unit.service';
 import { getDesignationOptions } from '@/services/hr-admin-services/designation.service';
 import { getStaffGradeOptions } from '@/services/hr-admin-services/staff-grade.service';
 import type {
@@ -74,6 +74,7 @@ import type {
   DeleteShiftRosterStaffAllocationsPayload,
   LoadRosterParams,
   LoadRosterResult,
+  PlannedDutyCell,
   ShiftRosterHistoryEntry,
   ShiftRosterPeriodAudit,
   RosterAllocationStatus,
@@ -170,21 +171,34 @@ function currentWeekRange(): { fromDate: string; toDate: string } {
   };
 }
 
+/**
+ * Period header scope: Department + Roster + dates only.
+ * The Shift Roster `unit` filter is an Organization Unit master id
+ * (RosterAllocation.dutyUnitId) and is a grid/view filter — `ShiftRoster.unit`
+ * is a legacy assignment-snapshot string and must never be matched against it.
+ */
+function periodScopeWhere(input: {
+  department?: string;
+  roster?: string;
+  fromDate: Date;
+  toDate: Date;
+}) {
+  return {
+    fromDate: input.fromDate,
+    toDate: input.toDate,
+    ...(input.department ? { department: input.department } : {}),
+    ...(input.roster ? { roster: input.roster } : {})
+  };
+}
+
 async function loadPeriodAudit(input: {
   department: string;
-  unit: string;
   roster: string;
   fromDate: Date;
   toDate: Date;
 }): Promise<ShiftRosterPeriodAudit | null> {
   const period = await prisma.shiftRoster.findFirst({
-    where: {
-      department: input.department,
-      unit: input.unit,
-      roster: input.roster,
-      fromDate: input.fromDate,
-      toDate: input.toDate
-    },
+    where: periodScopeWhere(input),
     orderBy: { updatedAt: 'desc' },
     select: {
       createdAt: true,
@@ -214,7 +228,7 @@ async function loadPeriodAudit(input: {
 
 /**
  * Published-period lock for one staff + civil day.
- * 1) Exact dept/unit/roster period covering the date (legacy rule), or
+ * 1) Exact dept/roster period covering the date (periods are not keyed by Org Unit), or
  * 2) the staff already belongs to a published period covering the date
  *    (any allocation linked to that period).
  * Roster Amendments are the only way to change a locked day.
@@ -223,13 +237,11 @@ async function findPublishedLockPeriodId(input: {
   staffId: string;
   date: Date;
   department: string;
-  unit: string;
   roster: string;
 }): Promise<string | null> {
   const exact = await prisma.shiftRoster.findFirst({
     where: {
       department: input.department,
-      unit: input.unit,
       roster: input.roster,
       status: 'published',
       fromDate: { lte: input.date },
@@ -346,8 +358,7 @@ const saveDraftSchema = z.object({
   comments: z.string().max(500).optional().nullable(),
   dutyLocation: z.string().optional().nullable(),
   dutyLocationDepartmentId: z.string().optional().nullable(),
-  dutyZoneId: z.string().optional().nullable(),
-  dutyRoomId: z.string().optional().nullable(),
+  dutyUnitId: z.string().optional().nullable(),
   supervisorId: z.string().optional().nullable(),
   attendance: z.enum(DUTY_ATTENDANCE_VALUES).optional().nullable(),
   /** extra = one-off duty added from a cell "+" (counts toward the day limit, OT = hours). */
@@ -410,7 +421,8 @@ async function getScopedStaffForRange(input: {
         select: {
           department: true,
           unit: true,
-          designation: true
+          designation: true,
+          manageRoster: { select: { departmentId: true } }
         }
       }
     }
@@ -419,8 +431,13 @@ async function getScopedStaffForRange(input: {
   return staff.filter((record) => {
     const assignment = record.shiftAssignments[0];
     if (!assignment) return false;
-    if (input.department && assignment.department !== input.department) return false;
-    if (input.unit && assignment.unit !== input.unit) return false;
+    const assignmentDept =
+      assignment.department?.trim() ||
+      assignment.manageRoster?.departmentId?.trim() ||
+      '';
+    if (input.department && assignmentDept !== input.department) return false;
+    // `input.unit` is an Org Unit master id (dutyUnitId), not the legacy
+    // assignment.unit string — never compare them; the grid filters by dutyUnitId.
     const employment = (record.employmentDetails as { employment?: { roster?: string | null } } | null)?.employment;
     if (input.roster && (employment?.roster ?? '') !== input.roster) return false;
     return true;
@@ -541,7 +558,7 @@ export async function loadRoster(
       allStaff,
       shiftTypes,
       departmentRes,
-      roomRes,
+      unitRes,
       designationRes,
       staffGradeRes
     ] = await Promise.all([
@@ -559,7 +576,9 @@ export async function loadRoster(
               unit: true,
               designation: true,
               weeklyOffDay: true,
-              manageRoster: { select: { code: true } }
+              manageRoster: {
+                select: { code: true, departmentId: true }
+              }
             },
             take: 1
           }
@@ -581,20 +600,20 @@ export async function loadRoster(
         }
       }),
       getDepartmentOptions(),
-      getRoomOptions(),
+      getUnitOptions(),
       getDesignationOptions(),
       getStaffGradeOptions()
     ]);
 
     const departmentMaster = departmentRes.data ?? [];
-    const roomMaster = roomRes.data ?? [];
+    const unitMaster = unitRes.data ?? [];
     const designationMaster = designationRes.data ?? [];
     const staffGradeMaster = staffGradeRes.data ?? [];
 
     const departmentNameById = new Map(
       departmentMaster.map((row) => [row.id, row.name])
     );
-    const unitNameById = new Map(roomMaster.map((row) => [row.id, row.name]));
+    const unitNameById = new Map(unitMaster.map((row) => [row.id, row.name]));
     const designationNameById = new Map(
       designationMaster.map((row) => [row.id, row.name])
     );
@@ -616,7 +635,7 @@ export async function loadRoster(
         department: true,
         unit: true,
         roster: true,
-        dutyRoomId: true
+        dutyUnitId: true
       }
     });
     const assignedIdSet = new Set(staffWithAssignments.map((s) => s.id));
@@ -627,7 +646,7 @@ export async function loadRoster(
     );
     const orgSnapshotByStaff = new Map<
       string,
-      { department: string; unit: string; roster: string; dutyRoomId: string }
+      { department: string; unit: string; roster: string }
     >();
     for (const row of rangeAllocMeta) {
       if (!allocOnlyIdSet.has(row.staffId) || orgSnapshotByStaff.has(row.staffId)) {
@@ -636,8 +655,7 @@ export async function loadRoster(
       orgSnapshotByStaff.set(row.staffId, {
         department: row.department ?? '',
         unit: row.unit ?? '',
-        roster: row.roster ?? '',
-        dutyRoomId: row.dutyRoomId ?? ''
+        roster: row.roster ?? ''
       });
     }
 
@@ -647,9 +665,22 @@ export async function loadRoster(
         unit: string;
         designation: string;
         weeklyOffDay: string;
-        manageRoster: { code: string } | null;
+        manageRoster: { code: string; departmentId: string } | null;
       }>;
     };
+
+    const assignmentDepartmentId = (
+      assignment:
+        | {
+            department?: string | null;
+            manageRoster?: { departmentId?: string | null } | null;
+          }
+        | null
+        | undefined
+    ) =>
+      (assignment?.department?.trim() ||
+        assignment?.manageRoster?.departmentId?.trim() ||
+        '') as string;
 
     let allocationOnlyStaff: GridStaff[] = allStaff
       .filter((s) => allocOnlyIdSet.has(s.id))
@@ -668,11 +699,7 @@ export async function loadRoster(
             {
               department:
                 snap?.department || employment?.department || '',
-              unit:
-                snap?.unit ||
-                snap?.dutyRoomId ||
-                employment?.unit ||
-                '',
+              unit: snap?.unit || employment?.unit || '',
               designation: employment?.staffDesignation || '',
               // Allocation-only staff have no standing assignment, so no weekly off or roster code here.
               weeklyOffDay: '',
@@ -692,7 +719,7 @@ export async function loadRoster(
       const deptFilter = params.department.trim();
       gridStaff = gridStaff.filter((s) =>
         matchesOrgFilter(
-          s.shiftAssignments[0]?.department,
+          assignmentDepartmentId(s.shiftAssignments[0]),
           deptFilter,
           departmentNameById
         )
@@ -700,12 +727,19 @@ export async function loadRoster(
     }
     if (params.unit) {
       const unitFilter = params.unit.trim();
-      gridStaff = gridStaff.filter((s) =>
-        matchesOrgFilter(
-          s.shiftAssignments[0]?.unit,
-          unitFilter,
-          unitNameById
-        )
+      const staffOnDutyInUnit = new Set(
+        rangeAllocMeta
+          .filter((row) => row.dutyUnitId === unitFilter)
+          .map((row) => row.staffId)
+      );
+      gridStaff = gridStaff.filter(
+        (s) =>
+          staffOnDutyInUnit.has(s.id) ||
+          matchesOrgFilter(
+            s.shiftAssignments[0]?.unit,
+            unitFilter,
+            unitNameById
+          )
       );
     }
     if (params.designation) {
@@ -806,8 +840,7 @@ export async function loadRoster(
             staffShiftAssignmentId: true,
             holidayId: true,
             dutyLocationDepartmentId: true,
-            dutyZoneId: true,
-            dutyRoomId: true,
+            dutyUnitId: true,
             supervisorId: true,
             createdAt: true,
             updatedAt: true,
@@ -966,7 +999,7 @@ export async function loadRoster(
         };
       } | null)?.employment;
       const dept = resolveOrgLabel(
-        assignment?.department || employment?.department || '',
+        assignmentDepartmentId(assignment) || employment?.department || '',
         departmentNameById
       );
       const unit = resolveOrgLabel(
@@ -1047,8 +1080,7 @@ export async function loadRoster(
             allocationSource: alloc.allocationSource ?? 'adhoc',
             staffShiftAssignmentId: alloc.staffShiftAssignmentId ?? null,
             dutyLocationDepartmentId: alloc.dutyLocationDepartmentId ?? null,
-            dutyZoneId: alloc.dutyZoneId ?? null,
-            dutyRoomId: alloc.dutyRoomId ?? null,
+            dutyUnitId: alloc.dutyUnitId ?? null,
             supervisorId: alloc.supervisorId ?? null,
             createdAt: alloc.createdAt.toISOString(),
             updatedAt: alloc.updatedAt.toISOString(),
@@ -1120,27 +1152,28 @@ export async function loadRoster(
       totalHoursSum += rowTotalHours;
 
       const staffPlans = planByStaff.get(staff.id) ?? [];
-      const plannedFor = (dayIso: string) => {
-        // Only an empty day is planned; any duty on the day already fills it.
-        if ((shifts[dayIso] ?? []).length > 0) return null;
-        const pick = pickPlannedAssignmentForDay({
+      const plannedFor = (dayIso: string): PlannedDutyCell[] => {
+        // A plan is done once its shift type is on the day (same staff + day + shift type is unique).
+        const onDay = new Set(
+          (shifts[dayIso] ?? []).map((cell) => cell.shiftTypeId)
+        );
+        return listPlannedAssignmentsForDay({
           dayIso,
           assignments: staffPlans
-        });
-        return pick
-          ? {
-              assignmentId: pick.id,
-              assignmentCode: pick.code,
-              shiftTypeId: pick.shiftTypeId,
-              shiftCode: pick.shiftCode,
-              shiftName: pick.shiftName,
-              timeRange: pick.timeRange,
-              holidayMode: pick.holidayMode,
-              autoAssign: pick.autoAssign,
-              rosterDepartmentId: pick.rosterDepartmentId,
-              rosterDepartmentName: pick.rosterDepartmentName
-            }
-          : null;
+        })
+          .filter((plan) => !onDay.has(plan.shiftTypeId))
+          .map((plan) => ({
+            assignmentId: plan.id,
+            assignmentCode: plan.code,
+            shiftTypeId: plan.shiftTypeId,
+            shiftCode: plan.shiftCode,
+            shiftName: plan.shiftName,
+            timeRange: plan.timeRange,
+            holidayMode: plan.holidayMode,
+            autoAssign: plan.autoAssign,
+            rosterDepartmentId: plan.rosterDepartmentId,
+            rosterDepartmentName: plan.rosterDepartmentName
+          }));
       };
 
       const dayContext: Record<string, RosterDayCellContext> = Object.fromEntries(
@@ -1218,10 +1251,9 @@ export async function loadRoster(
       if (byDay) row.publishedLockByDay = byDay;
     }
 
-    // 5. Build filter options — Dept/Unit(Room)/Designation/Grade from masters
+    // 5. Build filter options — Dept/Unit/Designation/Grade from masters
     //    (+ legacy orphan dual-read); Rosters from Manage Rosters codes.
     const allDepts: string[] = [];
-    const allUnits: string[] = [];
     const allDesignations: string[] = [];
     const allStaffGrades: string[] = [];
     const allRosters: string[] = [];
@@ -1230,7 +1262,6 @@ export async function loadRoster(
       if (staff.shiftAssignments.length === 0) continue;
       const a = staff.shiftAssignments[0];
       if (a.department) allDepts.push(a.department);
-      if (a.unit) allUnits.push(a.unit);
       if (a.designation) allDesignations.push(a.designation);
       const employment = (staff.employmentDetails as any)?.employment;
       if (employment?.roster) allRosters.push(employment.roster);
@@ -1242,8 +1273,8 @@ export async function loadRoster(
 
     const filterOptions: RosterFilterOptions = {
       departments: mergeMasterWithLegacy(departmentMaster, allDepts),
-      /** Unit = Room master (same as Shift Assignment). */
-      units: mergeMasterWithLegacy(roomMaster, allUnits),
+      /** Organization Unit master (matches RosterAllocation.dutyUnitId). */
+      units: unitMaster,
       rosters: rosterFilterOptions,
       designations: mergeMasterWithLegacy(designationMaster, allDesignations),
       staffGrades: mergeMasterWithLegacy(staffGradeMaster, allStaffGrades)
@@ -1278,7 +1309,6 @@ export async function loadRoster(
 
     const periodAudit = await loadPeriodAudit({
       department: params.department?.trim() ?? '',
-      unit: params.unit?.trim() ?? '',
       roster: params.roster?.trim() ?? '',
       fromDate: fromUtc,
       toDate: toUtc
@@ -1493,7 +1523,9 @@ export async function saveRosterAllocationDraft(
               effectiveTo: true,
               department: true,
               unit: true,
-              manageRoster: { select: { code: true } }
+              manageRoster: {
+                select: { code: true, departmentId: true }
+              }
             }
           })
         : Promise.resolve(null)
@@ -1627,65 +1659,66 @@ export async function saveRosterAllocationDraft(
       dutyLocationName = dept.name;
     }
 
-    const dutyZoneId = data.dutyZoneId?.trim() || null;
-    if (dutyZoneId) {
-      const zone = await prisma.zone.findUnique({
-        where: { id: dutyZoneId },
-        select: { id: true, status: true }
+    const dutyUnitId = data.dutyUnitId?.trim() || null;
+    if (dutyUnitId) {
+      const unitRow = await prisma.unit.findUnique({
+        where: { id: dutyUnitId },
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          departmentId: true,
+          status: true,
+          department: { select: { id: true, name: true, status: true } }
+        }
       });
-      if (!zone || zone.status !== 1) {
+      if (!unitRow || unitRow.status !== 1) {
         return {
           success: false,
           error: {
-            message: 'Duty zone not found or unpublished',
-            issues: { dutyZoneId: ['Select a published zone'] }
+            message: 'Duty unit not found or unpublished',
+            issues: { dutyUnitId: ['Select a published unit'] }
           }
         };
+      }
+      if (
+        dutyLocationDepartmentId &&
+        unitRow.departmentId !== dutyLocationDepartmentId
+      ) {
+        return {
+          success: false,
+          error: {
+            message: 'Unit does not belong to the selected duty department',
+            issues: { dutyUnitId: ['Select a unit in the chosen department'] }
+          }
+        };
+      }
+      // Unit implies its department — fill place department when the client omitted it.
+      if (!dutyLocationDepartmentId && unitRow.departmentId) {
+        if (!unitRow.department || unitRow.department.status !== 1) {
+          return {
+            success: false,
+            error: {
+              message: 'Duty unit department is not published',
+              issues: { dutyUnitId: ['Select a unit in a published department'] }
+            }
+          };
+        }
+        dutyLocationDepartmentId = unitRow.departmentId;
+        dutyLocationName = unitRow.department.name;
       }
     }
 
-    const dutyRoomId = data.dutyRoomId?.trim() || null;
-    let roomUnitLabel = '';
-    if (dutyRoomId) {
-      const room = await prisma.room.findUnique({
-        where: { id: dutyRoomId },
-        select: { id: true, number: true, code: true, zoneId: true, status: true }
-      });
-      if (!room || room.status !== 1) {
-        return {
-          success: false,
-          error: {
-            message: 'Duty room not found or unpublished',
-            issues: { dutyRoomId: ['Select a published room'] }
-          }
-        };
-      }
-      if (dutyZoneId && room.zoneId !== dutyZoneId) {
-        return {
-          success: false,
-          error: {
-            message: 'Room does not belong to the selected zone',
-            issues: { dutyRoomId: ['Select a room in the chosen zone'] }
-          }
-        };
-      }
-      roomUnitLabel = room.code
-        ? `${room.number} (${room.code})`
-        : room.number;
-    }
-
+    const standingDepartment =
+      standingAssignment?.department?.trim() ||
+      standingAssignment?.manageRoster?.departmentId?.trim() ||
+      '';
     const department = (
       data.department ??
       dutyLocationName ??
-      standingAssignment?.department ??
-      ''
+      standingDepartment
     ).trim();
-    const unit = (
-      data.unit ??
-      roomUnitLabel ??
-      standingAssignment?.unit ??
-      ''
-    ).trim();
+    const unit = (data.unit ?? '').trim();
 
     const existingAllocation = data.allocationId
       ? await prisma.rosterAllocation.findUnique({
@@ -1699,8 +1732,7 @@ export async function saveRosterAllocationDraft(
             date: true,
             dutyLocation: true,
             dutyLocationDepartmentId: true,
-            dutyZoneId: true,
-            dutyRoomId: true,
+            dutyUnitId: true,
             supervisorId: true,
             supervisorName: true,
             attendance: true,
@@ -1752,7 +1784,6 @@ export async function saveRosterAllocationDraft(
       staffId: data.staffId,
       date: rosterDate,
       department,
-      unit,
       roster: rosterValue
     });
 
@@ -1948,14 +1979,10 @@ export async function saveRosterAllocationDraft(
           ? dutyLocationDepartmentId
           : (existingAllocation?.dutyLocationDepartmentId ??
             dutyLocationDepartmentId),
-      dutyZoneId:
-        data.dutyZoneId !== undefined
-          ? dutyZoneId
-          : (existingAllocation?.dutyZoneId ?? dutyZoneId),
-      dutyRoomId:
-        data.dutyRoomId !== undefined
-          ? dutyRoomId
-          : (existingAllocation?.dutyRoomId ?? dutyRoomId),
+      dutyUnitId:
+        data.dutyUnitId !== undefined
+          ? dutyUnitId
+          : (existingAllocation?.dutyUnitId ?? dutyUnitId),
       allocationSource,
       staffShiftAssignmentId:
         allocationSource === 'standing' ? staffShiftAssignmentId : null,
@@ -2069,7 +2096,10 @@ export async function fillNewRosterDraft(
       const employment = (record.employmentDetails as { employment?: { roster?: string | null } } | null)?.employment;
       const rosterValue = range.roster || employment?.roster?.trim() || '';
       const id = await ensureDraftShiftRoster({
-        department: assignment?.department ?? '',
+        department:
+          assignment?.department?.trim() ||
+          assignment?.manageRoster?.departmentId?.trim() ||
+          '',
         unit: assignment?.unit ?? '',
         roster: rosterValue,
         fromDate: range.fromDate,
@@ -2144,13 +2174,7 @@ export async function countPendingHolidayDutiesForPublish(
     }
     const range = normalizeRangeInput(parsed.data);
     const rosters = await prisma.shiftRoster.findMany({
-      where: {
-        fromDate: range.fromDate,
-        toDate: range.toDate,
-        ...(range.department ? { department: range.department } : {}),
-        ...(range.unit ? { unit: range.unit } : {}),
-        ...(range.roster ? { roster: range.roster } : {})
-      },
+      where: periodScopeWhere(range),
       select: { id: true, status: true }
     });
     const draftIds = rosters
@@ -2210,13 +2234,7 @@ export async function publishRoster(
     const auditUser = toAuditUser(user);
 
     const rosters = await prisma.shiftRoster.findMany({
-      where: {
-        fromDate: range.fromDate,
-        toDate: range.toDate,
-        ...(range.department ? { department: range.department } : {}),
-        ...(range.unit ? { unit: range.unit } : {}),
-        ...(range.roster ? { roster: range.roster } : {})
-      },
+      where: periodScopeWhere(range),
       select: { id: true, status: true }
     });
 
@@ -2501,7 +2519,7 @@ async function copyFromPeriod(
       allocationSource: { not: 'extra' },
       date: { gte: window.sourceFrom, lte: window.sourceTo },
       ...(range.department ? { department: range.department } : {}),
-      ...(range.unit ? { unit: range.unit } : {}),
+      ...(range.unit ? { dutyUnitId: range.unit } : {}),
       ...(range.roster ? { roster: range.roster } : {})
     },
     select: {
@@ -2704,7 +2722,7 @@ async function clearDrafts(
     where: {
       date: { gte: range.fromDate, lte: range.toDate },
       ...(range.department ? { department: range.department } : {}),
-      ...(range.unit ? { unit: range.unit } : {}),
+      ...(range.unit ? { dutyUnitId: range.unit } : {}),
       ...(range.roster ? { roster: range.roster } : {})
     },
     select: {
@@ -2841,6 +2859,83 @@ export async function removeRosterAllocationDraft(
     return {
       success: false,
       error: { message: error.message || 'Failed to remove roster allocation' }
+    };
+  }
+}
+
+const unfillRowAssignmentSchema = z.object({
+  staffId: z.string().min(1, 'Staff is required'),
+  assignmentId: z.string().min(1, 'Shift assignment is required'),
+  fromDate: z.string().min(1, 'From date is required'),
+  toDate: z.string().min(1, 'To date is required')
+});
+
+/**
+ * "Allocate days for this row" → Unfill: delete the draft duties written from one
+ * standing assignment for one staff member in the loaded range. Published periods,
+ * amended duties and other modules' duties are left untouched.
+ */
+export async function unfillRosterRowAssignment(input: {
+  staffId: string;
+  assignmentId: string;
+  fromDate: string;
+  toDate: string;
+}): Promise<{
+  success: boolean;
+  data?: { deletedCount: number; skippedLockedCount: number };
+  error?: { message?: string };
+}> {
+  try {
+    const parsed = unfillRowAssignmentSchema.safeParse(input);
+    if (!parsed.success) {
+      return { success: false, error: { message: 'Invalid unfill request' } };
+    }
+    const fromUtc = startOfDay(parsed.data.fromDate);
+    const toUtc = startOfDay(parsed.data.toDate);
+    const rows = await prisma.rosterAllocation.findMany({
+      where: {
+        staffId: parsed.data.staffId,
+        staffShiftAssignmentId: parsed.data.assignmentId,
+        date: { gte: fromUtc, lte: toUtc }
+      },
+      select: {
+        id: true,
+        status: true,
+        holidayId: true,
+        nightHours: true,
+        startAt: true,
+        shiftRoster: { select: { status: true } }
+      }
+    });
+    const deletable = rows.filter(
+      (row) =>
+        row.shiftRoster?.status !== 'published' && isShiftRosterDutyEditable(row)
+    );
+    if (deletable.length === 0) {
+      return {
+        success: false,
+        error: {
+          message: rows.length
+            ? 'These duties are published or owned by another module. Change them there.'
+            : 'No draft duties from this assignment in the loaded range.'
+        }
+      };
+    }
+    await prisma.rosterAllocation.deleteMany({
+      where: { id: { in: deletable.map((row) => row.id) } }
+    });
+    return {
+      success: true,
+      data: {
+        deletedCount: deletable.length,
+        skippedLockedCount: rows.length - deletable.length
+      }
+    };
+  } catch (error: any) {
+    console.error('unfillRosterRowAssignment error:', error);
+    return {
+      success: false,
+      error: { message: error.message || 'Failed to unfill the assignment' }
     };
   }
 }
