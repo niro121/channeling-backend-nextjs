@@ -124,13 +124,13 @@ async function main() {
       return page(from, to, sold.filter((r) => { const d = isoOf(r[10].slice(0, 10).replace(/\\/g, '/')); return d >= from && d <= to; }));
     }
   };
-  const run = () => withAltrumo(async (s) => { await readPackageList(s); await s.catchUp(0, undefined, packageReports(s)); }, () => undefined, altrumo);
+  const run = () => withAltrumo(async (s) => { await readPackageList(s); await s.catchUp(month === monthOf(today) ? 0 : 1, undefined, packageReports(s)); }, () => undefined, altrumo);
   await check('imports a month, audits it, and remembers names missing from the list', async () => {
     assert.equal(await run(), true);
     const days = daysBetween(firstDay(month), yesterday);
-    if (monthOf(today) === month) assert.equal(await prisma.packageSales.count({ where: { kind: 'day' } }), days.length);
+    assert.equal(await prisma.packageSales.count({ where: { kind: 'day' } }), days.length);
     const full = await prisma.packageSales.findUnique({ where: { key: month } });
-    if (monthOf(today) === month) assert.deepEqual([full?.audit, full?.sold, full?.income], ['same', 2, 3490]);
+    assert.deepEqual([full?.audit, full?.sold, full?.income], ['same', 2, 3490]);
     const old = await prisma.healthPackage.findUnique({ where: { name: 'Old name' } });
     assert.deepEqual([old?.listed, old?.versions], [false, []]);
   });
