@@ -1196,6 +1196,8 @@ model Booking {
   @@unique([sessionId, appointmentNo, appointmentNoTieBreaker])
   @@index([migrateSourceId])
   @@index([hmisPatientId])
+  /// Unpaid bookings of one doctor (Make Doctor Payment).
+  @@index([doctorId, doctorPayment, status])
 }
 
 /// Receipt: payment/refund/doctor-payment etc. type=0 CREDIT, 1 DEBIT; method=0 REFUND, 1 PAYMENT, 2 DEBIT NOTES, 3 CREDIT NOTES, 4 DOCTOR PAYMENTS, 5 DOCTOR CANCELS
